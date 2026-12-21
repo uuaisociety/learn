@@ -34,14 +34,72 @@ function replaceEscapedDollars(content: string): string {
 	return out;
 }
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+const unescapedAt = (line: string, i: number) => i >= 0 && line.startsWith("$$", i) && !escaped(line, i);
+
+/** Some models (Mistral 5 Flash/Nano) write display math with the fences on
+ * the content lines: "$$P(+)=a\n=b.$$". micromark only closes a flow block on
+ * a bare "$$" line and treats text after an opening "$$" as meta, so the block
+ * swallows the following prose. Move such fences onto their own lines.
+ * Display-only: code fences and single-line "$$x$$" are left untouched, and a
+ * block is only rewritten once its closing "$$" has arrived. */
+export function normalizeDisplayMathFences(markdown: string): string {
+	if (!markdown.includes("$$")) return markdown;
+	const lines = markdown.split("\n");
+	const out: string[] = [];
+	let fence: string | null = null;
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!;
+		const f = FENCE.exec(line);
+		if (fence) { if (f && f[1]![0] === fence[0] && f[1]!.length >= fence.length && !line.slice(f[0].length).trim()) fence = null; out.push(line); continue; }
+		if (f) { fence = f[1]!; out.push(line); continue; }
+		const open = /^([ \t]{0,3})\$\$/.exec(line);
+		const rest = open ? line.slice(open[0].length) : "";
+		// Opening fence: "$$" alone, or "$$content" whose rest holds no other "$$".
+		if (!open || rest.includes("$$") && rest.trim() !== "") { out.push(line); continue; }
+		// Find the closer: a line ending in an unescaped "$$" (bare or after content).
+		// A "$$content" opener never spans a blank line in this authoring style; a bare
+		// opener may (micromark allows blank lines in flow math), and finds its bare closer.
+		let close = -1;
+		for (let j = i + 1; j < lines.length; j++) {
+			const l = lines[j]!.replace(/[ \t]+$/, "");
+			if (FENCE.test(lines[j]!) || rest.trim() && l.trim() === "") break;
+			if (unescapedAt(l, l.length - 2)) { close = j; break; }
+		}
+		if (close < 0) { out.push(line); continue; }
+		const closeLine = lines[close]!.replace(/[ \t]+$/, "");
+		const closeBody = closeLine.slice(0, -2);
+		if (!rest.trim() && closeBody.trim() === "") { out.push(...lines.slice(i, close + 1)); i = close; continue; } // already well formed
+		const body = [rest, ...lines.slice(i + 1, close), closeBody].filter((l, k, all) => l.trim() !== "" || (k > 0 && k < all.length - 1));
+		out.push(open[1] + "$$", ...body, open[1] + "$$");
+		i = close;
+	}
+	return out.join("\n");
+}
+
+/** A display block that aligns with "&" and breaks with "\\" but names no
+ * environment cannot render; wrap it in aligned. One that closes an
+ * environment it never opened gets the matching \begin. */
+function alignBareDisplay(body: string): string {
+	const end = /\\end\{([a-z]+\*?)\}\s*$/.exec(body);
+	if (end && !/\\begin\{/.test(body)) return `\\begin{${end[1]}}\n${body.replace(/^\n+|\n+$/g, "")}`;
+	if (/\\begin\{/.test(body) || !/(^|[^\\])&/.test(body) || !/\\\\/.test(body)) return body;
+	return `\\begin{aligned}\n${body.replace(/^\n+|\n+$/g, "")}\n\\end{aligned}`;
+}
+
 /** Read old \(...\)/\[...\] syntax without touching literal content or
  * reparsing native math as Markdown. Dollar authoring remains native. */
-export function transformMathDelimiters(markdown: string): string {
+export function transformMathDelimiters(source: string): string {
+	const markdown = normalizeDisplayMathFences(source);
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
 		if (span.kind !== "math") return span.raw;
 		if (span.open === "$") return "$" + replaceEscapedDollars(span.body) + span.close;
+		if (span.open === "$$" && span.raw.startsWith("$$\n") && span.close === "$$") {
+			const aligned = alignBareDisplay(span.body);
+			return aligned === span.body ? span.raw : `$$\n${aligned}\n$$`;
+		}
 		if (span.open !== "\\(" && span.open !== "\\[") return span.raw;
 		const body = span.body.trim();
 		if (!body) return span.raw;

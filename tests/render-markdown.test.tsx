@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { MessageResponse, streamdownRemend } from "../components/ai-elements/message.tsx";
 import { MermaidError } from "../components/mermaid-error.tsx";
-import { transformMathDelimiters, healOverescapedCommands } from "../src/core/math-delims.ts";
+import { transformMathDelimiters, healOverescapedCommands, normalizeDisplayMathFences } from "../src/core/math-delims.ts";
 
 /** Render through MessageResponse in static mode (no streaming/remend artifacts). */
 function render(md: string): string {
@@ -162,6 +162,38 @@ describe("render — standard dollar math + legacy compatibility (streamdown + K
 		const html = render("## The map \\(f(x)\\)");
 		assert.ok(html.includes("<h2"), "heading survives");
 		assert.ok(html.includes("katex"), "heading math renders");
+	});
+});
+
+// Mistral 5 Flash/Nano write display math with the fences on the content
+// lines ("$$P(+)=a\n=b.$$"). micromark reads text after an opening "$$" as
+// meta and only closes on a bare "$$" line, so the block swallowed the prose
+// after it (UUAIS tutor eval 2026-12: 6/12 Flash and 5/12 Nano sessions).
+describe("display math with fences on the content lines", () => {
+	const mistral = "We have\n$$P(+)=(0.90)(0.01)+(0.05)(0.99)\n=\\boxed{\\frac{2}{13}\\approx 0.1538}.$$\n\n**2. Clinic B.** Here $P(D)=0.10$, so";
+	it("moves both fences onto their own lines", () => {
+		assert.equal(
+			transformMathDelimiters(mistral),
+			"We have\n$$\nP(+)=(0.90)(0.01)+(0.05)(0.99)\n=\\boxed{\\frac{2}{13}\\approx 0.1538}.\n$$\n\n**2. Clinic B.** Here $P(D)=0.10$, so",
+		);
+	});
+	it("repairs a content-line closer after a bare opener", () => {
+		assert.equal(transformMathDelimiters("Thus\n$$\n=k_B\\ln\\Omega.$$\nFor independent"), "Thus\n$$\n=k_B\\ln\\Omega.\n$$\nFor independent");
+	});
+	it("renders the following prose as prose, with every formula intact", () => {
+		const html = render(mistral);
+		assert.equal(html.includes("katex-error"), false);
+		assert.match(html, /<strong[^>]*>2\. Clinic B\.<\/strong>/);
+		assert.equal((html.match(/class="katex-display"/g) ?? []).length, 1);
+	});
+	it("leaves well-formed blocks, one-line $$x$$, code and unfinished streams alone", () => {
+		for (const md of ["a\n$$\nx=1\n\ny=2\n$$\nb", "Here $$x=1$$ and $y$.", "```\n$$a\nb$$\n```", "Start\n$$P(+)=(0.9)\n=0.1"])
+			assert.equal(normalizeDisplayMathFences(md), md);
+	});
+	it("gives bare & / \\\\ alignment an aligned environment, and an orphan \\end its \\begin", () => {
+		assert.equal(transformMathDelimiters("$$\nP(D)&=a\\\\\n&=b.\n$$"), "$$\n\\begin{aligned}\nP(D)&=a\\\\\n&=b.\n\\end{aligned}\n$$");
+		assert.equal(transformMathDelimiters("$$\nx&=1\\\\\ny&=2\n\\end{aligned}\n$$"), "$$\n\\begin{aligned}\nx&=1\\\\\ny&=2\n\\end{aligned}\n$$");
+		assert.equal(render("$$\nP(D)&=a\\\\\n&=b.\n$$").includes("katex-error"), false);
 	});
 });
 
