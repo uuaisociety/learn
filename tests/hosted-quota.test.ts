@@ -40,7 +40,7 @@ test("derived quota spans sessions, backfills old records and releases on shred"
 		const first = chatStore.createChat("private").id;
 		const other = chatStore.createChat("private").id;
 		assert.equal((await upload(first, "å\r\n")).status, 201);
-		access(db => db.exec("DROP TABLE derived_sizes")); // pre-quota database
+		access(db => db.exec("DROP TABLE attachment_sizes")); // pre-quota database
 		const attempts = await Promise.all([upload(other, "aa"), upload(first, "bb")]);
 		assert.deepEqual(attempts.map(r => r.status).sort(), [201, 413]);
 		assert.equal((await attempts.find(r => r.status === 413)!.json()).error.code, "uuais_quota_storage");

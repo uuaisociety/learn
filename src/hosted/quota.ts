@@ -32,15 +32,15 @@ export function derivedBytes(kind: "chat" | "upload", value: unknown) {
 // and existing record IDs. Deletion or session expiry frees the quota by FK.
 export function checkQuota(db: DatabaseSync, id: string, bytes: number,
 	load: (kind: "chat" | "upload", key: string) => unknown) {
-	if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='derived_sizes'").get()) {
+	if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='attachment_sizes'").get()) {
 		// Avoid scanning old histories until the first attachment. Backfill once,
 		// under the student's key, without changing any encrypted record.
 		if (!bytes) return;
-		db.exec(`CREATE TABLE derived_sizes (
+		db.exec(`CREATE TABLE attachment_sizes (
 			id TEXT PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
 			size_bytes INTEGER NOT NULL
 		) STRICT`);
-		const insert = db.prepare("INSERT INTO derived_sizes VALUES(?,?)");
+		const insert = db.prepare("INSERT INTO attachment_sizes VALUES(?,?)");
 		for (const row of db.prepare("SELECT id,kind FROM records WHERE kind IN ('chat','upload')").all()) {
 			const kind = row.kind as "chat" | "upload";
 			const key = String(row.id).slice(kind.length + 1);
@@ -48,11 +48,11 @@ export function checkQuota(db: DatabaseSync, id: string, bytes: number,
 			if (size) insert.run(String(row.id), size);
 		}
 	}
-	const previous = Number(db.prepare("SELECT size_bytes FROM derived_sizes WHERE id=?").get(id)?.size_bytes ?? 0);
+	const previous = Number(db.prepare("SELECT size_bytes FROM attachment_sizes WHERE id=?").get(id)?.size_bytes ?? 0);
 	if (previous === bytes) return;
 	if (bytes > previous) {
-		const used = Number(db.prepare("SELECT sum(size_bytes) AS used FROM derived_sizes").get()?.used);
+		const used = Number(db.prepare("SELECT sum(size_bytes) AS used FROM attachment_sizes").get()?.used);
 		if (used + bytes - previous > storageQuota()) throw new StorageQuotaExceeded();
 	}
-	return () => db.prepare("INSERT OR REPLACE INTO derived_sizes VALUES(?,?)").run(id, bytes);
+	return () => db.prepare("INSERT OR REPLACE INTO attachment_sizes VALUES(?,?)").run(id, bytes);
 }
