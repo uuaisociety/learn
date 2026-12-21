@@ -11,7 +11,7 @@
  * The transfer goes through a source (context) so the tutorial can show the
  * same control over a local demonstration that sends nothing.
  */
-import { createContext, useContext, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useRef, useSyncExternalStore } from "react";
 import { FileTextIcon, LoaderCircleIcon, PaperclipIcon, XIcon } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 
@@ -40,13 +40,15 @@ export function uploadFailure(status: number): string {
 	return "The upload didn't work. Try again.";
 }
 
+class UploadFailure extends Error {}
+
 export const networkUploads: UploadSource = {
 	async upload(chatId, file, signal) {
 		const form = new FormData();
 		form.append("file", typedFile(file));
 		const response = await fetch(`/api/hosted/sessions/${encodeURIComponent(chatId)}/uploads`, { method: "POST", body: form, signal });
 		const body = await response.json().catch(() => null) as { id?: unknown; name?: unknown } | null;
-		if (response.status !== 201 || typeof body?.id !== "string") throw new Error(uploadFailure(response.status));
+		if (response.status !== 201 || typeof body?.id !== "string") throw new UploadFailure(uploadFailure(response.status));
 		return { id: body.id, name: typeof body.name === "string" ? body.name : file.name };
 	},
 };
@@ -87,16 +89,24 @@ function useStatus(chatId: string) {
 	return useSyncExternalStore(subscribe, () => statusStore.get(chatId) ?? idle, () => idle);
 }
 
+const transfers = new Map<string, AbortController>();
+
+export function discardUploads(chatId: string) {
+	transfers.get(chatId)?.abort();
+	transfers.delete(chatId);
+	statusStore.delete(chatId);
+	setPendingUpload(chatId, undefined);
+}
+
 export function HostedUploadButton({ chatId }: { chatId: string }) {
 	const source = useContext(UploadContext);
 	const input = useRef<HTMLInputElement>(null);
 	const status = useStatus(chatId);
-	const [controller, setController] = useState<AbortController | null>(null);
 	const pick = async (file: File | undefined) => {
 		if (!file) return;
-		controller?.abort();
+		transfers.get(chatId)?.abort();
 		const next = new AbortController();
-		setController(next);
+		transfers.set(chatId, next);
 		setStatus(chatId, { state: "uploading", name: file.name });
 		try {
 			const ready = await source.upload(chatId, file, next.signal);
@@ -105,7 +115,9 @@ export function HostedUploadButton({ chatId }: { chatId: string }) {
 			setStatus(chatId, idle);
 		} catch (error) {
 			if (next.signal.aborted) return;
-			setStatus(chatId, { state: "failed", message: error instanceof Error ? error.message : uploadFailure(0) });
+			setStatus(chatId, { state: "failed", message: error instanceof UploadFailure ? error.message : uploadFailure(0) });
+		} finally {
+			if (transfers.get(chatId) === next) transfers.delete(chatId);
 		}
 	};
 	const uploading = status.state === "uploading";

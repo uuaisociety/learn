@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { readCoursesState, latestEnrolment, StudyCourseDialog } from "@/components/course-selector";
 import { cn } from "@/lib/utils";
 import { SessionKeepContext, type SessionKeep, type SessionKeepSource } from "@/components/hosted-session-controls";
-import { setPendingUpload, UploadContext, type UploadSource } from "@/components/hosted-upload";
+import { discardUploads, UploadContext, type UploadSource } from "@/components/hosted-upload";
 import { beginScriptedGraph } from "@/components/hosted/student-graph";
 import { LESSON_TITLE, PRACTICE_CHAT_ID, PRACTICE_TITLE, TEACHING_ID, TUTORIAL_CHAT_ID, type TutorialScript } from "@/lib/tutorial-lesson";
 import { DEFAULT_TIMING, installTutorialFetch, TutorialServer, type TeachStage, type TutorialSignal, type TutorialTiming } from "./transport";
@@ -126,7 +126,10 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 		// Children unmount after this cleanup; their last requests still meet the tour.
 		return () => { setTimeout(restore, 0); };
 	}, [server, ended]);
-	useEffect(() => () => setPendingUpload(TUTORIAL_CHAT_ID, undefined), []);
+	useEffect(() => () => {
+		discardUploads(TUTORIAL_CHAT_ID);
+		discardUploads(PRACTICE_CHAT_ID);
+	}, []);
 
 	// Where the tour hands over: the course the student added last, else the Course selector or home.
 	useEffect(() => {
@@ -173,7 +176,7 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 		for (const id of [TUTORIAL_CHAT_ID, PRACTICE_CHAT_ID]) {
 			rightPanelLayouts(document).update(["session", id], () => ({ entries: [], active: null, recent: [], visible: false }));
 			clearOpeningPrompt(id);
-			setPendingUpload(id, undefined);
+			discardUploads(id);
 		}
 		setPhase("done");
 		if (handover?.kind === "course") setDialog(true);
@@ -195,7 +198,7 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 	};
 
 	const keep = useMemo(() => tourKeepSource(server), [server]);
-	const uploads = useMemo<UploadSource>(() => ({ upload: (_chatId, file) => server.upload(file).then(ready => { markDone("upload"); return ready; }) }), [server, markDone]);
+	const uploads = useMemo<UploadSource>(() => ({ upload: (_chatId, file, signal) => server.upload(file).then(ready => { if (!signal?.aborted) markDone("upload"); return ready; }) }), [server, markDone]);
 	const connect = useCallback(() => server.openSource(), [server]);
 
 	if (phase === "done") return <HandoverScreen handover={handover} dialog={dialog} setDialog={setDialog} onHome={() => router.push("/")} onStarted={target => router.push(target)} />;

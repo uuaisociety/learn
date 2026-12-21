@@ -44,7 +44,7 @@ const { stores } = await import("../src/server/index.ts");
 const chatsRoute = await import("../app/api/chats/route.ts");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
 const { HostedSessionControls, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
-const { HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../components/hosted-upload.tsx");
+const { UploadContext, HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../components/hosted-upload.tsx");
 
 const key = randomBytes(32);
 function as<T>(fn: () => T) {
@@ -155,4 +155,17 @@ it("uploads through the hosted route, keeps only the readable form and names the
 	await choose(new File([new Uint8Array(5000)], "big.txt", { type: "text/plain" }));
 	await until("the size failure", () => /That file is too large/.test(text()));
 	await view.unmount();
+});
+
+it("never displays a raw upload transport exception", async () => {
+	const view = await mount(<UploadContext.Provider value={{ async upload() { throw new Error("private proxy detail"); } }}>
+		<HostedUploadStrip chatId="offline" /><HostedUploadButton chatId="offline" />
+	</UploadContext.Provider>);
+	try {
+		const input = view.host.querySelector('[data-testid="upload-input"]')!;
+		Object.defineProperty(input, "files", { value: [new File(["x"], "notes.md")] });
+		await act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+		assert.match(text(), /The upload didn't work/);
+		assert.doesNotMatch(text(), /private proxy detail/);
+	} finally { await view.unmount(); }
 });

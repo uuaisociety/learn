@@ -266,6 +266,25 @@ test("Next does each step for the student, Back returns, and a reload resumes", 
 	assert.deepEqual(network.filter(r => !r.startsWith("GET ")), []);
 });
 
+test("a late file read cannot recreate an attachment after skipping the tour", async () => {
+	const { pendingUpload } = await import("../components/hosted-upload.tsx");
+	stored.clear();
+	stored.set(TOUR_STEP_KEY, String(TOUR_STEPS.findIndex(step => step.id === "upload")));
+	const t = await mountTour();
+	try {
+		await t.at("upload");
+		await t.until("file input", () => !!t.doc.querySelector('input[type="file"]'));
+		const input = t.doc.querySelector('input[type="file"]')!;
+		Object.defineProperty(input, "files", { configurable: true, value: [new File(["notes"], "private.md")] });
+		await act(async () => { input.dispatchEvent(new window.Event("change", { bubbles: true })); });
+		assert.match(t.text(), /Reading private.md/);
+		await t.press("Skip tour");
+		await act(async () => { await delay(800); });
+		assert.equal(pendingUpload(TUTORIAL_CHAT_ID), undefined);
+		assert.equal(pendingUpload("tutorial-practice"), undefined);
+	} finally { await t.close(); }
+});
+
 test("the scripted graph cannot replace or resurrect another tab's map shape", async () => {
 	const { studentGraph } = await import("../components/hosted/student-graph.ts");
 	stored.clear();
