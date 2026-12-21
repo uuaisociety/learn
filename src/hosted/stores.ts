@@ -12,10 +12,14 @@ export function sessionInfo(id: string) {
 	return access(db => {
 		const row = db.prepare("SELECT last_activity_at,pinned FROM records WHERE kind='chat' AND id=?").get("chat:" + id);
 		if (!row) return null;
-		const days = policy()?.sessions.expireDays;
+		const sessions = policy()?.sessions;
+		const at = (day: number) => new Date(Number(row.last_activity_at) + day * 86_400_000).toISOString();
+		const counting = !row.pinned && !!sessions?.expireDays;
 		return {
 			pinned: !!row.pinned,
-			expiresAt: row.pinned || !days ? null : new Date(Number(row.last_activity_at) + days * 86_400_000).toISOString(),
+			expiresAt: counting ? at(sessions.expireDays) : null,
+			// The countdown shows from this day of inactivity (plan §3.2: day 23 of 30).
+			warnAt: counting ? at(Math.min(sessions.warnFromDay, sessions.expireDays)) : null,
 		};
 	});
 }
