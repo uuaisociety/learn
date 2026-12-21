@@ -342,6 +342,26 @@ test("read-only SQLite returns safe storage JSON for chat creation and turn pers
 	});
 });
 
+test("the hosted kill switch refuses POST /api/chat before saving or calling the tutor", async () => {
+	const chatId = await as("alice", () => chatStore.createChat("Paused").id);
+	doc.killSwitch = true;
+	try {
+		await refreshPolicy();
+		const response = await as("alice", () => sendTurn(new Request("http://app/api/chat", {
+			method: "POST", body: JSON.stringify({ chatId, input: { type: "text", text: "Question" } }),
+		})));
+		assert.equal(response.status, 503);
+		assert.deepEqual(await response.json(), {
+			error: { code: "uuais_paused", message: "The tutor is paused right now. Try again later." },
+		});
+		assert.deepEqual(await as("alice", () => chatStore.getChat(chatId)!.messages), []);
+		assert.ok(!calls.some(call => call.fields.chatId === chatId));
+	} finally {
+		doc.killSwitch = false;
+		await refreshPolicy();
+	}
+});
+
 test("gateway-only tutor stream settles after the request and advertises no file or job tools", async () => {
 	const id = await as("alice", () => chatStore.createChat("A lesson").id);
 	assert.deepEqual(piModels().getProviders().map(p => p.id), ["uuais"]);

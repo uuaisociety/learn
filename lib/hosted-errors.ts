@@ -1,8 +1,9 @@
 const service = "The AI service isn't responding. Try again in a moment.";
-const paused = "The tutor is paused right now. Try again later.";
+export const tutorPaused = { code: "uuais_paused", message: "The tutor is paused right now. Try again later." } as const;
+const paused = tutorPaused.message;
 const generic = "Something went wrong. Try again in a moment.";
 const messages = {
-	uuais_paused: paused,
+	[tutorPaused.code]: paused,
 	uuais_model_not_allowed: paused,
 	uuais_key_unavailable: "Getting your tutor ready… try again in a moment.",
 	uuais_upstream_unreachable: service,

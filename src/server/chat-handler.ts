@@ -1,3 +1,5 @@
+import { tutorPaused } from "../../lib/hosted-errors.ts";
+import { policy } from "../hosted/policy.ts";
 import { hostedStorageResponse } from "../hosted/errors.ts";
 import { takeInstruction } from "../hosted/safety.ts";
 import { attachUpload } from "../hosted/uploads.ts";
@@ -438,6 +440,9 @@ export async function handleChatInput(
 		beforeDispatch: (scope) => { requestCycle?.beforeDispatch(scope); admitSideContext(); },
 		noDispatch: (kind) => requestCycle?.noDispatch(kind),
 	};
+	if (process.env.UUAIS_HOSTED === "1" && policy()?.killSwitch) {
+		return Response.json({ error: tutorPaused }, { status: 503 });
+	}
 	let conversationEngine: PiEngine;
 	let compactionEngine: PiEngine;
 	try {

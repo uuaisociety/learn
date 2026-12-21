@@ -42,12 +42,13 @@ test("Pi quota failures suppress Retry and show the reset day only when supplied
 	assert.match(hostedError('{"error":{"code":"uuais_quota","resetAt":"2026-12-28T00:00:00Z"}}').message, /on Monday\.$/);
 });
 
-test("kill switch refusal and gateway pause give the same plain message", async () => {
-	const model = new SessionModel({ chatId: "test", initialMessages: [],
-		fetch: async () => Response.json({ error: "The selected model is unavailable." }, { status: 503 }) });
-	await model.send({ type: "text", text: "Why?" }, () => {});
-	assert.deepEqual(model.getState().error, { message: "The tutor is paused right now. Try again later.", retryable: false });
-	assert.deepEqual(hostedError("uuais_paused"), model.getState().error);
+test("the pause code works independently of wording and older servers retain the text fallback", async () => {
+	for (const error of [{ code: "uuais_paused", message: "Changed wording" }, "The selected model is unavailable."]) {
+		const model = new SessionModel({ chatId: "test", initialMessages: [],
+			fetch: async () => Response.json({ error }, { status: 503 }) });
+		await model.send({ type: "text", text: "Why?" }, () => {});
+		assert.deepEqual(model.getState().error, { message: "The tutor is paused right now. Try again later.", retryable: false });
+	}
 });
 
 test("key setup can be retried", () => {
