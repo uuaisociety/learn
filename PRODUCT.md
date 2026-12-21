@@ -12,7 +12,7 @@ Desktop browsers first, with responsive phone and tablet layouts. Upstream Learn
 
 ## Users
 
-- **Primary:** members of UU AI Society (UUAIS), mostly **Uppsala University students** on the Uppsala and Gotland campuses, across all programmes, not only computer science.
+- **Primary:** members of UU AI Society (UUAIS), mostly **UU students** on the Uppsala and Gotland campuses, across all programmes, not only computer science.
 - **What they're doing:** studying a specific UU course, before a seminar, a lab or an exam, or catching up on a concept they missed. They often study late, on laptops, in short to medium sessions.
 - **What they need:** to understand and practise course material. The tutor probes what they know, plans a path to the course's learning outcomes, teaches step by step, checks understanding, and builds a personal knowledge map that carries across sessions.
 - **Secondary:**
@@ -59,16 +59,16 @@ The **UUAIS Learning System** at learn.uuais.com gives every UUAIS member a free
   - These are off: file tools, demos and visuals, the code runner, dictation, and free plugin installs.
   - Plugins come from an approved list only. Course selector is on by default.
 - **Budget:** a weekly AI allowance per student. Students may bring their own OpenRouter key.
-- **Language:** Swedish and English.
+- **Language:** English only (owner, 2026-12-21).
 - **Upstream compatibility:** the product UI is LearnHarness's UI, restyled. The redesign must stay mergeable with upstream's frequent UI changes, using theme tokens plus a few dedicated hosted components.
 - **Undecided:** the final product name (currently "UUAIS Learning System"), and the exact concepts for the loading screen and the "tutor is thinking" moment. Both are to be approved by the owner in shaping.
 
 ## Brand Commitments
 
 - **The UUAIS identity carries over from uuais.com** (binding, per the owner): see `/home/all-light/Desktop/Projects/uuais/DESIGN.md` and its `PRODUCT.md`.
-- **Name:** UU AI Society, short form UUAIS. Student-run, and affiliated with but not part of Uppsala University. Never imply official university endorsement *(inferred from uuais PRODUCT.md)*.
+- **Name:** UU AI Society, short form UUAIS. Student-run, and affiliated with but not part of UU. Never imply official university endorsement. In copy, name the university only as "UU", never in full (owner, 2026-12-21) *(inferred from uuais PRODUCT.md)*.
 - **Voice:** warm, precise, quietly confident, members first, honest claims only.
-- **Credit:** "Powered by LearnHarness (AGPL-3.0)" with a source link, plus attribution for course data ("course-atlas, CC BY-SA 4.0; source: Uppsala University syllabi").
+- **Credit:** "Powered by LearnHarness (AGPL-3.0)" with a source link, plus attribution for course data ("course-atlas, CC BY-SA 4.0; source: UU syllabi").
 - **Owner's explicit visual asks:** the current LearnHarness UI is "too basic"; they want **amazing animations, a loading screen, and something interactive while the tutor is thinking**, designed with impeccable as on uuais.
 
 ## Evidence on Hand
@@ -89,6 +89,6 @@ The **UUAIS Learning System** at learn.uuais.com gives every UUAIS member a free
 
 - **WCAG 2.2 AA** (owner requirement in the plan): full keyboard use, and screen-reader labels for animated and live states.
 - **Every animation honours `prefers-reduced-motion`.**
-- **Swedish and English.**
-- **Shared lab computers:** a "public computer" mode that wipes keys when the tab closes.
+- **English only.**
+- **Shared lab computers:** no special mode; the 15-minute idle lock applies (owner, 2026-12-21).
 - **Students in distress** must be able to find support (Studenthälsan) easily.
