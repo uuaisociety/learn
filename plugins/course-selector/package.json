@@ -1,0 +1,27 @@
+{
+  "name": "learnharness-course-selector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Official course syllabi and national curricula from course-atlas in LearnHarness lessons.",
+  "scripts": {
+    "sdk": "node ../../scripts/build-plugin-types.mjs .sdk",
+    "build": "node scripts/build.mjs",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit",
+    "test": "node ../../node_modules/tsx/dist/cli.mjs --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "typebox": "^1.4.7",
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "esbuild": "^0.28.2",
+    "learnharness-plugin-api": "file:.sdk"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
