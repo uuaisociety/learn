@@ -109,7 +109,13 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "envariabel");
 	await until("a search hit", () => /1MA013 · /.test(text()));
+	const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+	await change(search, "different");
+	assert.doesNotMatch(text(), /1MA013 · /);
+	await change(search, "envariabel");
+	await until("the current query's hit", () => /1MA013 · /.test(text()));
 	await click(button(/1MA013 · /));
+	assert.equal(document.activeElement, button(/^← Back$/));
 	await until("the course page", () => /Learning outcomes · 0 of \d+ shown/.test(text()));
 	const total = Number(/Learning outcomes · 0 of (\d+) shown/.exec(text())![1]);
 	assert.ok(total > 0);
@@ -146,6 +152,7 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	assert.ok(button("Undo"));
 
 	await click(button(/^← Back$/));
+	assert.equal(document.activeElement, document.querySelector('input[type="search"]'));
 	// As in the plugin, the search is kept when going back; clearing it shows My courses.
 	await until("the kept search", () => /1MA013 · /.test(text()));
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "");

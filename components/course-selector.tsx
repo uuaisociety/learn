@@ -137,6 +137,13 @@ export function CourseSelectorScreen() {
 	const [route, setRoute] = useState<Route>({ page: "home" });
 	const history = useRef<Route[]>([]);
 	const scroller = useRef<HTMLDivElement>(null);
+	const previousRoute = useRef(route);
+	useEffect(() => {
+		const previous = previousRoute.current;
+		previousRoute.current = route;
+		if (previous === route || (previous.page === "course" && route.page === "course" && previous.ref === route.ref)) return;
+		scroller.current?.querySelector<HTMLElement>(route.page === "home" ? 'input[type="search"]' : "[data-course-back]")?.focus();
+	}, [route]);
 	const go = useCallback((next: Route) => {
 		setRoute(current => {
 			if (JSON.stringify(next) === JSON.stringify(current)) return current;
@@ -183,7 +190,7 @@ export function CourseSelectorScreen() {
 // ── Pieces ──────────────────────────────────────────────────────────────────────
 
 function BackButton({ back }: { back: () => void }) {
-	return <button type="button" onClick={back} className="mb-2 text-[0.8125rem] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+	return <button type="button" data-course-back="" onClick={back} className="mb-2 min-h-6 text-[0.8125rem] text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
 		← Back
 	</button>;
 }
@@ -239,20 +246,20 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 	const { state: s } = shell;
 	const [hits, setHits] = useState<{ hits?: Hit[]; error?: string } | null>(null);
 	const [query, setQuery] = useState(ui.query);
-	const seq = useRef(0);
 	useEffect(() => {
+		const controller = new AbortController();
+		setHits(null);
 		const text = query.trim();
 		const run = () => {
 			setUi({ ...ui, query });
 			if (!text) return setHits(null);
-			const mine = ++seq.current;
-			api<Hit[]>("search", { query: text, scope: ui.scope, owner: ui.owner || undefined }).then(
-				found => mine === seq.current && setHits({ hits: found }),
-				error => mine === seq.current && setHits({ error: errorText(error) }),
+			api<Hit[]>("search", { query: text, scope: ui.scope, owner: ui.owner || undefined }, controller.signal).then(
+				found => !controller.signal.aborted && setHits({ hits: found }),
+				error => !controller.signal.aborted && setHits({ error: errorText(error) }),
 			);
 		};
 		const timer = setTimeout(run, text === ui.query.trim() ? 0 : 200);
-		return () => clearTimeout(timer);
+		return () => { clearTimeout(timer); controller.abort(); };
 	}, [query, ui.scope, ui.owner]);
 	const owners = useMemo(() => (s?.owners ?? []).filter(o => !o.national)
 		.sort((a, b) => pick(a.name, "en").localeCompare(pick(b.name, "en"), "sv")), [s]);
