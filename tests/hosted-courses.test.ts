@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -24,10 +24,10 @@ Object.assign(process.env, {
 	LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
 });
 const { lease } = await import("../src/hosted/tenant.ts");
-const { access } = await import("../src/hosted/db.ts");
+const { access, write } = await import("../src/hosted/db.ts");
 const { guarded } = await import("../src/hosted/entry.ts");
 const { refreshPolicy } = await import("../src/hosted/policy.ts");
-const { atlas } = await import("../src/hosted/atlas.ts");
+const { atlas, atlasStatus } = await import("../src/hosted/atlas.ts");
 const { hostedCourseContributions, readCourses } = await import("../src/hosted/courses.ts");
 const { enrolmentText } = await import("../plugins/course-selector/src/instructions.ts");
 const { stores, handleChatRequest, isTurnRunning } = await import("../src/server/index.ts");
@@ -134,7 +134,7 @@ test("two students cannot see each other's courses, and nothing is stored in pla
 	const lo = (await call("alice", "course", { ref: "se/uu/1BG220", term: "2024-VT" })).body.syllabus.learning_outcomes[0].id as string;
 	const marked = await call("alice", "mark", { ref: "se/uu/1BG220", term: "2024-VT", id: lo, status: "demonstrated" });
 	assert.equal(marked.body.progress.outcomes["se/uu/1BG220@2024-VT"][lo].status, "demonstrated");
-	assert.equal((await call("alice", "settings", { lang: "sv" })).body.lang, "sv");
+	assert.equal((await call("alice", "settings", { lang: "sv" })).body.lang, "en");
 
 	const bob = (await call("bob", "state")).body;
 	assert.deepEqual(bob.progress, { enrolments: [], outcomes: {} });
@@ -228,4 +228,71 @@ test("erasure removes the student's courses with the account", async () => {
 	assert.equal(after.lang, "en");
 	assert.equal((await call("bob", "state")).body.progress.enrolments.length, 0);
 	await as("bob", () => assert.ok(Object.keys(readCourses().outcomes).length === 1, "bob's own progress is untouched"));
+});
+
+test("legacy language preferences cannot change the hosted page, export or tutor language", async () => {
+	await as("bob", () => write("courses", "0", { ...readCourses(), lang: "sv" }));
+	assert.equal((await call("bob", "state")).body.lang, "en");
+	const zip = unzipSync(new Uint8Array(await (await fetch(origin + "/api/hosted/export", { headers: auth("bob") })).arrayBuffer()));
+	assert.equal(JSON.parse(strFromU8(zip["courses.json"]!)).lang, "en");
+	const ref = "se/uu/1MA013";
+	const current = (await call("bob", "course", { ref, term: "2025-HT" })).body;
+	assert.equal(current.syllabus.lang, "en");
+	assert.equal(current.untranslated, false);
+	assert.equal(current.ownerName.en, "UU");
+	const original = (await call("bob", "course", { ref, term: "2022-HT" })).body;
+	assert.equal(original.syllabus.lang, "sv");
+	assert.equal(original.untranslated, true);
+	const chatId = await as("bob", () => chatStore.createChat("Versions").id);
+	await call("bob", "linkSession", { sessionId: chatId, ref: ref + "@2022-HT" });
+	await as("bob", async () => {
+		const { tools } = hostedCourseContributions({ chatId, agent: "teacher" }, []);
+		const byName = Object.fromEntries(tools.map(t => [t.name, t]));
+		const read = await byName.atlas_read_course!.execute("read", { ref: "1MA013" });
+		assert.equal((read.details as { term: string }).term, "2022-HT");
+		assert.match((read.content[0] as { text: string }).text, /UU has not translated this syllabus into English.*Swedish original/);
+		await byName.atlas_record_outcome!.execute("mark", { ref, outcome: "LO2", status: "demonstrated" });
+		assert.equal(readCourses().outcomes[ref + "@2022-HT"]?.LO2?.by, "tutor");
+		await assert.rejects(byName.atlas_record_outcome!.execute("bad", { ref: ref + "@2099-VT", outcome: "LO1", status: "demonstrated" }), /not available/);
+		const english = await byName.atlas_read_course!.execute("read", { ref: ref + "@2025-HT" });
+		assert.match((english.content[0] as { text: string }).text, /Single Variable Calculus.*UU/);
+	});
+});
+
+test("enrolment and learner marks use the resolved syllabus and reject nonexistent outcomes or terms", async () => {
+	const ref = "se/uu/1MA013";
+	const enrol = (await call("bob", "enrol", { ref: ref + "@2007-HT" })).body;
+	assert.equal(enrol.progress.enrolments[0].term, "2007-HT");
+	const mark = { ref, id: "LO1", status: "demonstrated" };
+	const result = await call("bob", "mark", mark);
+	assert.equal(result.body.progress.outcomes[ref + "@2007-HT"].LO1.by, "learner");
+	assert.equal(result.body.progress.outcomes[ref], undefined);
+	assert.equal((await call("bob", "mark", { ...mark, id: "LO99" })).status, 400);
+	assert.equal((await call("bob", "enrol", { ref, term: "2099-VT" })).status, 400);
+	await call("bob", "unenrol", { ref });
+});
+
+test("atlas status follows its configured root and programme syllabi load beside the programme", async () => {
+	const original = process.env.UUAIS_ATLAS_DIR!;
+	try {
+		process.env.UUAIS_ATLAS_DIR = "relative";
+		const invalid = (await call("bob", "state")).body;
+		assert.equal(invalid.loading, false);
+		assert.ok(invalid.error);
+		assert.equal(invalid.source, null);
+		const other = join(root, "other-atlas");
+		const dir = join(other, "data", "se", "uu", "programs", "TEST");
+		mkdirSync(join(dir, "syllabus"), { recursive: true });
+		writeFileSync(join(dir, "..", "..", "institution.yaml"), "name: {en: UU}");
+		writeFileSync(join(dir, "program.yaml"), "code: TEST\nkind: program");
+		writeFileSync(join(dir, "syllabus", "2024-VT.en.yaml"), "lang: en\ntitle: Programme syllabus");
+		process.env.UUAIS_ATLAS_DIR = other;
+		assert.equal(atlasStatus().atlas, null);
+		const programme = await call("bob", "course", { ref: "se/uu/TEST" });
+		assert.equal(programme.status, 200);
+		assert.equal(programme.body.syllabus.title, "Programme syllabus");
+	} finally {
+		process.env.UUAIS_ATLAS_DIR = original;
+		await atlas();
+	}
 });
