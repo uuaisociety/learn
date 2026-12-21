@@ -12,8 +12,9 @@ import { openRegisteredSidePanel } from "./right-panel-restoration";
 import { closeRegisteredPageWindow, openRegisteredPageWindow } from "./registered-page-windows";
 
 const EMPTY: PluginSnapshot = { plugins: [], codeBlocks: [], toolRenderers: [], directory: "", conflicts: [], loading: true, refreshing: false };
+const HOSTED_EMPTY: PluginSnapshot = { ...EMPTY, loading: false };
 const emptySubscribe = () => () => {};
-const emptySnapshot = () => EMPTY;
+const emptySnapshot = () => process.env.LH_HOSTED === "1" ? HOSTED_EMPTY : EMPTY;
 const PluginsContext = createContext<{ manager: PluginFrontendManager | null; snapshot: PluginSnapshot; uiStore: ReturnType<typeof createPluginUiStore> | null }>({ manager: null, snapshot: EMPTY, uiStore: null });
 
 /** A deferred last-release makes React StrictMode's setup/cleanup/setup one
@@ -90,6 +91,8 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 	const [manager, setManager] = useState<PluginFrontendManager | null>(null);
 	const [uiStore, setUiStore] = useState<ReturnType<typeof createPluginUiStore> | null>(null);
 	useEffect(() => {
+		// The hosted route allowlist denies the desktop catalog and plugin assets.
+		if (process.env.LH_HOSTED === "1") return;
 		if (!window.__lhPluginWindow || window.__lhPluginWindow.disposed) {
 			window.__lhPluginWindow = createPluginWindowOwner({
 				reservedCodeBlockLanguages: [BUILTIN_MERMAID_LANGUAGE], reservedToolNames: reservedToolRendererNames(),

@@ -246,15 +246,22 @@ export function AppearanceProvider({
 			const res = await fetch("/api/themes");
 			if (!res.ok) return;
 			const body = (await res.json()) as { themes?: Theme[] };
-			if (Array.isArray(body.themes)) setThemes(body.themes);
+			if (Array.isArray(body.themes)) {
+				const catalog = body.themes;
+				// Built-ins are already in the client. Avoid invalidating all live
+				// appearance consumers when there are no custom themes to reconcile.
+				setThemes(previous => process.env.LH_HOSTED === "1" &&
+					previous.every(theme => theme.builtin) && catalog.every(theme => theme.builtin)
+					? previous : catalog);
+			}
 		} catch {
 			/* the presets stay — not worth a crash */
 		}
 	}, []);
 
-	// One catalog read per app load (the imported customs).
+	// Hosted Settings requests the catalog on first open, alongside its record.
 	useEffect(() => {
-		void refreshThemes();
+		if (process.env.LH_HOSTED !== "1") void refreshThemes();
 	}, [refreshThemes]);
 
 	const onAppearanceChange = useCallback((next: AppearanceSettings | undefined) => {
