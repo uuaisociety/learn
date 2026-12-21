@@ -32,19 +32,15 @@ The **UUAIS Learning System** at learn.uuais.com gives every UUAIS member a free
 ## Positioning
 
 - **Built on LearnHarness's teaching method,** not a chat box: it measures understanding, plans a dependency graph, teaches one reasoning step at a time, and keeps a persistent knowledge graph.
-- **Tied to real UU courses** through the Course selector, which reads official syllabi and learning outcomes.
+- **Tied to real UU courses** through the native Course selector, which reads official syllabi and learning outcomes.
 - **Run by the student society for its members,** free within a weekly allowance.
-- **Private by construction:** each student's content is encrypted with a key derived from their own passkey, so even the operators can't read it.
+- **Private by default.** Each student has an encrypted account key. Their browser stores a device key for automatic unlock. A recovery code restores access on a new device. Students can also add a passkey in Settings.
 
 ## Operating Context
 
 1. **Sign in** with the student's uuais.com account (Firebase: Google, GitHub or email link).
-2. **Setup, first run:**
-   - accept the study rules (no copyrighted uploads, no graded work unless the course allows AI, study aid only, the AI can be wrong)
-   - create a passkey and save a recovery code
-   - choose a course with the Course selector
-   - take a short interactive tutorial
-3. **Unlock** with a passkey tap on each visit.
+2. **Setup** follows Welcome → Ground rules → Recovery code → Course → Tutorial. Students accept the study rules, save their recovery code and choose whether to study a course. They can then take a short interactive tour. The rules cover copyrighted uploads, graded work, study use and the risk of incorrect answers.
+3. **Unlock** happens automatically with the browser's device key. If it is unavailable, students use their recovery code or an optional registered passkey.
 4. **Learn:** teaching sessions, practice sessions, side questions, uploads of their own notes and PDFs (deleted once parsed), and the knowledge graph.
 
 **Waiting:** model responses take about 8–15 seconds per turn, so waiting is a real, recurring part of the experience.
@@ -57,9 +53,9 @@ The **UUAIS Learning System** at learn.uuais.com gives every UUAIS member a free
 - **Hosted constraints:**
   - The tutor model and reasoning effort are chosen by UUAIS superadmins only; students can't change them.
   - These are off: file tools, demos and visuals, the code runner, dictation, and free plugin installs.
-  - Plugins come from an approved list only. Course selector is on by default.
+  - The hosted plugin system is off. Course selector is built into the app.
 - **Budget:** a weekly AI allowance per student. Students may bring their own OpenRouter key.
-- **Language:** English only (owner, 2026-12-21).
+- **Language.** The interface and opening messages are in English only. Syllabi without an English translation can appear in the original language.
 - **Upstream compatibility:** the product UI is LearnHarness's UI, restyled. The redesign must stay mergeable with upstream's frequent UI changes, using theme tokens plus a few dedicated hosted components.
 - **Undecided:** the final product name (currently "UUAIS Learning System"), and the exact concepts for the loading screen and the "tutor is thinking" moment. Both are to be approved by the owner in shaping.
 

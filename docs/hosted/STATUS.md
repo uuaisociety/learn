@@ -14,9 +14,16 @@ Tested on 2026-12-21 with Node 24.13.0, Next 16.4.6 and the supplied dependency 
 - Session controls (countdown from the warning day, Keep, Export) and uploads in the session composer, against the existing pin, uploads and Markdown routes. The interactive tutorial at `/tutorial` and its Setup hand-over (see [README.md](README.md#tutorial)).
 - Course selector (native, hosted only): shared in-memory course-atlas index from `UUAIS_ATLAS_DIR`, sealed per-student courses and outcome progress, the plugin's tutor instructions and `atlas_*` tools, export and erasure, the `/courses` page, a sidebar entry and the Setup hand-over. On the full course-atlas data (3,099 entries, 23,341 records), the hosted js-yaml reader returns the same index and records as the plugin's reader. The desktop plugin is unchanged.
 
+### Hosted student cleanup (2026-12-21)
+
+- Settings opens on Appearance and links to account and key management at `/gw/settings`. Students can change reading, theme, graph rendering and keyboard preferences. Provider setup, subscription connections, plugin management, dictation and policy-controlled settings stay out of student navigation and shortcuts.
+- The composer keeps session uploads and omits desktop file paths, dictation and model controls. The map no longer offers file extraction. Course selector copy and opening messages are English. Original syllabus data remains available when a translation is missing.
+- On phones the sidebar starts closed and closes on navigation. Session titles truncate beside the controls. The sidebar links to **Take the tour**. Finishing or skipping clears the two scripted session layouts and the saved step.
+- Hosted icon requests use the UUAIS mark. Authenticated Next build assets, including bundled fonts, inherit Next's immutable one-year policy. Pages and student data retain `no-store`.
+
 ## Remaining work and release risks
 
-- The desktop frontend still exposes controls the server rejects (for example the new-session page's file-path button and the map's "Extract files"). The app supports one `input.uploadId` per text turn. A large document is sent as derived text and can exceed the model context budget. There is no "Download my data" button yet (the ZIP route exists), and the tutorial is not linked from a Help entry yet.
+- The app supports one `input.uploadId` per text turn. A large document is sent as derived text and can exceed the model context budget. There is no "Download my data" button yet (the ZIP route exists).
 - The Course selector has no in-lesson "Course syllabus" button, no "Teach from syllabi" switch (its instructions and tools are always on, so every student's prefix is the same) and no data-source settings (the data is baked in). The student's courses end the system prompt; if a provider's chat template places tool schemas after the system text, those schemas are not cached across students.
 - The hosted plugin allowlist is empty. The encrypted JSON data/state hook and agent/task ports are available to host code. The upstream plugin host hands arbitrary backend code a filesystem directory, so it remains disabled. No hosted plugin lifecycle or install flow is enabled.
 - Safety requests send the latest three available student text messages to the gateway in parallel. This supports shadow evaluation. Mode `on` response actions, support cards, next-turn instructions, abuse handling and quota-specific UI remain outstanding. Keep the classifier in shadow or off until integration is complete.
@@ -60,13 +67,14 @@ LH_DATA_DIR="$PWD/tmp/full-final/data" LH_AUTH_FILE="$PWD/tmp/full-final/auth.js
 
 | Check | Result |
 | --- | --- |
+| Hosted student cleanup (2026-12-21) | 190 tests passed in 15 focused files. ESLint passed on changed code. Hosted and root TypeScript passed with the app and individual plugin dependencies linked from the main checkout. The compiled cache assertion, production build and phone browser check remain for the build machine. |
 | Before implementation, 10 focused desktop suites | 173 passed |
 | Hosted tests on the final implementation | 10 passed, including AEAD corruption and wrong-key rejection, key lifetime, parked work, tenant separation, rollback, two-turn prefix equality, expiry, uploads, backup and erasure |
 | Expanded storage, extraction, turns and isolation run | 348 passed at that stage |
 | Additional attachment, side-chat and plugin regression run | 88 passed at that stage |
 | Hosted TypeScript, production build and compiled server smoke | Passed |
 | ESLint for changed code | Passed with no warnings or errors using --no-ignore for all changed source and test files. The project ignores scripts by default. |
-| Root TypeScript | Failed with 274 diagnostics confined to five plugin packages. Their independent dependencies, including learnharness-plugin-api, CodeMirror and html-to-image, are absent. No app or test diagnostics. |
+| Root TypeScript (initial run without plugin dependencies) | Failed with 274 diagnostics confined to five plugin packages. Their independent dependencies, including learnharness-plugin-api, CodeMirror and html-to-image, are absent. No app or test diagnostics. |
 | Full suite | Final run had 6,943 tests with 6,934 passes, 5 failures and 4 skips. All 10 hosted tests passed. |
 | Course selector (2026-12-21, branch `native-course-selector`) | Hosted 10, hosted Course selector 5 and its page 2 tests passed; the plugin's 19 tests passed with its source unchanged. Hosted TypeScript, ESLint on changed files, the production build and the extended smoke (page, Setup redirect, two students, export) passed. Full suite: 6,955 tests, 6,946 passed, 5 failed, 4 skipped. One failure (`render-update-settings` pins the desktop build env) was fixed and its file passes 18 of 18. The other four (drawing-pad-sheet, next-compression-drain, provider-runtime-payload, subscription-auth) fail the same way on unmodified `8d40c5a7`: 24 tests, 4 failures on both. |
 
