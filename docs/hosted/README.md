@@ -50,14 +50,25 @@ The desktop Course selector plugin cannot run in hosted mode, so hosted builds h
 - **Shared data.** At startup the app indexes `UUAIS_ATLAS_DIR` once per process, in memory. Nothing derived from it is written to disk or to a student's database.
 - **Per-student data.** Chosen courses, outcome progress, session-to-syllabus links and the syllabus language live in one sealed record, `courses:0`, under `DEK_courses`. It is exported as `courses.json` and erased with the account.
 - **Tutor.** Main session turns get the plugin's prober, teacher and practice instructions and its four `atlas_*` tools. The instruction text and the tool schemas are the same for every student. The student's courses are appended at the very end of the system prompt, so everything before them stays byte-identical across students (plan §4.6).
-- **Setup.** `/?setup=course` and `/?setup=tutorial&course=choose` redirect to `/courses`. The tutorial itself is not built yet.
+- **Setup.** `/?setup=course` redirects to `/courses`; `/?setup=tutorial` and `/?setup=tutorial&course=choose` redirect to the tutorial (below).
 - **Privacy.** The page keeps the current course and search text in memory, not in the URL or browser storage. Starting a lesson uses the app's ordinary opening-message hand-over, which briefly stores the opening message in `sessionStorage` like any other new session.
+
+## Session controls and uploads
+
+The session top bar shows **Keep** (the pin route) and **Export** (the existing per-session Markdown export), and from `warnAt` on a "Deletes in N days" countdown. The session composer's paperclip uploads one file to the uploads route; the readable form waits above the composer, and the next ordinary message carries its `uploadId`. Both are hosted only (`components/hosted-session-controls.tsx`, `components/hosted-upload.tsx`).
+
+## Tutorial
+
+`/tutorial` (plan §8.1 item 5) is a three-minute guided lesson, "Why is the sky blue?", on the real components: the session with its question dock, plan, side questions, session controls and upload, the knowledge map, and a practice session. A small coach card walks through ten steps (Back, Next, Skip tour); Next does a step's task when the student hasn't. Only the step number is kept, in `localStorage`, so a reload resumes the tour.
+
+- **Scripted, local.** `src/hosted/tutorial-script.ts` builds the lesson on the server with the real core helpers. While the tour is open, `components/tutorial/transport.ts` wraps `fetch`: requests about the tour's own sessions and the map are answered in the browser; every other request except GET and HEAD is refused in the browser. So the tour calls no AI and writes nothing of the student's. Uploads are read locally and never sent. The tour's components get their own notification channel.
+- **Hand-over.** The last step (or Skip tour) starts the student's first real lesson on the course they added most recently, through the Course selector's own start dialog. With no course added, it opens `/courses` when Setup said `course=choose`, else the home page.
 
 ## HTTP surfaces
 
 | Request | Behavior |
 | --- | --- |
-| `GET /api/chats` | Adds `pinned` and ISO `expiresAt` to each summary. The deadline is null while pinned or before a policy is available. |
+| `GET /api/chats` | Adds `pinned`, ISO `expiresAt` and ISO `warnAt` (when the countdown starts: the policy's `warnFromDay`) to each summary. Both are null while pinned or before a policy is available. |
 | `PUT /api/hosted/sessions/:id/pin` | JSON `{"pinned":true}` or `{"pinned":false}`. Returns the updated metadata. Unpinning an already idle chat can make it eligible at the next sweep. |
 | `POST /api/hosted/sessions/:id/uploads` | One multipart field named `file`. Accepts UTF-8 text or Markdown, PDF and supported images. Policy limits are capped at 25 MiB and 300 PDF pages. Returns 201 with an ID, untrusted flag and derived Markdown or a session snapshot ID. Raw files stay in memory. |
 | `GET /api/hosted/sessions/:id/uploads/:uploadId` | Returns the derived entry for its owning chat. |
