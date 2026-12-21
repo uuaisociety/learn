@@ -1,3 +1,4 @@
+import { currentNotices } from "../hosted/safety.ts";
 /**
  * THE NOTIFICATION CHANNEL (push-architecture slice 1): GET /api/events is
  * an SSE response over the core event bus — one connection per open
@@ -61,6 +62,9 @@ export function eventsResponse(): Response {
 				const { type, ...payload } = event;
 				frame(`event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`);
 			});
+			if (process.env.UUAIS_HOSTED === "1") {
+				for (const notice of currentNotices()) frame(`event: hosted-notice\ndata: ${JSON.stringify(notice)}\n\n`);
+			}
 			heartbeat = setInterval(() => frame(": ping\n\n"), 25_000);
 
 			teardown = stop;

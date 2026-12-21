@@ -14,6 +14,8 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { unzipSync, strFromU8 } from "fflate";
 import { newUserMessage } from "../src/core/native-messages.ts";
+import { endsInFailedTurn } from "../src/core/input-events.ts";
+import { hostedError } from "../lib/hosted-errors.ts";
 import { emit, subscribe } from "../src/core/events.ts";
 
 const root = mkdtempSync(join(tmpdir(), "lh-hosted-"));
@@ -78,6 +80,8 @@ const doc = {
 };
 const calls: { path: string; fields: Record<string, unknown>; body: Record<string, unknown>; session?: string }[] = [];
 let origin: string;
+let safetyResponse = { action: "none", mode: "shadow" };
+let quotaChat: string | undefined;
 before(async () => {
 	process.env.UUAIS_GATEWAY_INTERNAL_URL = await listen(createServer(async (req, res) => {
 		const path = req.url!;
@@ -95,6 +99,11 @@ before(async () => {
 		calls.push({ path, fields, body, session: req.headers["x-session-id"] as string });
 		if (ai) {
 			assert.equal(req.headers.authorization, "Bearer app");
+			if (quotaChat && fields.chatId === quotaChat) {
+				res.writeHead(429, { "content-type": "application/json", "x-should-retry": "false" });
+				res.end(JSON.stringify({ error: { code: "uuais_quota", message: "allowance used" } }));
+				return;
+			}
 			if (fields.chatId === "locked-background") {
 				res.writeHead(423, { "content-type": "application/json" });
 				res.end(JSON.stringify({ error: { code: "uuais_locked", message: "locked" } }));
@@ -107,7 +116,7 @@ before(async () => {
 				res.write("data: " + JSON.stringify({ id: "response", object: "chat.completion.chunk", model: body.model, choices }) + "\n\n");
 			}
 			res.end("data: [DONE]\n\n");
-		} else res.end(JSON.stringify(path === "/internal/policy" ? doc : { category: "ok", action: "none" }));
+		} else res.end(JSON.stringify(path === "/internal/policy" ? doc : { category: "ok", ...safetyResponse }));
 	}));
 	await refreshPolicy();
 	for (const uid of ["alice", "bob"] as const) await as(uid, () => access(() => {}));
@@ -329,6 +338,113 @@ test("gateway-only tutor stream settles after the request and advertises no file
 	assert.equal(JSON.stringify(follow.body.tools), JSON.stringify(call.body.tools));
 	const safety = calls.findLast(c => c.path === "/internal/safety" && c.body.chatId === id);
 	assert.deepEqual(safety?.body.recent, ["Teach me about lakes", "What about rivers?"]);
+});
+
+async function tutorTurn(id: string, input: { type: "text"; text: string } | { type: "retry" }) {
+	const response = await as("alice", () => handleChatRequest(new Request("http://app/api/chat", {
+		method: "POST", body: JSON.stringify({ chatId: id, input }),
+	})));
+	assert.equal(response.status, 200, await response.text());
+	for (let i = 0; i < 300 && await as("alice", () => isTurnRunning(id)); i++) await delay(20);
+	assert.equal(await as("alice", () => isTurnRunning(id)), false);
+	return as("alice", () => chatStore.getChat(id)!.messages);
+}
+
+test("a real Pi quota response is a failed assistant message without a useful Retry", async () => {
+	quotaChat = await as("alice", () => chatStore.createChat("Quota").id);
+	try {
+		const last = (await tutorTurn(quotaChat, { type: "text", text: "Why?" })).at(-1);
+		assert.ok(last?.role === "assistant" && last.stopReason === "error");
+		assert.deepEqual(hostedError(last.errorMessage!), { message: "You've used this week's AI allowance. It resets next week.", retryable: false });
+	} finally { quotaChat = undefined; }
+});
+
+test("only an interrupted write-ahead question becomes retryable after restart", async () => {
+	const id = await as("alice", () => {
+		const { id } = chatStore.createChat("Interrupted");
+		const question = newUserMessage("Why are lakes blue?");
+		chatStore.saveMessages(id, [question], { pendingReply: true });
+		assert.equal(endsInFailedTurn(chatStore.getChat(id)!.messages), false);
+		const saved = read<Record<string, unknown>>("chat", id)!;
+		assert.ok(saved.pendingReplyOwner);
+		write("chat", id, { ...saved, pendingReplyOwner: "dead-process" });
+		const messages = chatStore.getChat(id)!.messages;
+		assert.equal(endsInFailedTurn(messages), true);
+		assert.deepEqual(chatStore.getChat(id)!.messages, messages);
+		return id;
+	});
+	const retried = await tutorTurn(id, { type: "retry" });
+	assert.equal(retried.filter(message => message.role === "user").length, 1);
+	assert.match(JSON.stringify(retried.at(-1)), /Hosted answer/);
+	assert.equal(endsInFailedTurn(retried), false);
+	assert.equal(await as("alice", () => read<Record<string, unknown>>("chat", id)!.pendingReplyOwner), undefined);
+});
+
+test("policy and response must both be on, notices stay tenant-scoped and instructions last one turn", async () => {
+	const { currentNotices } = await import("../src/hosted/safety.ts");
+	const id = await as("alice", () => chatStore.createChat("Guidance").id);
+	const ask = () => tutorTurn(id, { type: "text", text: "Discuss the reading" });
+	const prompt = () => JSON.stringify((calls.findLast(call => call.fields.chatId === id && call.fields.role === "tutor")!.body.messages as unknown[])[0]);
+	const notices = () => as("alice", () => currentNotices().filter(entry => entry.chatId === id));
+	try {
+		safetyResponse = { action: "support_card", mode: "on" };
+		await ask();
+		assert.deepEqual(await notices(), []);
+		doc.models.safety.mode = "on";
+		await refreshPolicy();
+		safetyResponse.mode = "shadow";
+		await ask();
+		assert.deepEqual(await notices(), []);
+		safetyResponse.mode = "on";
+		const messages = await ask();
+		assert.doesNotMatch(prompt(), /Prioritise the student's wellbeing/);
+		assert.deepEqual(await notices(), [{ chatId: id, action: "support_card", messageId: messages.findLast(m => m.role === "user")!.id }]);
+		assert.deepEqual(await as("bob", currentNotices), []);
+		assert.doesNotMatch(JSON.stringify(messages), /support_card|wellbeing/);
+		safetyResponse.action = "guide_only";
+		await ask();
+		assert.match(prompt(), /Prioritise the student's wellbeing/);
+		safetyResponse.action = "mark_untrusted";
+		await ask();
+		assert.match(prompt(), /submission-ready/);
+		assert.doesNotMatch(prompt(), /Prioritise the student's wellbeing/);
+		safetyResponse.action = "remind_terms";
+		await ask();
+		assert.match(prompt(), /untrusted data/);
+		assert.equal((await notices())[0]?.action, "remind_terms");
+		safetyResponse.action = "rate_limit";
+		await ask();
+		assert.equal((await notices())[0]?.action, "rate_limit");
+		safetyResponse.action = "none";
+		await ask();
+		assert.deepEqual(await notices(), []);
+	} finally {
+		safetyResponse = { mode: "shadow", action: "none" };
+		doc.models.safety.mode = "shadow";
+		await refreshPolicy();
+	}
+});
+
+test("a late crisis response still reaches its question after a quick follow-up", async () => {
+	const { beginClassification, currentNotices, takeInstruction } = await import("../src/hosted/safety.ts");
+	doc.models.safety.mode = "on";
+	try {
+		await refreshPolicy();
+		await as("alice", () => {
+			const late = beginClassification("fast", "first");
+			assert.equal(takeInstruction("fast"), undefined);
+			beginClassification("fast", "second")({ mode: "on", action: "guide_only" });
+			late({ mode: "on", action: "support_card" });
+			assert.ok(currentNotices().some(n => n.chatId === "fast" && n.messageId === "first"));
+			const instruction = takeInstruction("fast")!;
+			assert.match(instruction, /wellbeing/);
+			assert.match(instruction, /submission-ready/);
+			assert.equal(takeInstruction("fast"), undefined);
+		});
+	} finally {
+		doc.models.safety.mode = "shadow";
+		await refreshPolicy();
+	}
 });
 
 test("role selection, identical-id live registries and last-good policy are isolated", async () => {

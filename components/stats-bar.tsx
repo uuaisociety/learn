@@ -175,8 +175,10 @@ export function StatsBar({
 					>
 						<span className="lh-composer-stats-full">
 							<span data-testid="stats-context">{contextLabel}</span>
-							<span aria-hidden className="mx-1.5">·</span>
-							<span data-testid="stats-cost">{costLabel}</span>
+							{!hosted && <>
+								<span aria-hidden className="mx-1.5">·</span>
+								<span data-testid="stats-cost">{costLabel}</span>
+							</>}
 						</span>
 						<span className="lh-composer-stats-compact hidden">
 							<span aria-hidden>…</span>
@@ -204,10 +206,10 @@ export function StatsBar({
 							{(selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || selectedModel?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) && (
 								<p>Window reported by {selectedModel.startsWith(`${ANTIGRAVITY_PROVIDER}:`) ? "Antigravity" : "Claude Code"}{selectedModel.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ? "; may be lower for auto-compaction." : "."}</p>
 							)}
-							<div className="flex justify-between gap-2">
+							{!hosted && <div className="flex justify-between gap-2">
 								<span>{subscription ? "Usage" : "Total cost"}</span>
 								<span className="tabular-nums text-card-foreground">{costLabel}</span>
-							</div>
+							</div>}
 							{cacheHitRate !== null && (
 								<div data-testid="stats-cache-hit-rate" className="flex justify-between gap-2">
 									<span>Cache hit rate</span>
@@ -215,7 +217,7 @@ export function StatsBar({
 								</div>
 							)}
 							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage ChatGPT usage</a>}
-							{unpriced > 0 && (
+							{!hosted && unpriced > 0 && (
 								<div className="flex justify-between gap-2">
 									<span>Unpriced turns</span>
 									<span className="tabular-nums text-card-foreground">{unpriced}</span>
@@ -237,7 +239,7 @@ export function StatsBar({
 												</span>
 												<span className="flex shrink-0 items-center gap-2 tabular-nums text-card-foreground">
 													<span className="text-muted-foreground">{turn.steps.length} steps</span>
-													<span>{(turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) ? "CLI" : subscriptionLabel(turn.model) ?? (c === null ? "—" : formatUsd(c))}</span>
+													{!hosted && <span>{(turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) ? "CLI" : subscriptionLabel(turn.model) ?? (c === null ? "—" : formatUsd(c))}</span>}
 												</span>
 											</li>
 										);

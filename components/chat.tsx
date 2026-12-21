@@ -1,5 +1,9 @@
 "use client";
 
+import { SafetyNotice } from "./hosted/safety-notice";
+import type { ServerEvents } from "@/src/core";
+import { registerDraft } from "./hosted/session-access";
+
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useChatSession } from "@/components/session";
@@ -756,6 +760,9 @@ export function Chat({
 	 *  Auto-continuations (probe answers) never set it — their refusal
 	 *  opens recovery with no replay. */
 	const draftRef = useRef<string | null>(null);
+	useLayoutEffect(() => {
+		if (HOSTED) return registerDraft(() => textRef.current || draftRef.current || "", applyText);
+	}, [chatId, applyText]);
 	const openingDraftRef = useRef<string | null>(null);
 	// Stay above the morphing dock, and adopt a handed-off draft only after
 	// mounting. Neither the server render nor hydration reads browser state.
@@ -917,6 +924,7 @@ export function Chat({
 			};
 			const accepted = () => {
 				delivered = true;
+				if (HOSTED && draftRef.current === captured) draftRef.current = null;
 				// A queued steer has no optimistic transcript row. Its existing
 				// ACK clears the draft unless it fell back to an ordinary send.
 				if (!previewed) clearText();
@@ -1864,6 +1872,10 @@ export function Chat({
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
 	const canonicalSourceIds = useMemo(() => new Set(canonicalMessages.map(message => message.id)), [canonicalMessages]);
+	const [notices, setNotices] = useState<Record<string, ServerEvents["hosted-notice"]["action"]>>({});
+	useServerEvent("hosted-notice", event => {
+		if (HOSTED && event.chatId === chatId) setNotices(current => ({ ...current, [event.messageId]: event.action }));
+	});
 	const transcriptIds = useMemo(() => transcriptEntryIdentity(canonicalMessages), [canonicalMessages]);
 	const transcriptPluginActions = useMemo((): TranscriptPluginActionScope | undefined => {
 		if (!pluginManager || !surfaceTarget) return;
@@ -2095,6 +2107,10 @@ export function Chat({
 			<SubmittedImages images={learnerImages.map(part => ({ type: "image" as const, data: part.data as string, mimeType: part.mimeType as string }))} />
 		</div>, "message", "learner");
 		if (!learnerText.trim() && !learnerImages.length) learner.entries[0]!.descriptor = undefined;
+		const notice = notices[m.id];
+		if (notice) return { ...learner, entries: [...learner.entries, {
+			key: "hosted-notice", kind: "block", node: <SafetyNotice action={notice} />,
+		}] };
 		return learner;
 	};
 
@@ -2108,8 +2124,8 @@ export function Chat({
 	if (openingError) transcriptTail.push({ key: "opening-error", kind: "block", node: <p role="alert" className="text-sm text-destructive">{openingError}</p> });
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
 		<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-			<span>Something went wrong: {error.message}</span>
-			{retryable && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
+			<span>{!HOSTED && "Something went wrong: "}{error.message}</span>
+			{retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
 	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
@@ -2353,7 +2369,7 @@ export function Chat({
 					cliContextWindow={cliContextWindowOf(nativeMessages)}
 					pricing={pricing}
 					onReserve={reportDockReserve}
-					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
+					dictationSlot={!HOSTED && <DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
 					setupCta={

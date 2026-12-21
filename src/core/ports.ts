@@ -55,6 +55,8 @@ export interface PluginTaskRecordStore {
 // ─── ChatStore — the session record's home (data/chats) ─────────────────────
 
 export interface ChatWriteOptions {
+	/** Hosted write-ahead save of a question awaiting a tutor response. */
+	pendingReply?: boolean;
 	/** Native ACP input and settlement must commit by rename, even without a resume reference. */
 	nativeSettlement?: boolean;
 }
