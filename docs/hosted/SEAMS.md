@@ -55,6 +55,19 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 | `src/store/source-organization.ts` | 3 / 1 | Select the encrypted organization adapter. |
 | `src/store/themes.ts` | 6 / 1 | Store and enumerate encrypted custom themes. |
 
+### UUAIS design seams (design track)
+
+These keep the upstream path unchanged when `UUAIS_HOSTED` is unset: `LH_UUAIS_UI` is empty in desktop builds, and the boot screen mounts only when hosted.
+
+| File | + / − | Reason |
+| --- | ---: | --- |
+| `app/layout.tsx` | 6 / 0 | Mount the hosted loading screen (`BootScreen`) first in `<body>` and import the namespaced hosted CSS. |
+| `components/chat.tsx` | 7 / 0 | Append the "Recall while you wait" anchor last in the transcript tail. |
+| `components/plan-block.tsx` | 7 / 0 | Call the plan-progress hook from `PlanDiagram`, and mark edges (`data-plan-edge`) and the current node's halo (`data-plan-glow`). |
+| `next.config.ts` | 2 / 1 | Inline `LH_UUAIS_UI=1` for browser code in hosted builds only (desktop `env` stays version and homepage). |
+
+The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`eslint.config.mjs`) lets `components/` import only the core barrel from `src/`. `components/hosted/boot/paint.ts` and `boot.css` must stay byte-identical to `gateway/web/src/boot/`.
+
 ## New files
 
 The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The native Course selector lives in `src/hosted/{atlas,courses}.ts`, `lib/hosted-courses.ts`, `components/course-selector.tsx` and `app/courses/page.tsx`; it imports the plugin's pure `atlas.ts`, `instructions.ts` and types, so plugin changes to those files reach hosted mode. The hosted build uses `tsconfig.hosted.json`. The executable checks are `tests/hosted.test.ts`, `tests/hosted-courses.test.ts`, `tests/course-selector-ui.test.tsx` and `scripts/smoke-hosted.mjs`.

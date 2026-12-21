@@ -124,6 +124,9 @@ import { transcriptEntryIdentity } from "./transcript-entry-identity";
 import { useDemoTranscriptRows, useRestoredDemoPanels } from "./demo-transcript";
 import type { TranscriptEntryDescriptor, TranscriptPluginActionScope } from "./transcript-plugin-entry-actions";
 import { readingThinkingEntry } from "./thinking-block";
+import { UUAIS_UI } from "./hosted/flags";
+import { RecallWhileYouWait } from "./hosted/recall-card";
+import { replyStarted } from "./hosted/recall-pick";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
 import {
 	CompactionCutDivider,
@@ -2097,6 +2100,10 @@ export function Chat({
 			{retryable && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
+	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
+	// the tail, so whatever arrives when the wait ends lands above its reserve.
+	if (UUAIS_UI) transcriptTail.push({ key: "uuais-recall", kind: "anchor", node: <RecallWhileYouWait chatId={chatId}
+		waiting={(status === "submitted" || status === "streaming" || turnInFlight) && !replyStarted(messages)} /> });
 
 	return (
 		<ChatActionsContext.Provider

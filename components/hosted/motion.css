@@ -1,0 +1,61 @@
+/*
+ * UUAIS hosted motion (components/hosted). One easing, from uuais.com:
+ * --ease-ios, a fast natural deceleration. Every rule has a reduced path:
+ * the "lite" tier (prefers-reduced-motion, or a device that dropped frames)
+ * keeps opacity and state changes and drops movement, blur and drawing.
+ */
+:root {
+	--uuais-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* ---- Recall while you wait ---- */
+.uuais-recall[data-state="in"][data-motion="full"] {
+	animation: uuais-recall-in 0.45s var(--uuais-ease) both;
+}
+.uuais-recall[data-state="in"][data-motion="lite"] {
+	animation: uuais-fade-in 0.2s ease-out both;
+}
+.uuais-recall[data-state="out"] {
+	pointer-events: none;
+	animation: uuais-recall-out 0.16s ease-in both;
+}
+.uuais-recall[data-state="out"][data-motion="lite"] {
+	animation: uuais-fade-out 0.12s linear both;
+}
+@keyframes uuais-recall-in {
+	from { opacity: 0; transform: translateY(8px); filter: blur(3px); }
+}
+@keyframes uuais-recall-out {
+	to { opacity: 0; transform: translateY(-4px) scale(0.985); }
+}
+@keyframes uuais-fade-in { from { opacity: 0; } }
+@keyframes uuais-fade-out { to { opacity: 0; } }
+
+.uuais-recall-answer {
+	grid-template-rows: 0fr;
+	opacity: 0;
+}
+.uuais-recall-answer[data-open] {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+.uuais-recall[data-motion="full"] .uuais-recall-answer {
+	transition: grid-template-rows 0.4s var(--uuais-ease), opacity 0.4s var(--uuais-ease);
+}
+.uuais-recall[data-motion="lite"] .uuais-recall-answer {
+	transition: opacity 0.15s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.uuais-recall[data-state] { animation-name: uuais-fade-in; animation-duration: 0.2s; }
+	.uuais-recall[data-state="out"] { animation-name: uuais-fade-out; animation-duration: 0.12s; }
+}
+
+/* ---- Lesson-plan progress (plan-progress.ts) ----
+   Status changes recolour boxes, labels and arrows; ease them instead of
+   snapping. Colour only, so the reduced path keeps it. */
+[data-uuais-motion] rect,
+[data-uuais-motion] text,
+[data-uuais-motion] path {
+	transition: fill 0.35s var(--uuais-ease), stroke 0.35s var(--uuais-ease);
+}

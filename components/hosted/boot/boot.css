@@ -1,0 +1,190 @@
+/*
+ * Boot stage ("Your map assembles"). Kept identical in the gateway
+ * (web/src/boot/boot.css) and the app (components/hosted/boot/boot.css) so the
+ * unlock page and the app's first paint draw the same frame.
+ * uuais.com system: warm paper, cool ink, one red accent, glass, --ease-ios.
+ */
+@font-face {
+  font-family: "Martian Mono";
+  src: url("./fonts/martian-mono.woff2") format("woff2");
+  font-weight: 300 600;
+  font-display: swap;
+}
+
+.uuais-boot {
+  --ub-paper: oklch(0.983 0.004 95);
+  --ub-ink: oklch(0.18 0.012 265);
+  --ub-muted: oklch(0.505 0.014 265);
+  --ub-card: oklch(1 0 0);
+  --ub-hair: oklch(0.18 0.012 265 / 10%);
+  --ub-glass: oklch(1 0 0 / 0.62);
+  --ub-spec: oklch(1 0 0 / 0.7);
+  --ub-red: oklch(0.565 0.208 27.5);
+  --ub-shadow: 0 2px 4px oklch(0.18 0.012 265 / 6%), 0 24px 56px -12px oklch(0.18 0.012 265 / 18%);
+  --ub-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --t: 0s;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  overflow: hidden;
+  background: var(--ub-paper);
+  color: var(--ub-ink);
+  color-scheme: light;
+  font: 400 0.75rem/1.4 "Martian Mono", ui-monospace, monospace;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+  .uuais-boot {
+    --ub-paper: oklch(0.155 0.012 265);
+    --ub-ink: oklch(0.96 0.004 95);
+    --ub-muted: oklch(0.72 0.012 265);
+    --ub-card: oklch(0.205 0.014 265);
+    --ub-hair: oklch(1 0 0 / 11%);
+    --ub-glass: oklch(0.205 0.014 265 / 0.62);
+    --ub-spec: oklch(1 0 0 / 0.14);
+    --ub-shadow: 0 2px 4px oklch(0 0 0 / 35%), 0 24px 56px -12px oklch(0 0 0 / 55%);
+    color-scheme: dark;
+  }
+}
+
+/* The notebook ruling: the uuais "Frosted Society Notebook" motif. */
+.uuais-boot-rule {
+  position: absolute;
+  inset: 0;
+  background-image: repeating-linear-gradient(to bottom, transparent 0 27px, var(--ub-hair) 27px 28px);
+  opacity: 0.7;
+}
+
+.uuais-boot-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---- map atoms: at rest they are the settled end state ---- */
+.uuais-boot .e {
+  stroke: var(--ub-ink);
+  stroke-opacity: 0.22;
+  stroke-width: 1;
+  fill: none;
+}
+.uuais-boot .n {
+  fill: var(--ub-card);
+  stroke: var(--ub-ink);
+  stroke-opacity: 0.55;
+  stroke-width: 1.2;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.uuais-boot.is-starter .n { stroke-opacity: 0.38; }
+.uuais-boot.is-starter .e { stroke-opacity: 0.16; }
+.uuais-boot .n.hub { stroke: var(--ub-red); stroke-opacity: 1; stroke-width: 1.6; }
+
+/* Before the assembly starts, nothing of the map shows. */
+.uuais-boot:not(.is-play) .n,
+.uuais-boot:not(.is-play) .e { opacity: 0; }
+
+/* Full tier: each concept drifts in from blur and settles; edges draw after
+   both their ends have landed. Negative delays (--t) continue a handoff. */
+.uuais-boot.is-play:not(.is-lite) .e {
+  stroke-dasharray: var(--len);
+  stroke-dashoffset: var(--len);
+  animation: ub-draw 0.8s var(--ub-ease) calc(var(--d) - var(--t)) forwards;
+}
+.uuais-boot.is-play:not(.is-lite) .n {
+  opacity: 0;
+  animation: ub-settle 0.9s var(--ub-ease) calc(var(--d) - var(--t)) forwards;
+}
+@keyframes ub-draw { to { stroke-dashoffset: 0; } }
+@keyframes ub-settle {
+  from { opacity: 0; filter: blur(6px); transform: translate(var(--dx), var(--dy)) scale(0.6); }
+  to { opacity: 1; filter: blur(0); transform: none; }
+}
+
+/* Light tier (reduced motion or a slow device): a plain fade, no movement. */
+.uuais-boot.is-play.is-lite .uuais-boot-map {
+  animation: ub-fade 0.35s ease-out calc(0.05s - var(--t)) both;
+}
+@keyframes ub-fade { from { opacity: 0; } }
+
+/* Settled mid-flight after slow frames: jump to the end with a short fade. */
+.uuais-boot.is-settled .n,
+.uuais-boot.is-settled .e { animation: none; opacity: 1; filter: none; transform: none; stroke-dashoffset: 0; }
+.uuais-boot.is-settled .uuais-boot-map { animation: ub-fade 0.2s ease-out both; }
+
+/* ---- the passkey lock: a small glass pane over the hub ---- */
+.uuais-boot-lock {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 3.25rem;
+  height: 3.25rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--ub-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--ub-hair);
+  box-shadow: var(--ub-shadow);
+  transform: translate(-50%, -50%);
+  transition: opacity 0.5s var(--ub-ease), transform 0.6s var(--ub-ease);
+}
+.uuais-boot-lock::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: var(--ub-spec);
+  border-radius: 1px;
+}
+.uuais-boot-lock svg { width: 1.6rem; height: 1.6rem; overflow: visible; }
+.uuais-boot-shackle { transform-origin: 16px 11px; transition: transform 0.6s var(--ub-ease); }
+.uuais-boot.is-open .uuais-boot-shackle { transform: translateY(-3px) rotate(-28deg); }
+.uuais-boot.is-done .uuais-boot-lock { opacity: 0; transform: translate(-50%, -50%) scale(0.85); }
+.uuais-boot.no-lock .uuais-boot-lock { display: none; }
+
+/* ---- the status line: real steps only ---- */
+.uuais-boot-status {
+  position: absolute;
+  left: 50%;
+  bottom: max(1.75rem, calc(env(safe-area-inset-bottom) + 1rem));
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: calc(100% - 2rem);
+  text-align: center;
+  color: var(--ub-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.uuais-boot-status b { color: var(--ub-ink); font-weight: 500; }
+.uuais-boot-status span { display: inline-block; animation: ub-status 0.32s var(--ub-ease) both; }
+@keyframes ub-status { from { opacity: 0; transform: translateY(4px); } }
+
+/* ---- entering (gateway) and leaving (app) ---- */
+.uuais-boot.is-entering { animation: ub-fade 0.22s var(--ub-ease) both; }
+.uuais-boot.is-leaving {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.42s var(--ub-ease);
+}
+.uuais-boot.is-leaving .uuais-boot-map {
+  transform: scale(1.015);
+  transition: transform 0.42s var(--ub-ease);
+}
+
+/* Fail-safe (app first paint): if hydration never arrives, the overlay
+   still gets out of the way instead of covering the page. */
+.uuais-boot.has-failsafe { animation: ub-failsafe 0.4s ease-out 8s forwards; }
+@keyframes ub-failsafe { to { opacity: 0; visibility: hidden; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .uuais-boot-shackle,
+  .uuais-boot-lock { transition-duration: 0.01ms; }
+  .uuais-boot-status span { animation: none; }
+  .uuais-boot.is-leaving .uuais-boot-map { transform: none; }
+}
