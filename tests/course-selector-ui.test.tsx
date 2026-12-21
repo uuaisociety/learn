@@ -15,7 +15,7 @@ import { installModalDom } from "./modal-dom.ts";
 
 const root = mkdtempSync(join(tmpdir(), "lh-course-selector-ui-"));
 Object.assign(process.env, {
-	UUAIS_HOSTED: "1", UUAIS_DATA_DIR: join(root, "volume"),
+	UUAIS_HOSTED: "1", LH_HOSTED: "1", UUAIS_DATA_DIR: join(root, "volume"),
 	UUAIS_ATLAS_DIR: join(import.meta.dirname, "..", "plugins", "course-selector", "tests", "fixtures", "atlas"),
 	LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
 });
@@ -168,7 +168,7 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 		await click(button("Start lesson"));
 		await click(button("Cancel"));
 		await act(async () => creation.resolve(Response.json({ id: "abandoned" })));
-		assert.deepEqual(pushed, []);
+		assert.equal(pushed.length, 0);
 		assert.equal(stored.has("lh.openingPrompt.abandoned"), false);
 	} finally { globalThis.fetch = request; }
 
@@ -177,6 +177,12 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	const term = enrolment[0]!.term;
 	// linkedom has no textarea value; React's initial value is kept as defaultValue.
 	assert.match(textarea.value || (textarea as { defaultValue?: string }).defaultValue || "", new RegExp(`^I'm studying .+ \\(1MA013\\)\\. Help me learn it according to the syllabus valid from .+\\. \\[atlas:se/uu/1MA013@${term}\\]$`));
+	try {
+		globalThis.fetch = async () => Response.json({ error: { code: "uuais_storage", message: "private details" } }, { status: 500 });
+		await click(button("Start lesson"));
+		assert.equal(document.querySelector('[role="alert"]')?.textContent, "We couldn't save your work. Please try again later.");
+		assert.equal(pushed.length, 0);
+	} finally { globalThis.fetch = request; }
 	await click(button("Start lesson"));
 	await until("the lesson to open", () => pushed.length === 1);
 	const sessionId = pushed[0]!.slice("/chat/".length);
