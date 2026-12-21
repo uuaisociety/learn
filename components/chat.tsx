@@ -2123,7 +2123,7 @@ export function Chat({
 	if (status === "submitted" || turnInFlight) transcriptTail.push({ key: "working", kind: "work", provisional: true, node: <PendingTurnIndicator evaluating={evaluating} /> });
 	if (openingError) transcriptTail.push({ key: "opening-error", kind: "block", node: <p role="alert" className="text-sm text-destructive">{openingError}</p> });
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
-		<div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
+		<div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
 			<span>{!HOSTED && "Something went wrong: "}{error.message}</span>
 			{retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>

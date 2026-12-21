@@ -48,6 +48,10 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 	const heldBottom = useRef<number | null>(null);
 	const holding = useRef<MutationObserver | null>(null);
 	const answerId = useId();
+	const rating = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (revealed) rating.current?.focus({ preventScroll: true });
+	}, [revealed]);
 
 	const release = () => {
 		holding.current?.disconnect();
@@ -156,6 +160,9 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 
 	return (
 		<div ref={wrapRef} data-testid="uuais-recall-anchor" className="relative">
+			<span role="status" aria-atomic="true" className="sr-only">
+				{item && !leaving ? revealed ? item.answer : `Recall while you wait. ${item.cue}` : ""}
+			</span>
 			{item && (
 				<section
 					ref={cardRef}
@@ -173,7 +180,7 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 					<ToolContentResponse mode="static" className={`${CARD_TYPE} mt-1 font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.4]`}>
 						{item.cue}
 					</ToolContentResponse>
-					<div id={answerId} className="uuais-recall-answer grid" data-open={revealed || undefined} aria-hidden={!revealed}>
+					<div id={answerId} className="uuais-recall-answer grid" data-open={revealed || undefined} aria-hidden={!revealed} inert={!revealed}>
 						<div className="min-h-0 overflow-hidden">
 							<ToolContentResponse mode="static" className={`${CARD_TYPE} pt-2 text-foreground/75 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.6]`}>
 								{item.answer}
@@ -187,7 +194,7 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 							</Button>
 						) : (
 							<div role="group" aria-label="How well did you recall it?" className="flex flex-wrap gap-1.5">
-								<Button type="button" size="xs" variant="outline" onClick={rate}>Again</Button>
+								<Button ref={rating} type="button" size="xs" variant="outline" onClick={rate}>Again</Button>
 								<Button type="button" size="xs" variant="outline" onClick={rate}>Hard</Button>
 								<Button type="button" size="xs" variant="outline" onClick={rate}>Got it</Button>
 							</div>
