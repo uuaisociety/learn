@@ -1,3 +1,4 @@
+import { runDetached } from "../../hosted/tenant.ts";
 import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { ToolCallIdUniquifier } from "./call-ids.ts";
 import type { ChatGPTRequestCycle } from "../../agent/chatgpt-request-cycle.ts";
@@ -74,6 +75,7 @@ export type TurnWireEvent =
 	| { type: "error"; errorText: string };
 
 export interface PiTurnSpec {
+	chatId?: string;
 	/** Fresh reference cargo for an already-selected native run, including
 	 * an admission-recovery run. This hook never schedules a run itself. */
 	beforeCycle?: () => void;
@@ -275,7 +277,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 		if (!requestCycle?.hold(event)) handle(event);
 	});
 
-	void (async () => {
+	void runDetached(async () => {
 		try {
 			do {
 				spec.beforeCycle?.();
@@ -305,7 +307,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 			settleWith();
 			closeAll();
 		}
-	})();
+	}, true, spec.chatId);
 
 	return {
 		subscribe() {

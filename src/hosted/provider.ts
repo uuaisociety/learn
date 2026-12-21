@@ -1,0 +1,64 @@
+import { createProvider, type Api, type Model, type MutableModels } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import type { PiEngine } from "../agent/models.ts";
+import { signApp } from "./auth.ts";
+import { callGateway, gateway, policy, type Role } from "./policy.ts";
+import { tenant, unlocked } from "./tenant.ts";
+
+let published: ReturnType<typeof policy>;
+export function syncHostedProvider(models: MutableModels) {
+	const current = policy();
+	if (!current || (published === current && models.getProvider("uuais"))) return;
+	const baseUrl = gateway() + "/ai/v1";
+	models.setProvider(createProvider<Api>({
+		id: "uuais", name: "UUAIS", baseUrl, api: openAICompletionsApi(),
+		auth: { apiKey: { name: "Gateway", resolve: async () => ({ auth: { apiKey: "app" }, source: "gateway" }) } },
+		models: current.allowlist.map((id): Model<"openai-completions"> => ({
+			id, name: id, api: "openai-completions", provider: "uuais", baseUrl, type: "chat",
+			reasoning: true, input: ["text", "image"], contextWindow: 200_000, maxTokens: 8192,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			compat: { supportsStore: false, sendSessionAffinityHeaders: true, sessionAffinityFormat: "openrouter" },
+		})),
+	}));
+	published = current;
+}
+
+export function hostedEngine(models: MutableModels, role: Role): PiEngine {
+	function select() {
+		const current = policy();
+		if (!current || current.killSwitch) throw new Error("Hosted inference unavailable");
+		syncHostedProvider(models);
+		const { id, effort } = current.models[role];
+		const model = models.getModel("uuais", id);
+		if (!model || !current.allowlist.includes(id)) throw new Error("Model unavailable");
+		return { model, level: effort ?? "off" as const };
+	}
+	return {
+		...select(),
+		streamFn(_requested, context, options) {
+			const { uid } = unlocked();
+			const chatId = tenant.getStore()?.chatId ?? options?.sessionId ?? null;
+			const { model, level } = select();
+			const auth = signApp({ uid, chatId, role }, 300);
+			return models.streamSimple(model, context, {
+				...options, apiKey: "app", sessionId: chatId ?? undefined, reasoning: level === "off" ? undefined : level,
+				headers: { "x-uuais-app-auth": auth },
+				fetch: (url, init) => fetch(url, { ...init, redirect: "error", cache: "no-store" }),
+			});
+		},
+	};
+}
+
+export function classify(chatId: string, text: string) {
+	if (policy()?.models.safety.mode === "off") return;
+	void callGateway("/internal/safety", { uid: unlocked().uid, chatId, text })
+		.then(res => res.body?.cancel()).catch(() => {});
+}
+
+// The final Agent registry is the dispatch boundary. New upstream tools
+// require explicit review even if an upstream setting defaults to enabled.
+const allowed = new Set([
+	"probe", "recall", "probe_done", "quiz", "explain", "ask_user_question", "plan_init", "problem", "conclude",
+	"list_sessions", "list_propositions", "query_sessions", "grep_sessions", "send_to_user",
+]);
+export const toolAllowed = (tool: { name: string }) => allowed.has(tool.name);

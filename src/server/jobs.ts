@@ -1,3 +1,4 @@
+import { background } from "../hosted/tenant.ts";
 /**
  * THE WAKE PIPELINE (contracts.ts "THE ASYNC PROTOCOL" §4) — server-side
  * steer delivery for finished sub-agent jobs. Wave C (2026-09-26):
@@ -502,7 +503,12 @@ function chatIdOf(steer: SteerMessage): string {
  * more to do here until settlement re-pumps); otherwise the IDLE WAKE
  * fires ONE turn carrying every pending marker as its input appends.
  */
-async function pump(chatId: string): Promise<void> {
+function pump(chatId: string): Promise<void> {
+	if (process.env.UUAIS_HOSTED === "1") return background("wake:" + chatId, () => pumpQueue(chatId));
+	return pumpQueue(chatId);
+}
+
+async function pumpQueue(chatId: string): Promise<void> {
 	if (!chatId) return;
 	const s = state();
 	if (s.pumping.has(chatId)) return;

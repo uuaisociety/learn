@@ -1,3 +1,4 @@
+import { runDetached } from "../hosted/tenant.ts";
 /** Combined side-question service: #487's durable, server-owned lifecycle
  * behind #451's floating companion. One thread per explanation/check segment.
  * Every main request captures new raw activity across all threads. Delivery
@@ -285,7 +286,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 			for (const listener of [...run.listeners]) { try { listener(event); } catch { /* detached view */ } }
 		};
 		announce(chatId);
-		run.settled = (async () => {
+		run.settled = runDetached(async () => {
 			let settledThread: SideChatThread | undefined;
 			let nativePublished = false;
 			try {
@@ -368,7 +369,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 				else if (native) broadcast({ type: "error", error: "The side conversation changed or was removed." });
 				run.listeners.clear();
 			}
-		})();
+		}, true, chatId);
 		return responseFor(chatId, thread, run);
 	}
 
@@ -421,7 +422,7 @@ async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Res
 	try {
 		let denied = false;
 		const engine = piEngineForSpec(spec, false, { captured() {}, beforeDispatch() {}, noDispatch() { denied = true; } },
-			() => stores.settingsStore.readSettings()?.models?.strong?.cacheRetention);
+			() => stores.settingsStore.readSettings()?.models?.strong?.cacheRetention, "side");
 		return { ...engine, sideUsageAdmitted: () => !denied };
 	} catch { return Response.json({ error: "The selected model is unavailable." }, { status: 503 }); }
 }

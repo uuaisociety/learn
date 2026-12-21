@@ -90,6 +90,7 @@ function encodeEvent(data: unknown): unknown {
 /** True when recording is on (read per call — toggling needs no restart
  *  beyond the next turn's agent construction). */
 export function providerEventsEnabled(): boolean {
+	if (process.env.UUAIS_HOSTED === "1") return false;
 	return !!process.env.LH_PROVIDER_EVENTS;
 }
 

@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { createRequire } from "node:module";
 import type { DatabaseSync } from "node:sqlite";
 import { validUid } from "./auth.ts";
 import { open, seal } from "./crypto.ts";
@@ -26,7 +25,7 @@ export function users() {
 
 // Do not load experimental node:sqlite during desktop startup.
 export function connect(uid: string) {
-	const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+	const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
 	const db = new DatabaseSync(dbPath(uid));
 	try {
 		db.exec(`PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;

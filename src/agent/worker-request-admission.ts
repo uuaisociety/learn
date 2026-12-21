@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { currentUid } from "../hosted/tenant.ts";
 import type { AssistantMessage, AssistantMessageEvent, StreamFunction } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { markUnadmittedUsage } from "./subscription-request-cycle.ts";
@@ -5,8 +7,8 @@ import { markUnadmittedUsage } from "./subscription-request-cycle.ts";
 const POOL_KEY = Symbol.for("lh.worker-request-admission.pool.v1");
 const WRAPPED_KEY = Symbol.for("lh.worker-request-admission.wrapped.v1");
 const DEFAULT_LIMIT = 8;
-type Waiter = { state: "queued" | "active" | "cancelled"; grant: (release: () => void) => void; release?: () => void };
-type Pool = { getLimit: () => number; limit: number; active: number; queue: Waiter[] };
+type Waiter = { uid?: string; state: "queued" | "active" | "cancelled"; grant: (release: () => void) => void; release?: () => void };
+type Pool = { byUser?: Map<string, number>; getLimit: () => number; limit: number; active: number; queue: Waiter[] };
 const shared = globalThis as typeof globalThis & { [POOL_KEY]?: Pool };
 // Resolve at use time as well as across module copies; tests can replace this seam
 // with a fresh, idle global pool without introducing a second production lane.
@@ -21,16 +23,26 @@ function drain(state: Pool): void {
 	// Never call application code/getters while releasing a permit. A failed
 	// explicit refresh must not strand active requests or unrelated waiters.
 	while (state.active < state.limit && state.queue.length) {
-		const waiter = state.queue.shift()!;
+		// Do not let a capped student's queue block another student.
+		const index = state.queue.findIndex(w => !w.uid || (state.byUser?.get(w.uid) ?? 0) < 2);
+		if (index < 0) break;
+		const waiter = state.queue.splice(index, 1)[0]!;
 		if (waiter.state !== "queued") continue;
 		waiter.state = "active";
 		state.active++;
+		const uid = waiter.uid;
+		if (uid) (state.byUser ??= new Map()).set(uid, (state.byUser.get(uid) ?? 0) + 1);
 		let released = false;
 		const release = waiter.release = () => {
 			if (released) return;
 			released = true;
 			waiter.state = "cancelled";
 			state.active--;
+			if (uid) {
+				const left = state.byUser!.get(uid)! - 1;
+				if (left) state.byUser!.set(uid, left);
+				else state.byUser!.delete(uid);
+			}
 			drain(state);
 		};
 		// Install cancellation ownership before handing off to transport setup.
@@ -38,7 +50,10 @@ function drain(state: Pool): void {
 	}
 }
 function acquire(state: Pool, grant: Waiter["grant"]): () => void {
-	const waiter: Waiter = { state: "queued", grant };
+	// Grants run from the previous owner's release callback. Bind the enqueuer.
+	const waiter: Waiter = process.env.UUAIS_HOSTED === "1"
+		? { state: "queued", uid: currentUid(), grant: AsyncLocalStorage.bind(grant) }
+		: { state: "queued", grant };
 	state.queue.push(waiter);
 	drain(state);
 	return () => {

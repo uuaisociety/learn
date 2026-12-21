@@ -168,6 +168,7 @@ async function checkPdfPath(absolute: string): Promise<void> {
  * existing user-toggle filtering still applies outside this registry.
  */
 export function jobTools(ctx: JobToolContext): Record<string, AgentTool<any>> {
+	if (process.env.UUAIS_HOSTED === "1") return {};
 	return {
 		research: {
 			name: "research",

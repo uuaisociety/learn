@@ -1,3 +1,4 @@
+import { tenantState } from "../../hosted/tenant.ts";
 import { fork } from "node:child_process";
 import path from "node:path";
 import type { SessionEvidence, SessionGrepInput, SessionGrepResult, SessionQueryCoverage, SessionQueryResult } from "../../core/session-evidence.ts";
@@ -56,8 +57,9 @@ async function runEvidenceWorker<Result>(
 ): Promise<Result> {
 	const operation = initialize.type === "initialize_grep" ? "Session search" : "Session query";
 	if (signal?.aborted) throw new Error(`${operation} cancelled`);
-	if (state.__lhSessionSqlBusy) throw new Error("Another session query is already running");
-	state.__lhSessionSqlBusy = true;
+	const owner = process.env.UUAIS_HOSTED === "1" ? tenantState("sessionSql", () => ({ __lhSessionSqlBusy: false })) : state;
+	if (owner.__lhSessionSqlBusy) throw new Error("Another session query is already running");
+	owner.__lhSessionSqlBusy = true;
 	const deadline = AbortSignal.timeout(deadlineMs);
 	const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
 	const stopped = () => new Error(`${operation} ${deadline.aborted ? "timed out" : "cancelled"}`);
@@ -127,6 +129,6 @@ async function runEvidenceWorker<Result>(
 			await closed;
 		}
 	} finally {
-		state.__lhSessionSqlBusy = false;
+		owner.__lhSessionSqlBusy = false;
 	}
 }

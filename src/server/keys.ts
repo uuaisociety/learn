@@ -93,6 +93,7 @@ export function envKeysIgnored(): boolean {
  * resurrects (its file entry is gone too).
  */
 export function initAuthEnv(): void {
+	if (process.env.UUAIS_HOSTED === "1") return;
 	const record = boot();
 	const fileVars = Object.fromEntries(Object.entries(authStore.authVars()).filter(([name]) => name !== CUSTOM_AUTH_BINDING));
 	const managed = new Set<string>([
@@ -176,6 +177,7 @@ export function resolveKeyStatuses(
 
 /** The GET view: every curated key (present or not) + unknown file vars. */
 export function keyStatuses(): AuthKeyStatus[] {
+	if (process.env.UUAIS_HOSTED === "1") return [];
 	return resolveKeyStatuses(authStore.authVars(), process.env, boot().realEnv, new Set([...AUTH_PROVIDER_ENV_VARS, CUSTOM_PROVIDER.envVar]));
 }
 
@@ -184,6 +186,7 @@ export function keyStatuses(): AuthKeyStatus[] {
  *  STT route was the one cold-boot hole: a first-ever request to it would
  *  otherwise read env before any fill-gap ran). */
 export function keyValue(id: string): string | undefined {
+	if (process.env.UUAIS_HOSTED === "1") return undefined;
 	if (id === CUSTOM_AUTH_BINDING) return undefined;
 	// The fresh-user switch: ONLY the file store counts (belt-and-
 	// suspenders — the boot deletion already emptied the env; this guards
@@ -199,6 +202,7 @@ export function keyValue(id: string): string | undefined {
  * (gate by what would run). Providers absent from AUTH_PROVIDER_KEYS take
  * no key at all: nothing to gate, present by definition. */
 export function providerKeyPresent(provider: string): boolean {
+	if (process.env.UUAIS_HOSTED === "1") return provider === "uuais";
 	if (provider === CUSTOM_PROVIDER.id) return customProviderAvailable();
 	// Native CLI availability is checked at admission, not in running loops.
 	// Claude Code uses installation/opt-in; Antigravity also requires a
@@ -250,4 +254,4 @@ export function deleteKey(id: string): AuthKeyStatus {
 // Reflect the file into the env at first import (idempotent; the module is
 // imported by every route/handler path that touches keys).
 initAuthEnv();
-installCustomProviderSource();
+if (process.env.UUAIS_HOSTED !== "1") installCustomProviderSource();

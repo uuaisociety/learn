@@ -57,6 +57,7 @@ export function revoke(uid: string) {
 	}
 	state.leases.delete(uid);
 	state.parked.delete(uid);
+	registry.__uuaisState?.delete(uid);
 }
 
 export async function withKey<T>(fn: () => Promise<T>, turn = false, chatId = tenant.getStore()?.chatId) {
@@ -82,4 +83,19 @@ export function resume() {
 	const queue = state.parked.get(uid);
 	state.parked.delete(uid);
 	for (const [name, fn] of queue ?? []) void background(name, fn).catch(() => {});
+}
+
+// Process-wide registries that contain non-chat-scoped data (e.g. extraction
+// status) must resolve their owner on each access, including in route bundles.
+const registry = globalThis as typeof globalThis & { __uuaisState?: Map<string, Record<string, unknown>> };
+export function tenantState<T extends object>(name: string, init: () => T): T {
+	const all = registry.__uuaisState ??= new Map();
+	const uid = currentUid();
+	const entries = all.get(uid) ?? {};
+	all.set(uid, entries);
+	return (entries[name] ??= init()) as T;
+}
+
+export function runDetached<T>(fn: () => Promise<T>, turn = false, chatId?: string) {
+	return process.env.UUAIS_HOSTED === "1" ? withKey(fn, turn, chatId) : fn();
 }
