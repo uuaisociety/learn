@@ -40,6 +40,7 @@ interface PluginGlobal { __lhPlugins?: Runtime }
 /** Single composition for every Next entry. Importing this module does not load
  * plugin code or touch plugin storage; instrumentation (or a route) initializes it. */
 function runtime(): Runtime {
+	if (process.env.UUAIS_HOSTED === "1") throw new Error("Hosted plugin execution is disabled");
 	const global = globalThis as typeof globalThis & PluginGlobal;
 	if (global.__lhPlugins) return global.__lhPlugins;
 	const learning = createPluginLearningData({
@@ -117,6 +118,7 @@ export async function getPluginAgentContributions(): Promise<NonNullable<AgentBu
 }
 /** Await startup before reading canonical truth; the returned resolver itself is synchronous. */
 export async function getPluginQuestionTypeResolver(): Promise<Host["resolveQuestionType"]> {
+	if (process.env.UUAIS_HOSTED === "1") return () => ({ status: "unavailable" });
 	return (await getPluginHost()).resolveQuestionType;
 }
 export const pluginTransport = createPluginTransport({ getHost: getPluginHost, directory: pluginDirectory });

@@ -64,6 +64,7 @@ function authFileIsAbsent(): boolean {
  * unreadable, corrupt or non-object file throws, so a hand-edit typo is
  * never rewritten as a one-key file (issue #523). */
 function readStoredMap(): Record<string, unknown> {
+	if (process.env.UUAIS_HOSTED === "1") return {};
 	let text: string;
 	try {
 		text = fs.readFileSync(AUTH_FILE, "utf8");
@@ -98,6 +99,7 @@ function readMap(): Record<string, string> {
  *  atomic-write.ts sets the mode on the temp file before the rename, so
  *  the mode never exists relaxed on the final path. */
 function writeMap(map: Record<string, unknown>): void {
+	if (process.env.UUAIS_HOSTED === "1") throw new Error("Hosted credentials are managed by the gateway");
 	try {
 		fs.mkdirSync(path.dirname(AUTH_FILE), { recursive: true });
 		writeFileAtomicSync(AUTH_FILE, `${JSON.stringify(map, null, "\t")}\n`, { mode: 0o600 });

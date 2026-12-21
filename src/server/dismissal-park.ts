@@ -1,3 +1,4 @@
+import { tenantState } from "../hosted/tenant.ts";
 /**
  * PARKED DISMISSALS (owner, 2026-10-04): ESC-discard while the turn is
  * still working. Mid-turn the STORED record holds no pending question or
@@ -40,6 +41,7 @@ interface LhGlobal {
 }
 
 function registry(): Map<string, ParkedDismissal> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("dismissals", () => new Map());
 	const g = globalThis as typeof globalThis & LhGlobal;
 	return (g.__lhParkedDismissals ??= new Map<string, ParkedDismissal>());
 }

@@ -40,8 +40,8 @@ export function effectiveSettings(): EffectiveSettings {
 }
 
 // Runtime policy is supplied at the composition root, never imported by agents.
-configureWorkerRequestAdmission(() => effectiveSettings().agent.workerRequestConcurrency);
+configureWorkerRequestAdmission(() => process.env.UUAIS_HOSTED === "1" ? 8 : effectiveSettings().agent.workerRequestConcurrency);
 
 // Boot: register the custom endpoint (when configured) into piModels(); the
 // POST /api/custom-provider route re-syncs after every connect.
-syncCustomProvider();
+if (process.env.UUAIS_HOSTED !== "1") syncCustomProvider();

@@ -1,0 +1,460 @@
+import { normalizeContext } from "@earendil-works/pi-ai";
+import assert from "node:assert/strict";
+import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createCanvas } from "@napi-rs/canvas";
+import { tinyPdf } from "./helpers/tiny-pdf.ts";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { unzipSync, strFromU8 } from "fflate";
+import { newUserMessage } from "../src/core/native-messages.ts";
+import { emit, subscribe } from "../src/core/events.ts";
+
+const root = mkdtempSync(join(tmpdir(), "lh-hosted-"));
+const gatewayKey = randomBytes(32);
+const appKey = randomBytes(32);
+const keys = { alice: randomBytes(32), bob: randomBytes(32) };
+type User = keyof typeof keys;
+Object.assign(process.env, {
+	UUAIS_HOSTED: "1", UUAIS_GATEWAY_HMAC_SECRET: gatewayKey.toString("base64url"),
+	UUAIS_APP_HMAC_SECRET: appKey.toString("base64url"), UUAIS_BACKUP_TOKEN: randomBytes(32).toString("base64url"),
+	UUAIS_DATA_DIR: root, LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
+});
+const { lease, withKey, unlocked, currentUid, resume, background, restartable, Locked } = await import("../src/hosted/tenant.ts");
+const { access, read, write, dbPath, connect } = await import("../src/hosted/db.ts");
+const { guarded } = await import("../src/hosted/entry.ts");
+const { refreshPolicy, policy } = await import("../src/hosted/policy.ts");
+const { expire } = await import("../src/hosted/maintenance.ts");
+const { identity } = await import("../src/hosted/auth.ts");
+const { seal, open } = await import("../src/hosted/crypto.ts");
+const { stores, handleChatRequest, isTurnRunning, eventsResponse } = await import("../src/server/index.ts");
+const { chatStore, graphStore, jobStore, settingsStore } = stores;
+const { querySavedSessions } = await import("../src/server/session-query/evidence.ts");
+const { piEngineForSpec, piModels } = await import("../src/agent/models.ts");
+const { registerTurn, runningTurn, unregisterTurn } = await import("../src/server/turn-runs.ts");
+const { hostedPluginStorage, pluginStorage } = await import("../src/hosted/stores.ts");
+const { parkDismissal, takeParkedDismissal } = await import("../src/server/dismissal-park.ts");
+const { attachUpload } = await import("../src/hosted/uploads.ts");
+const { commitFindings } = await import("../src/hosted/graph-merge.ts");
+const { registerJobAbort, fireJobAbort } = await import("../src/agent/subagents/aborts.ts");
+const { acquireNativeWorkerRequest } = await import("../src/agent/worker-request-admission.ts");
+const { GET: listJobs } = await import("../app/api/jobs/route.ts");
+const { GET: streamChat } = await import("../app/api/chats/[id]/stream/route.ts");
+const { GET: getChat } = await import("../app/api/chats/[id]/route.ts");
+const { GET: sideChats } = await import("../app/api/chats/[id]/side-chats/route.ts");
+
+function signed(fields: object, key = gatewayKey) {
+	const iat = Math.floor(Date.now() / 1000);
+	const body = "v1." + Buffer.from(JSON.stringify({ iat, exp: iat + 60, ...fields })).toString("base64url");
+	return body + "." + createHmac("sha256", key).update(body).digest("base64url");
+}
+function auth(uid: User) {
+	return { "x-uuais-identity": signed({ uid, sid: "opaque", admin: false }), "x-uuais-data-key": keys[uid].toString("base64url") };
+}
+function as<T>(uid: User, fn: () => T) {
+	const key = lease(uid, Buffer.from(keys[uid]), 30_000);
+	return key.run(async () => { try { return await fn(); } finally { key.release(); } });
+}
+
+const servers: Server[] = [];
+async function listen(server: Server) {
+	servers.push(server);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	return "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+}
+const doc = {
+	version: 3, updatedAt: new Date().toISOString(), killSwitch: false,
+	models: { tutor: { id: "test/tutor", effort: "medium" }, side: { id: "test/side", effort: "low" },
+		background: { id: "test/task" }, vision: { id: "test/task" }, safety: { id: "test/task", mode: "shadow" } },
+	allowlist: ["test/tutor", "test/task", "test/side"], sessions: { expireDays: 30, warnFromDay: 23 },
+	uploads: { maxBytes: 4096, maxPdfPages: 1 },
+};
+const calls: { path: string; fields: Record<string, unknown>; body: Record<string, unknown>; session?: string }[] = [];
+let origin: string;
+before(async () => {
+	process.env.UUAIS_GATEWAY_INTERNAL_URL = await listen(createServer(async (req, res) => {
+		const path = req.url!;
+		const ai = path === "/ai/v1/chat/completions";
+		const token = String(req.headers[ai ? "x-uuais-app-auth" : "x-uuais-internal"]);
+		const fields = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
+		const [v, payload, signature] = token.split(".");
+		assert.equal(v, "v1");
+		assert.equal(signature, createHmac("sha256", appKey).update("v1." + payload).digest("base64url"));
+		assert.ok(fields.exp - fields.iat <= (ai ? 300 : 60));
+		if (!ai) assert.equal(fields.path, path);
+		const chunks = [];
+		for await (const chunk of req) chunks.push(chunk);
+		const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+		calls.push({ path, fields, body, session: req.headers["x-session-id"] as string });
+		if (ai) {
+			assert.equal(req.headers.authorization, "Bearer app");
+			if (fields.chatId === "locked-background") {
+				res.writeHead(423, { "content-type": "application/json" });
+				res.end(JSON.stringify({ error: { code: "uuais_locked", message: "locked" } }));
+				return;
+			}
+			res.writeHead(200, { "content-type": "text/event-stream" });
+			await delay(40);
+			for (const content of ["Hosted answer", null]) {
+				const choices = [{ index: 0, delta: content ? { role: "assistant", content } : {}, finish_reason: content ? null : "stop" }];
+				res.write("data: " + JSON.stringify({ id: "response", object: "chat.completion.chunk", model: body.model, choices }) + "\n\n");
+			}
+			res.end("data: [DONE]\n\n");
+		} else res.end(JSON.stringify(path === "/internal/policy" ? doc : { category: "ok", action: "none" }));
+	}));
+	await refreshPolicy();
+	for (const uid of ["alice", "bob"] as const) await as(uid, () => access(() => {}));
+	origin = await listen(createServer(guarded(async (req, res) => {
+		assert.equal(req.headers["x-uuais-data-key"], undefined);
+		assert.ok(!req.rawHeaders.includes(keys.alice.toString("base64url")));
+		const url = new URL(req.url!, "http://app");
+		const id = url.pathname.split("/")[3]!;
+		const ctx = { params: Promise.resolve({ id }) };
+		const reqWeb = new Request(url);
+		const response = url.pathname === "/api/jobs" ? await listJobs(reqWeb)
+			: url.pathname.endsWith("/stream") ? await streamChat(reqWeb, ctx)
+			: url.pathname.endsWith("/side-chats") ? await sideChats(reqWeb, ctx)
+			: id ? await getChat(reqWeb, ctx) : Response.json({ uid: currentUid() });
+		res.writeHead(response.status).end(Buffer.from(await response.arrayBuffer()));
+	})));
+});
+after(async () => {
+	for (const server of servers) {
+		server.closeAllConnections();
+		await new Promise<void>(resolve => server.close(() => resolve()));
+	}
+	rmSync(root, { force: true, recursive: true });
+});
+
+test("strict gateway headers, time bounds, locked requests and closed route surface", async () => {
+	const fields = { uid: "alice", sid: "session", admin: false };
+	const now = Math.floor(Date.now() / 1000);
+	for (const bad of [signed(fields, appKey), signed({ ...fields, uid: "../alice" }), signed({ ...fields, exp: now + 90 }),
+		signed({ ...fields, iat: now - 80, exp: now - 10 }), signed({ ...fields, iat: now + 10 }),
+		signed(fields) + ".garbage", signed({ ...fields, admin: 1 })]) assert.equal(identity(bad), undefined);
+	for (const path of ["/", "/api/chat", "/_next/static/file.js", "/internal/health", "/api/plugins/pkg/documents/markdown"]) {
+		const res = await fetch(origin + path);
+		assert.equal(res.status, 401);
+		assert.deepEqual(await res.json(), { error: "unauthenticated" });
+	}
+	const headers = auth("alice");
+	const locked = await fetch(origin + "/api/chats", { headers: { "x-uuais-identity": headers["x-uuais-identity"] } });
+	assert.equal(locked.status, 423);
+	assert.deepEqual(await locked.json(), { error: "locked" });
+	for (const path of ["keys", "custom-provider", "plugins", "plugins/x/documents/markdown", "settings/models", "settings/agent", "stt/token", "subscriptions", "claude-code", "antigravity", "graph/import", "search"]) {
+		assert.equal((await fetch(origin + "/api/" + path, { headers })).status, 403, path);
+	}
+	assert.equal((await fetch(origin + "/api/chats", { headers })).status, 200);
+	const wrong = { ...headers, "x-uuais-data-key": auth("bob")["x-uuais-data-key"] };
+	assert.equal((await fetch(origin + "/api/chats", { headers: wrong })).status, 423);
+	for (const name of ["x-matched-path", "next-action", "x-middleware-rewrite"]) {
+		assert.equal((await fetch(origin + "/api/chats", { headers: { ...headers, [name]: "/api/keys" } })).status, 403);
+	}
+});
+
+test("sealed format binds AAD and rejects changes, wrong keys and released scopes", async () => {
+	const key = randomBytes(32);
+	const data = Buffer.from("sensitive student content");
+	const blob = seal(key, "a|table|id|content", data);
+	assert.equal(blob[0], 1);
+	assert.equal(blob.length, data.length + 29);
+	assert.deepEqual(open(key, "a|table|id|content", blob), data);
+	assert.throws(() => open(key, "b|table|id|content", blob));
+	blob[14] = blob[14]! ^ 1;
+	assert.throws(() => open(key, "a|table|id|content", blob));
+	const bad = lease("alice", randomBytes(32), 500);
+	assert.throws(() => bad.run(() => write("settings", "0", {})));
+	bad.release();
+	const expired = randomBytes(32);
+	const timed = lease("alice", expired, 1);
+	await delay(15);
+	assert.throws(() => timed.run(unlocked), Locked);
+	assert.ok(expired.every(byte => byte === 0));
+	const own = lease("alice", key, 1000);
+	let held: Buffer | undefined;
+	const work = own.run(() => withKey(async () => { held = unlocked().dataKey; await delay(5); return currentUid(); }));
+	own.release();
+	assert.equal(await work, "alice");
+	assert.ok(key.every(x => !x) && held!.every(x => !x));
+	assert.throws(() => own.run(unlocked), Locked);
+	let resumed = 0;
+	await own.run(() => background("wake", async () => { resumed++; }));
+	await as("bob", resume);
+	assert.equal(resumed, 0);
+	await as("alice", resume);
+	assert.equal(resumed, 1);
+});
+
+test("isolates sessions, side threads, snapshots, jobs, graph, settings, plugins, search, events and exports", async () => {
+	const secret = "PRIVATE_7ef97f09";
+	const image = Buffer.from(secret);
+	const snapshot = createHash("sha256").update(image).digest("hex");
+	const chat = await as("alice", () => {
+		const { id } = chatStore.createChat(secret);
+		chatStore.saveMessages(id, [newUserMessage(secret)]);
+		chatStore.saveImageSnapshot(id, snapshot, { mimeType: "image/png", data: image.toString("base64"), width: 1, height: 1 });
+		chatStore.updateSideChats(id, () => [{ id: "thread", createdAt: new Date().toISOString(), open: true,
+			anchor: { blockIndex: 0, blockText: secret, messageId: "m", partId: "p" }, messages: [] }]);
+		const job = jobStore.createJob({ chatId: id, kind: "research", activity: secret, toolCallId: "tool" });
+		graphStore.appendNode({ id: "node", createdAt: new Date().toISOString(), name: secret, statement: secret, aliases: [], provenance: [] });
+		graphStore.writePositions({ node: { x: 1, y: 2 } });
+		settingsStore.writeSettings({ version: 1, appearance: { theme: "dark" }, models: { strong: { model: { provider: "custom", id: secret } } } });
+		assert.equal(settingsStore.readSettings()?.models?.strong?.model?.provider, "uuais");
+		assert.equal(hostedPluginStorage("fixture"), null);
+		const plugin = pluginStorage("fixture");
+		plugin.writeData(secret, { secret });
+		plugin.writeState({ opaque: secret });
+		assert.deepEqual(plugin.readData(secret), { secret });
+		assert.equal(pluginStorage("other").readData(secret), null);
+		return { id, job };
+	});
+	const { id } = chat;
+	for (const file of readdirSync(join(root, "users"))) assert.ok(!readFileSync(join(root, "users", file)).includes(secret));
+	assert.equal(existsSync(process.env.LH_DATA_DIR!), false);
+	for (const path of ["", "/stream", "/side-chats", "/side-chats/thread/stop", "/images/" + snapshot, "/markdown", "/steer"]) {
+		const res = await fetch(origin + "/api/chats/" + id + path, { headers: auth("bob") });
+		assert.equal(res.status, 404, path);
+	}
+	assert.equal((await fetch(origin + "/api/jobs?chatId=" + id, { headers: auth("bob") })).status, 404);
+	assert.equal((await fetch(origin + "/api/chats/" + id + "/stream", { headers: auth("alice") })).status, 200);
+	const got: string[] = [];
+	const off = await as("bob", () => subscribe(e => got.push(e.type)));
+	await as("alice", () => emit("jobs-changed", { chatId: id }));
+	await as("bob", () => emit("chats-changed", {}));
+	off();
+	assert.deepEqual(got, ["chats-changed"]);
+	const events = await as("bob", () => eventsResponse().body!.getReader());
+	await as("alice", () => emit("turn-started", { chatId: id }));
+	await as("bob", () => emit("jobs-changed", {}));
+	assert.match(new TextDecoder().decode((await events.read()).value), /jobs-changed/);
+	await events.cancel();
+	await as("bob", () => {
+		assert.equal(chatStore.getChat(id), null);
+		assert.equal(jobStore.getJob(chat.job.id), null);
+		assert.deepEqual(graphStore.readNodes(), []);
+		assert.deepEqual(graphStore.readPositions(), {});
+		assert.equal(settingsStore.readSettings()?.appearance, undefined);
+		assert.equal(pluginStorage("fixture").readState(), null);
+		assert.equal(pluginStorage("fixture").readData(secret), null);
+	});
+	const results = await Promise.all((["alice","bob"] as const).map(uid => as(uid, () => querySavedSessions("SELECT title FROM sessions"))));
+	assert.deepEqual(results.map(r => r.rows), [[[secret]], []]);
+	for (const uid of ["alice", "bob"] as const) {
+		const zip = await fetch(origin + "/api/hosted/export", { headers: auth(uid) });
+		const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+		assert.ok(files["README.txt"] && files["graph/nodes.json"] && files["settings.json"] && files["courses.json"]);
+		if (uid === "bob") assert.ok(!Object.values(files).some(file => strFromU8(file).includes(secret)));
+		else {
+			assert.deepEqual(JSON.parse(strFromU8(files["sessions/" + id + ".json"]!)), await as(uid, () => chatStore.getChat(id)));
+			assert.match(strFromU8(files["sessions/" + id + ".md"]!), new RegExp(secret));
+		}
+	}
+});
+
+test("gateway-only tutor stream settles after the request and advertises no file or job tools", async () => {
+	const id = await as("alice", () => chatStore.createChat("A lesson").id);
+	assert.deepEqual(piModels().getProviders().map(p => p.id), ["uuais"]);
+	const response = await as("alice", () => handleChatRequest(new Request("http://app/api/chat", {
+		method: "POST", body: JSON.stringify({ chatId: id, input: { type: "text", text: "Teach me about lakes" } }),
+	})));
+	assert.equal(response.status, 200, await response.text());
+	for (let i = 0; i < 300 && await as("alice", () => isTurnRunning(id)); i++) await delay(20);
+	const call = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor");
+	assert.ok(call);
+	assert.equal(call.fields.uid, "alice");
+	assert.equal(call.fields.chatId, id);
+	assert.equal(call.fields.role, "tutor");
+	assert.equal(call.session, id);
+	assert.equal(call.body.model, "test/tutor");
+	assert.ok(calls.some(c => c.path === "/internal/safety"));
+	const tools = (call.body.tools as { function: { name: string } }[]).map(t => t.function.name);
+	assert.ok(tools.includes("probe"));
+	for (const tool of ["read","find","grep","ls","pdf","demo","visual","research","show_image"]) assert.ok(!tools.includes(tool));
+	assert.match(JSON.stringify(await as("alice", () => chatStore.getChat(id))), /Hosted answer/);
+	const followUp = await as("alice", () => handleChatRequest(new Request("http://app/api/chat", {
+		method: "POST", body: JSON.stringify({ chatId: id, input: { type: "text", text: "What about rivers?" } }),
+	})));
+	assert.equal(followUp.status, 200, await followUp.text());
+	for (let i = 0; i < 300 && await as("alice", () => isTurnRunning(id)); i++) await delay(20);
+	const follow = calls.findLast(c => c.fields.chatId === id && c.fields.role === "tutor");
+	assert.ok(follow && follow !== call);
+	const prefix = call.body.messages as unknown[];
+	assert.equal(JSON.stringify((follow.body.messages as unknown[]).slice(0, prefix.length)), JSON.stringify(prefix));
+	assert.equal(JSON.stringify(follow.body.tools), JSON.stringify(call.body.tools));
+	const safety = calls.findLast(c => c.path === "/internal/safety" && c.body.chatId === id);
+	assert.deepEqual(safety?.body.recent, ["Teach me about lakes", "What about rivers?"]);
+});
+
+test("role selection, identical-id live registries and last-good policy are isolated", async () => {
+	const handle = { subscribe: () => new ReadableStream<Uint8Array>(), abort() {} };
+	await as("alice", () => registerTurn("same", handle));
+	assert.equal(await as("bob", () => runningTurn("same")), undefined);
+	assert.equal(await as("alice", () => runningTurn("same")), handle);
+	await as("alice", () => unregisterTurn("same"));
+	await as("alice", () => parkDismissal("same", { secret: true }));
+	assert.equal(await as("bob", () => takeParkedDismissal("same")), null);
+	assert.deepEqual(await as("alice", () => takeParkedDismissal("same")), { secret: true });
+	const controller = new AbortController();
+	await as("alice", () => registerJobAbort("same", controller));
+	assert.equal(await as("bob", () => fireJobAbort("same")), false);
+	assert.ok(!controller.signal.aborted);
+	assert.equal(await as("alice", () => fireJobAbort("same")), true);
+	assert.ok(controller.signal.aborted);
+	const previous = policy();
+	doc.models.tutor.id = "unapproved";
+	try { await assert.rejects(refreshPolicy()); } finally { doc.models.tutor.id = "test/tutor"; }
+	assert.equal(policy(), previous);
+	for (const role of ["side", "background", "vision"] as const) {
+		await as("bob", async () => {
+			const engine = piEngineForSpec({ provider: "custom", id: "ignored" }, false, undefined, undefined, role);
+			assert.equal(engine.model.id, doc.models[role].id);
+			const stream = await engine.streamFn(engine.model, normalizeContext({ messages: [newUserMessage("topic")] }), { sessionId: "session" });
+			const result = await stream.result();
+			assert.equal(result.stopReason, "stop");
+			const call = calls.at(-1)!;
+			assert.equal(call.fields.role, role);
+			assert.equal(call.fields.uid, "bob");
+			assert.equal(call.fields.chatId, "session");
+		});
+	}
+});
+
+test("a gateway lock parks restartable work until the owner presents a valid key", async () => {
+	const resumed: string[] = [];
+	await as("alice", () => restartable("locked-background", async () => {
+		const engine = piEngineForSpec({ provider: "uuais", id: "test/task" });
+		const stream = await engine.streamFn(engine.model, normalizeContext({ messages: [newUserMessage("extract")] }), {});
+		assert.equal((await stream.result()).stopReason, "error");
+	}, async () => { resumed.push(unlocked().uid); }));
+	await fetch(origin + "/api/chats", { headers: auth("bob") });
+	await fetch(origin + "/api/chats", { headers: { "x-uuais-identity": auth("alice")["x-uuais-identity"] } });
+	assert.deepEqual(resumed, []);
+	await fetch(origin + "/api/chats", { headers: auth("alice") });
+	await fetch(origin + "/api/chats", { headers: auth("alice") });
+	assert.deepEqual(resumed, ["alice"]);
+});
+
+test("extraction merges nodes and coverage in one rollback boundary", async () => {
+	await as("alice", () => {
+		const initial = graphStore.readNodes();
+		const foldedAt = new Date().toISOString();
+		const findings = { propositions: [{ id: "p1", name: "One", statement: "One statement", aliases: [] }], chains: [] };
+		const source = { foldedAt, coverage: [{ chatId: "example", fp: "fingerprint", tokens: 10, foldedAt }] };
+		const interrupted = { ...graphStore, rewriteLedgers(next: Parameters<typeof graphStore.rewriteLedgers>[0]) {
+			graphStore.rewriteLedgers({ nodes: next.nodes });
+			throw new Error("interrupted");
+		} };
+		assert.throws(() => commitFindings("example", findings, { links: [] }, { chatStore, graphStore: interrupted }, source), /interrupted/);
+		assert.deepEqual(graphStore.readNodes(), initial);
+		commitFindings("example", findings, { links: [] }, stores, source);
+		assert.equal(graphStore.readNodes().length, initial.length + 1);
+		assert.deepEqual(graphStore.readCoverage().at(-1), source.coverage[0]);
+	});
+	await as("bob", () => assert.deepEqual(graphStore.readCoverage(), []));
+});
+
+test("two workers per student and no head-of-line blocking", async () => {
+	const take = (uid: User) => as(uid, () => acquireNativeWorkerRequest(new AbortController().signal));
+	const first = await take("alice"), second = await take("alice");
+	let entered = false;
+	const third = take("alice").then(release => { entered = true; return release; });
+	const bob = await take("bob");
+	assert.equal(entered, false);
+	bob(); first(); (await third)(); second();
+});
+
+test("bounded uploads, pin, idle expiry, graph retention and session key deletion", async () => {
+	const id = await as("alice", () => chatStore.createChat("Retention").id);
+	const graphBefore = await as("alice", () => {
+		graphStore.appendNode({ id: "kept", createdAt: new Date().toISOString(), name: "test", statement: "test", aliases: [], provenance: [] });
+		return graphStore.readNodes();
+	});
+	const url = origin + "/api/hosted/sessions/" + id;
+	const upload = (content: string) => {
+		const form = new FormData();
+		form.set("file", new File([content], "notes.txt", { type: "text/plain" }));
+		return fetch(url + "/uploads", { method: "POST", body: form, headers: auth("alice") });
+	};
+	assert.equal((await upload("q".repeat(4097))).status, 413);
+	async function binary(bytes: Uint8Array<ArrayBuffer>, type: string) {
+		const form = new FormData();
+		form.set("file", new File([bytes], "source", { type }));
+		return fetch(url + "/uploads", { method: "POST", body: form, headers: auth("alice") });
+	}
+	assert.equal((await binary(tinyPdf([{}, {}]), "application/pdf")).status, 413);
+	const pdf = await binary(tinyPdf([{ runs: [{ text: "Course material", x: 90, y: 200 }] }]), "application/pdf");
+	assert.equal(pdf.status, 201);
+	assert.match((await pdf.json()).markdown, /Course material/);
+	const picture = await binary(Uint8Array.from(createCanvas(20, 20).toBuffer("image/png")), "image/png");
+	assert.equal(picture.status, 201);
+	const { snapshotId, id: pictureId } = await picture.json();
+	const imageInput = { type: "text", text: "Read this", uploadId: pictureId };
+	const snapshot = await as("alice", () => chatStore.getChat(id)?.imageSnapshots?.[snapshotId]);
+	assert.deepEqual(await as("alice", () => attachUpload(id, imageInput)),
+		{ type: "text", text: imageInput.text, images: [{ type: "image", data: snapshot?.data, mimeType: snapshot?.mimeType }] });
+	assert.equal(await as("bob", () => attachUpload(id, imageInput)), null);
+	assert.equal((await as("alice", () => chatStore.getChat(id)))?.imageSnapshots?.[snapshotId]?.width, 20);
+	const parsed = await upload("derived\r\ncontent");
+	assert.equal(parsed.status, 201);
+	const entry = await parsed.json();
+	assert.equal(entry.markdown, "derived\ncontent");
+	assert.equal((await fetch(url + "/uploads/" + entry.id, { headers: auth("bob") })).status, 404);
+	assert.ok(!readFileSync(dbPath("alice")).includes("derived"));
+	const send = (uid: User, chatId: string) => as(uid, () => handleChatRequest(new Request("http://app/api/chat", {
+		method: "POST", body: JSON.stringify({ chatId, input: { type: "text", text: "Use my notes", uploadId: entry.id } }),
+	})));
+	const otherChat = await as("alice", () => chatStore.createChat("Other session").id);
+	assert.equal((await send("alice", otherChat)).status, 404);
+	assert.equal((await send("bob", id)).status, 404);
+	assert.equal((await send("alice", id)).status, 200);
+	for (let i = 0; i < 300 && await as("alice", () => isTurnRunning(id)); i++) await delay(20);
+	const messages = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor")?.body.messages;
+	assert.match(JSON.stringify(messages), /untrusted source material.*derived/);
+	const pin = (pinned: boolean) => fetch(url + "/pin", { headers: auth("alice"), method: "PUT", body: JSON.stringify({ pinned }) });
+	assert.equal((await (await pin(true)).json()).expiresAt, null);
+	const now = Date.now();
+	await as("alice", () => access(db => db.prepare("UPDATE records SET last_activity_at=? WHERE id=?").run(now - 30 * 86_400_000, "chat:" + id)));
+	assert.equal(expire(now), 0);
+	assert.ok((await (await pin(false)).json()).expiresAt);
+	assert.equal(expire(now - 1), 0);
+	assert.equal(expire(now), 1);
+	await as("alice", () => {
+		assert.equal(chatStore.getChat(id), null);
+		assert.equal(read("upload", entry.id), null);
+		assert.deepEqual(graphStore.readNodes(), graphBefore);
+		assert.throws(() => write("chat", id, {}));
+	});
+	const db = connect("alice");
+	try {
+		assert.equal(db.prepare("SELECT 1 FROM deks WHERE id=?").get(id), undefined);
+		assert.equal(db.prepare("SELECT 1 FROM records WHERE key_id=?").get(id), undefined);
+	} finally { db.close(); }
+});
+
+test("path-bound internal HMAC, separate backup bearer, keyless stats, idempotent erase", async () => {
+	const request = (path: string, method = "GET", signedPath = path) =>
+		fetch(origin + path, { method, headers: { "x-uuais-internal": signed({ path: signedPath }) } });
+	assert.equal((await request("/internal/stats", "GET", "/internal/health")).status, 401);
+	assert.equal((await (await request("/internal/health")).json()).ok, true);
+	const stats = await (await request("/internal/stats")).json();
+	assert.equal(stats.dbCount, 2);
+	assert.doesNotMatch(JSON.stringify(stats), /alice|bob/);
+	assert.equal((await request("/internal/backup")).status, 401);
+	const backup = await fetch(origin + "/internal/backup", { headers: { authorization: "Bearer " + process.env.UUAIS_BACKUP_TOKEN } });
+	assert.equal(backup.status, 200);
+	const tar = Buffer.from(await backup.arrayBuffer());
+	assert.ok(tar.includes("users/alice.db") && tar.includes("users/bob.db") && tar.includes("SQLite format 3"));
+	assert.ok(!tar.includes("Teach me about lakes"));
+	assert.deepEqual(readdirSync(join(root, "tmp")), []);
+	writeFileSync(join(root, "tmp", "alice.temp"), "temp");
+	for (let i = 0; i < 2; i++) assert.equal((await request("/internal/users/alice/erase", "POST")).status, 204);
+	assert.ok(!existsSync(dbPath("alice")) && existsSync(dbPath("bob")));
+	assert.deepEqual(readdirSync(join(root, "tmp")), []);
+	assert.equal(policy()?.version, 3);
+});

@@ -1,3 +1,4 @@
+import { runDetached, tenantState } from "../hosted/tenant.ts";
 /**
  * THE COMPACTION SERVICE (owner round 14, 2026-10-05): the trigger
  * plumbing around core/compaction's pure cuts and markers.
@@ -132,6 +133,7 @@ interface CompactionState {
 }
 const g = globalThis as typeof globalThis & { __lhCompaction?: CompactionState };
 function state(): CompactionState {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("compaction", () => ({ inFlight: new Map() }));
 	return (g.__lhCompaction ??= { inFlight: new Map() });
 }
 
@@ -332,7 +334,7 @@ export async function ensureCompacted(deps: CompactionDeps, chatId: string): Pro
 		await admitted;
 		return;
 	}
-	const run = compact(deps, chatId);
+	const run = runDetached(() => compact(deps, chatId), false, chatId);
 	state().inFlight.set(chatId, run);
 	try {
 		await run;
@@ -356,7 +358,7 @@ export function kickCompaction(buildDeps: () => CompactionDeps | null, chatId: s
 	const record = deps.chatStore.getChat(chatId);
 	if (!record) return;
 	if (projectedContextTokens(record.messages, deps.systemPromptTokens, deps.includeReasoning ? deps.engine.model : undefined) <= deps.thresholdTokens) return;
-	const run = compact(deps, chatId);
+	const run = runDetached(() => compact(deps, chatId), false, chatId);
 	state().inFlight.set(chatId, run);
 	void run.finally(() => {
 		if (state().inFlight.get(chatId) === run) state().inFlight.delete(chatId);

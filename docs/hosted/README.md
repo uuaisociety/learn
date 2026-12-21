@@ -1,0 +1,60 @@
+# Hosted LearnHarness
+
+This is the app side of the UUAIS gateway contract v1. The gateway authenticates the student, manages unlock and billing, and supplies model policy. LearnHarness owns the lesson, encrypted student records and inference requests. See [STATUS.md](STATUS.md) for verified behavior, limitations and open integration decisions, and [SEAMS.md](SEAMS.md) for the upstream merge checklist.
+
+## Run
+
+Use Node 24, the installed dependencies including `tsx`, the complete application tree, and one Node process per data volume. Run from the repository root. The image needs the server source, Pi packages, prompt assets, session query worker, image worker, PDF assets, public assets and the hosted Next build. Build with no student records or production secrets in the build context. The upstream Next font loader needs Google Fonts access at build time or an available cache.
+
+```sh
+npm run build:hosted
+# In the runtime environment, inject the required configuration below.
+UUAIS_HOSTED=1 npm run start:hosted
+```
+
+The hosted build uses Webpack and a dedicated TypeScript project. The entry point is `src/hosted/server.ts`. Using `next start`, `next dev`, the standalone server or Electron skips the Node request boundary. Keep the listener private to the gateway. Restrict runtime egress to the configured gateway origin, disable HTTP header/body tracing and crash dumps, and disable swap or use encrypted swap. The gateway must strip incoming UUAIS headers, set fresh signed headers, enforce browser origin and CSRF protections, limit requests and keep internal routes private. Treat the app and gateway link as sensitive. The gateway forwards a usable data key.
+
+| Variable | Required value |
+| --- | --- |
+| `UUAIS_HOSTED` | `1` at runtime. The hosted build script sets this at build time. Leave it unset for normal desktop behavior. |
+| `UUAIS_GATEWAY_HMAC_SECRET` | Unpadded base64url for at least 32 random bytes, shared with the gateway for inbound messages. |
+| `UUAIS_APP_HMAC_SECRET` | Independent secret of the same format for app signatures. |
+| `UUAIS_GATEWAY_INTERNAL_URL` | Private HTTP(S) origin, for example `http://gateway:8787`. No credentials, path, query or fragment. |
+| `UUAIS_DATA_DIR` | Absolute private local directory on a case-sensitive filesystem with SQLite locking. Only the app account should be able to modify it. |
+| `UUAIS_BACKUP_TOKEN` | Independent random bearer credential for the backup client. Omitting it disables backup access. |
+| `HOST`, `PORT` | Defaults are `0.0.0.0` and `3000`. Use a private network or bind to loopback. |
+
+Keep provider credentials out of the app environment. The hosted entry ignores desktop credentials. Course-atlas integration and `UUAIS_ATLAS_DIR` are pending.
+
+## Request and inference lifecycle
+
+1. The Node guard validates the canonical path, identity HMAC and signed time window. Missing or invalid identity returns 401. Student data needs a canonical 32-byte key. Missing or incorrect keys return 423. Authenticated static assets work while locked. Unknown app routes are denied. Internal requests have independent authentication.
+2. The guard removes the key header before Next and runs the handler inside an AsyncLocalStorage scope shared across Next bundles. The Next proxy verifies the identity and API allowlist again. All content access resolves the current uid at call time. Live registries, event delivery, session queries, extraction and worker admission use the same owner.
+3. Request buffers are wiped on response finish, disconnect or timeout. Notification streams release the key after admission. Detached work owns a copy through settlement with a 30-minute ceiling for a turn and 10 minutes for background work. Restartable extraction parks on a gateway 423 and re-reads uncovered messages after a keyed request. Wake retries are process-local. Erasure revokes outstanding leases.
+4. The app polls signed `GET /internal/policy` at startup and every 60 seconds. A bad response leaves the last validated policy in place. Before the first valid policy there is no model selection, upload admission or expiry sweep. A kill switch prevents new inference.
+5. The only provider is `uuais`. Requests go to `/ai/v1/chat/completions` with a signed role, uid and chat ID. Pi supplies session affinity and a dummy bearer value. The gateway owns provider credentials, stable pseudonymous cache keys, model routing and quotas. Role choices, prompts and the positive tool list are server controlled. Desktop installs, local file access, code execution, dictation, subscriptions and external research routes are unavailable.
+
+## Storage and retention
+
+Each `users/<uid>.db` uses synchronous SQLite with WAL, foreign keys and secure deletion. A wrapped account key for the misc family authenticates the unlock before a new record family is created. Content is UTF-8 JSON using upstream record shapes. AES-256-GCM blobs use a version byte of 1, a 12-byte nonce, the ciphertext and a 16-byte tag.
+
+The record ID includes the kind, for example `chat:chat_...`. Content AAD is `uid|records|recordId|content`. Wrapped DEK AAD is `uid|dek|session|chatId` for chats, jobs and uploads, or `uid|dek|family|0` for graph, settings, courses and misc. Only identifiers, kinds, timestamps, lengths and pin status are exposed in SQLite. Titles, snapshots, side chats and usage stay inside the sealed record. A graph merge and its coverage checkpoint commit in one transaction. Saved-session SQL runs in a disposable process on the calling student's decrypted evidence.
+
+Every five minutes and at startup, maintenance removes expired unpinned sessions and stale temporary files. Removing a wrapped session DEK cascades to its records in one transaction. Graph information is retained. The app cannot revoke older backups that contain a wrapped DEK. Limit snapshot retention and enforce erasure rules on restore.
+
+## HTTP surfaces
+
+| Request | Behavior |
+| --- | --- |
+| `GET /api/chats` | Adds `pinned` and ISO `expiresAt` to each summary. The deadline is null while pinned or before a policy is available. |
+| `PUT /api/hosted/sessions/:id/pin` | JSON `{"pinned":true}` or `{"pinned":false}`. Returns the updated metadata. Unpinning an already idle chat can make it eligible at the next sweep. |
+| `POST /api/hosted/sessions/:id/uploads` | One multipart field named `file`. Accepts UTF-8 text or Markdown, PDF and supported images. Policy limits are capped at 25 MiB and 300 PDF pages. Returns 201 with an ID, untrusted flag and derived Markdown or a session snapshot ID. Raw files stay in memory. |
+| `GET /api/hosted/sessions/:id/uploads/:uploadId` | Returns the derived entry for its owning chat. |
+| `POST /api/chat` | For a hosted attachment, send `{"chatId":"…","input":{"type":"text","text":"Explain this","uploadId":"…"}}`. Supply one upload per turn. The server resolves it in the current chat, labels untrusted text and uses processed image bytes. |
+| `GET /api/hosted/export` | Streams a plaintext ZIP with session JSON and Markdown, graph, settings, courses, derived uploads, themes and a README. Protect the downloaded archive. |
+| `GET /internal/health` | Signed health response with app version. |
+| `GET /internal/stats` | Signed aggregate `dbCount`, `totalBytes` and `sessions` counts for `active`, `expiring` within seven days and `pinned`. |
+| `POST /internal/users/:uid/erase` | Signed idempotent delete of the database, sidecars and tenant temporary files. Returns 204. Revoke the gateway session first. |
+| `GET /internal/backup` | Separate bearer token. Streams a tar of SQLite online snapshots named `users/<uid>.db`. No student keys are required. |
+
+The app expects `x-uuais-internal` signed over the exact path on internal routes other than backup. Requests to gateway policy, safety and event endpoints use the app secret. The hosted ZIP, pin and upload routes are served by the custom Node entry before the Next proxy.

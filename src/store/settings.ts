@@ -1,3 +1,6 @@
+import { hosted } from "../hosted/auth.ts";
+import { read, write } from "../hosted/db.ts";
+import { applyPolicy, preferences } from "../hosted/policy.ts";
 /**
  * Server-side persistence for THE user settings record (settings-storage
  * wave, 2026-09-19): data/settings.json (config.SETTINGS_FILE), under the
@@ -71,6 +74,7 @@ function settingsAreAbsent(): boolean {
 }
 
 export function readFileAccessSettings(): FileAccessSettingsResult {
+	if (hosted()) return { ok: true, settings: { restricted: true, folders: [] } };
 	let raw: string;
 	try { raw = fs.readFileSync(SETTINGS_FILE, "utf-8"); }
 	catch (error) {
@@ -97,6 +101,7 @@ function dictationRoutingValid(raw: unknown): boolean {
 /** One disk snapshot. Keep the ordinary settings API's sanitized defaults,
  * but report whether the raw engine choice can safely determine audio routing. */
 export function readSettingsSnapshot(): { settings: UserSettings | null; dictationRoutingValid: boolean } {
+	if (hosted()) return { settings: applyPolicy(read("settings", "0")), dictationRoutingValid: false };
 	let raw: string;
 	try {
 		raw = fs.readFileSync(SETTINGS_FILE, "utf-8");
@@ -131,6 +136,7 @@ export function readSettings(): UserSettings | null {
 export function writeSettings(raw: unknown): UserSettings {
 	const settings = sanitizeUserSettings(raw);
 	if (!settings) throw new Error("settings record must be a JSON object");
+	if (hosted()) { write("settings", "0", preferences(settings)); return applyPolicy(settings); }
 	if (!readFileAccessSettings().ok && settings.agent?.fileAccess === undefined) {
 		// A whole-file corruption cannot be carried by readSettings (null).
 		// Saving another preference repairs it into a BLOCKED policy unless

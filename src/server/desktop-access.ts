@@ -57,6 +57,7 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
 /** Shared by Proxy and the streamed document route that deliberately bypasses
  * Proxy's truncated body clone. Check before any route-specific work. */
 export function apiRequestRefusal(request: Request, env: Record<string, string | undefined> = process.env): string | undefined {
+	if (process.env.UUAIS_HOSTED === "1") return "Hosted plugin access is disabled."; // Only the excluded plugin document route calls this directly.
 	if (browserOnlyMode(env)) return browserAPIRefusal(request, env);
 	if (!desktopAPIAuthorized(request.headers, env)) return "Desktop API access requires the trusted LearnHarness window.";
 }

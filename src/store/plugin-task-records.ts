@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { pluginRecords } from "../hosted/stores.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -49,6 +51,7 @@ function validate(value: unknown, expected: string): PluginTaskRecord {
 /** Atomic one-file-per-task plugin-local records. One writer per directory;
  * this is not an interprocess lock. Never falls back past corrupt JSON. */
 export function createPluginTaskRecordStore(directory: string): PluginTaskRecordStore {
+	if (hosted()) return pluginRecords(directory, validate);
 	// Plugin data directories are runtime inputs, never deployment assets.
 	const root = path.resolve(/* turbopackIgnore: true */ directory);
 	const filename = (id: string) => { if (!safeId(id)) throw new Error("Invalid plugin task id"); return path.join(/* turbopackIgnore: true */ root, `${id}.json`); };
@@ -138,6 +141,7 @@ export function readPluginTaskRecord(rootPluginsDirectory: string, pluginId: str
 	if (taskId !== undefined && !safeId(taskId)) throw new Error("Invalid plugin task id");
 	if (requestId !== undefined && (typeof requestId !== "string" || !requestId.length)) throw new Error("Invalid plugin task request id");
 	if (taskId === undefined && requestId === undefined) throw new Error("A task id or request id is required");
+	if (hosted()) return null; // No recovery of desktop plugin jobs.
 	const directory = safeTaskDirectory(rootPluginsDirectory, pluginId, core);
 	if (!directory) return null;
 	const store = createPluginTaskRecordStore(directory);
@@ -155,6 +159,7 @@ export function readPluginTaskRecord(rootPluginsDirectory: string, pluginId: str
  * packages are included. Per-package failures are diagnostic, never rewritten
  * as missing data or allowed to prevent recovery of other valid packages. */
 export function recoverPluginTaskRecords(rootPluginsDirectory: string, core?: CorePluginDataLocation): Record<string, string> {
+	if (hosted()) return {}; // No process-wide scan of user data.
 	const root = path.resolve(/* turbopackIgnore: true */ rootPluginsDirectory);
 	let entries: fs.Dirent[] = [];
 	try {

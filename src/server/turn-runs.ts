@@ -1,3 +1,4 @@
+import { tenantState } from "../hosted/tenant.ts";
 /**
  * The running-turn registry (background-turn runner wave, owner ruling
  * 2026-09-25): chatId → the live PiTurnHandle. THE reattach surface —
@@ -44,6 +45,7 @@ interface LhTurnRunsGlobal {
 }
 
 function runs(): Map<string, PiTurnHandle> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("turns", () => new Map());
 	const g = globalThis as typeof globalThis & LhTurnRunsGlobal;
 	return (g.__lhTurnRuns ??= new Map<string, PiTurnHandle>());
 }
@@ -52,6 +54,7 @@ function runs(): Map<string, PiTurnHandle> {
  * Notices clear on begin; a wake pause clears only at explicit handoff.
  * Session deletion and process exit clear both. */
 function failures(): NonNullable<LhTurnRunsGlobal["__lhTurnFailures"]> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("failures", () => new Map());
 	const g = globalThis as typeof globalThis & LhTurnRunsGlobal;
 	return (g.__lhTurnFailures ??= new Map());
 }

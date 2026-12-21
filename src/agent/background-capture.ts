@@ -41,6 +41,7 @@ interface CaptureRecord {
 export const backgroundCaptureDir = { current: path.join(/* turbopackIgnore: true */ PATHS.debug, "background-captures") };
 
 export function backgroundCaptureEnabled(role: ModelRole): boolean {
+	if (process.env.UUAIS_HOSTED === "1") return false;
 	const selected = process.env.LH_BACKGROUND_CAPTURE?.split(",").map((value) => value.trim());
 	return selected?.includes("all") === true || selected?.includes(role) === true;
 }

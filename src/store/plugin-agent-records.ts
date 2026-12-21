@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { pluginRecords } from "../hosted/stores.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -30,6 +32,7 @@ function validate(value: unknown, id: string): StoredPluginAgentRecord {
  * The host must share one service for this directory; this is not an interprocess
  * lock or a multi-process database. */
 export function createPluginAgentRecordStore(directory: string): PluginAgentRecordStore {
+	if (hosted()) return pluginRecords(directory, validate);
 	// Plugin data directories are runtime inputs, never deployment assets.
 	const root = path.resolve(/* turbopackIgnore: true */ directory);
 	fs.mkdirSync(root, { recursive: true });

@@ -1,3 +1,4 @@
+import { tenantState, restartable } from "../../hosted/tenant.ts";
 import * as crypto from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -25,7 +26,8 @@ import type {
 	ExtractionStageUsage,
 	SessionFindings,
 } from "../../core/contracts.ts";
-import { getGraph, mergeFindings, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
+import { commitFindings as mergeFindings } from "../../hosted/graph-merge.ts";
+import { getGraph, type DerivedGraph, type EmissionStats, type GraphDeps } from "../../core/graph.ts";
 import type { GraphStore } from "../../core/ports.ts";
 import { emit } from "../../core/events.ts";
 import { settleGraphLayout } from "../../core/layout-settle.ts";
@@ -684,7 +686,7 @@ interface LhExtractionGlobal {
 const MAX_EXTRACTION_ERRORS = 200;
 
 function extractionErrors(): Map<string, string> {
-	const g = globalThis as typeof globalThis & LhExtractionGlobal;
+	const g: LhExtractionGlobal = process.env.UUAIS_HOSTED === "1" ? tenantState("extraction", () => ({})) : globalThis as typeof globalThis & LhExtractionGlobal;
 	return (g.__lhExtractionErrors ??= new Map());
 }
 
@@ -783,7 +785,7 @@ export function formatExtractionError(err: unknown): string {
  *  (moved 2026-09-19, the observability-accuracy wave; also makes the
  *  single-flight guard cross route instances). */
 function runs(): NonNullable<LhExtractionGlobal["__lhExtractionRuns"]> {
-	const g = globalThis as typeof globalThis & LhExtractionGlobal;
+	const g: LhExtractionGlobal = process.env.UUAIS_HOSTED === "1" ? tenantState("extraction", () => ({})) : globalThis as typeof globalThis & LhExtractionGlobal;
 	return (g.__lhExtractionRuns ??= { running: new Map(), inFlight: new Set(), lastStartedAt: 0 });
 }
 
@@ -994,8 +996,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	// THE SHARED REGISTRIES (runs() above — globalThis): every pipeline
 	// instance (route entries in dev, tests) sees the same runs, the same
 	// single-flight guard. No module-level state left in this factory.
-	const runningExtractions = runs().running;
-	const inFlight = runs().inFlight;
+	// Resolve at call time so the shared pipeline follows the current tenant.
 
 	function setPhase(
 		jobKey: string,
@@ -1005,9 +1006,9 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		part?: { i: number; n: number },
 	): void {
 		const R = runs();
-		const prev = runningExtractions.get(jobKey);
+		const prev = runs().running.get(jobKey);
 		if (!prev) R.lastStartedAt = Math.max(Date.now(), R.lastStartedAt + 1);
-		runningExtractions.set(jobKey, {
+		runs().running.set(jobKey, {
 			chatId: prev?.chatId ?? jobKey.split("#")[0]!,
 			part: prev?.part ?? part, // phase changes never lose the part
 			kind,
@@ -1026,23 +1027,23 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	 *  leaves the feed. ONE seam for all delete sites so no exit path can
 	 *  miss the announce (push S5, 2026-10-02). */
 	function finishExtraction(jobKey: string): void {
-		runningExtractions.delete(jobKey);
+		runs().running.delete(jobKey);
 		emit("activity-changed", {});
 	}
 
 	/** Remove every chat-kind registry row owned by chatId (both single-batch
 	 *  `chatId` and multi-batch `chatId#i` keys). */
 	function clearChatRunningEntries(chatId: string): void {
-		for (const [key, run] of runningExtractions.entries()) {
+		for (const [key, run] of runs().running.entries()) {
 			if (run.kind === "chat" && run.chatId === chatId) {
-				runningExtractions.delete(key);
+				runs().running.delete(key);
 			}
 		}
 	}
 
 	/** Accumulate one billed step into the run's registry entry (live). */
 	function recordStep(jobKey: string, stage: "extractor" | "auditor", usage: CallUsage, model: string): void {
-		const run = runningExtractions.get(jobKey);
+		const run = runs().running.get(jobKey);
 		if (!run) return; // not running (tests driving stages directly)
 		run.usage[stage] ??= { model, steps: [] };
 		run.usage[stage]!.steps.push(usage);
@@ -1061,12 +1062,12 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	 *  successors never hang). */
 	async function withAuditLock<T>(jobKey: string, kind: "chat" | "notes", label: string | undefined, critical: () => Promise<T>): Promise<T> {
 		setPhase(jobKey, "waiting", kind, label);
-		const g = globalThis as typeof globalThis & LhExtractionGlobal;
+		const g: LhExtractionGlobal = process.env.UUAIS_HOSTED === "1" ? tenantState("extraction", () => ({})) : globalThis as typeof globalThis & LhExtractionGlobal;
 		const lock = (g.__lhAuditLock ??= { tail: Promise.resolve() });
 		const prev = lock.tail;
 		let release!: () => void;
 		lock.tail = new Promise<void>((resolve) => (release = resolve));
-		const signal = runningExtractions.get(jobKey)?.controller.signal;
+		const signal = runs().running.get(jobKey)?.controller.signal;
 		let onAbort: (() => void) | undefined;
 		const aborted = new Promise<never>((_, reject) => {
 			if (!signal) return;
@@ -1096,7 +1097,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		view: string,
 		batchIds: ReadonlySet<string>,
 	): Promise<SessionFindings> {
-		const signal = runningExtractions.get(jobKey)?.controller.signal;
+		const signal = runs().running.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during a sync gap ends the job here
 		// THE DIGEST (owner, 2026-09-30 evening): the extractor continues a
 		// partly-extracted source — it sees everything this source has
@@ -1130,7 +1131,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	}
 
 	async function audit(jobKey: string, sourceId: string, findings: SessionFindings): Promise<AuditVerdicts> {
-		const signal = runningExtractions.get(jobKey)?.controller.signal;
+		const signal = runs().running.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during the extract→audit gap ends here
 		const graph = getGraph(graphStore);
 		console.info(
@@ -1183,7 +1184,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	 *  exactly what the record should show (stats absent = never merged).
 	 *  Idempotent per startedAt (the store dedupes). */
 	function persistRunUsage(jobKey: string, durationMs: number, stats: EmissionStats | undefined): void {
-		const run = runningExtractions.get(jobKey);
+		const run = runs().running.get(jobKey);
 		if (!run) return; // not running (tests driving stages directly)
 		// PER-CHUNK JOBS (owner, 2026-09-28): the registry KEY may carry a
 		// "#i" suffix — the usage LEDGERS key by SOURCE (run.chatId): one
@@ -1359,15 +1360,15 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			console.error(`[extraction ${chatId}] pipeline failed (${Math.round(performance.now() - t0)}ms):`, err);
 			throw err;
 		} finally {
-			inFlight.delete(chatId);
+			runs().inFlight.delete(chatId);
 			clearChatRunningEntries(chatId);
 			emit("activity-changed", {});
 		}
 	}
 
 	async function startExtraction(chatId: string): Promise<StartChatExtractionResult> {
-		if (inFlight.has(chatId)) return { status: "already_running" };
-		inFlight.add(chatId);
+		if (runs().inFlight.has(chatId)) return { status: "already_running" };
+		runs().inFlight.add(chatId);
 		const t0 = performance.now();
 		let handedOff = false;
 		let preparing: RunningExtraction | undefined;
@@ -1384,7 +1385,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			const preparation = deps.prepareStages?.();
 			if (preparation) {
 				setPhase(chatId, "queued", "chat");
-				preparing = runningExtractions.get(chatId)!;
+				preparing = runs().running.get(chatId)!;
 				await preparation;
 				// The transcript/coverage may have changed during the await.
 				record = chatStore.getChat(chatId);
@@ -1404,12 +1405,12 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			const firstPart = batches.length > 1 ? { i: 1, n: batches.length } : undefined;
 			const firstJobKey = firstPart ? `${chatId}#1` : chatId;
 			if (preparing && firstJobKey !== chatId) {
-				runningExtractions.delete(chatId);
-				runningExtractions.set(firstJobKey, preparing);
+				runs().running.delete(chatId);
+				runs().running.set(firstJobKey, preparing);
 			}
 			setPhase(firstJobKey, "queued", "chat", undefined, firstPart);
 			handedOff = true;
-			const done = executeChatBatches({
+			const done = restartable(chatId, () => executeChatBatches({
 				chatId,
 				title: record.title,
 				covered,
@@ -1417,7 +1418,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				chunkTokens,
 				batches,
 				t0,
-			});
+			}), () => runExtraction(chatId));
 			return { status: "started", done };
 		} catch (err) {
 			if (preparing?.controller.signal.aborted) return { status: "cancelled" };
@@ -1430,7 +1431,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			throw err;
 		} finally {
 			if (!handedOff) {
-				inFlight.delete(chatId);
+				runs().inFlight.delete(chatId);
 				clearChatRunningEntries(chatId);
 				emit("activity-changed", {});
 			}
@@ -1486,7 +1487,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 		// jobKey (per-chunk jobs, owner 2026-09-28): the registry key —
 		// "src#i" for chunk jobs — so the abort signal reaches the call.
 		// input.id stays the SOURCE id for the view and store ledgers.
-		const signal = runningExtractions.get(jobKey)?.controller.signal;
+		const signal = runs().running.get(jobKey)?.controller.signal;
 		signal?.throwIfAborted(); // an abort during a sync gap ends the job here
 		const view = notesView(input);
 		// Same digest law as the chat door (owner, 2026-09-30 evening): the
@@ -1546,10 +1547,10 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				// The preparation row becomes the first real chunk, retaining
 				// its controller/start time without a separate usage record.
 				if (chunkIndex === 0 && part) {
-					const preparing = runningExtractions.get(id);
+					const preparing = runs().running.get(id);
 					if (preparing) {
-						runningExtractions.delete(id);
-						runningExtractions.set(`${id}#1`, preparing);
+						runs().running.delete(id);
+						runs().running.set(`${id}#1`, preparing);
 					}
 				}
 				// Keep the actual signal after runJob tears down its registry row:
@@ -1560,7 +1561,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 						status: "fulfilled",
 						value: await runJob({ id, kind: "notes", label: input.filePath, part }, async (jobKey) => {
 							setPhase(jobKey, "extracting", "notes", input.filePath, part);
-							chunkSignal = runningExtractions.get(jobKey)?.controller.signal;
+							chunkSignal = runs().running.get(jobKey)?.controller.signal;
 							const findings = await notesExtract(jobKey, { ...input, text: chunk, part });
 							// SERIALIZED AUDIT (owner, 2026-09-28): audit + merge one
 							// at a time, process-wide — the auditor explores the graph
@@ -1634,8 +1635,8 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 	async function importNotes(input: NotesImportInput, onAdmitted?: () => void): Promise<EmissionStats> {
 		const id = `src_${crypto.createHash("sha256").update(input.filePath).digest("hex").slice(0, 12)}`;
 		// Acquire BEFORE placement and source upsert: overlapping contents must not alter metadata.
-		if (inFlight.has(id)) throw new NotesImportError("busy", { nodes: 0, chains: 0 }, "This file is already being imported. Try again when it finishes.");
-		inFlight.add(id);
+		if (runs().inFlight.has(id)) throw new NotesImportError("busy", { nodes: 0, chains: 0 }, "This file is already being imported. Try again when it finishes.");
+		runs().inFlight.add(id);
 		try {
 			// Catalog preparation is part of the SAME source exclusion, before
 			// readiness or placement. Advertise its queued row so graph/source
@@ -1646,7 +1647,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				const preparation = deps.prepareStages?.();
 				if (preparation) {
 					setPhase(id, "queued", "notes", input.filePath);
-					preparing = runningExtractions.get(id)!;
+					preparing = runs().running.get(id)!;
 					await preparation;
 				}
 			} catch (err) {
@@ -1667,7 +1668,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			if (err instanceof NotesImportError || err instanceof ModelsNotConfiguredError || err instanceof ProviderKeyMissingError) throw err;
 			throw new NotesImportError("failed", { nodes: 0, chains: 0 }, err instanceof Error ? err.message : String(err), { cause: err });
 		} finally {
-			inFlight.delete(id);
+			runs().inFlight.delete(id);
 			finishExtraction(id); // includes unadmitted preparation and empty files
 		}
 	}

@@ -1,3 +1,8 @@
+import { hosted } from "../hosted/auth.ts";
+import { access, ids, read, write } from "../hosted/db.ts";
+import { sessionInfo, removeSession } from "../hosted/stores.ts";
+import { currentUid } from "../hosted/tenant.ts";
+import { metric } from "../hosted/policy.ts";
 /**
  * ChatStore — the fs JSON adapter (one file per chat in data/chats/).
  *
@@ -38,7 +43,7 @@ function chatFile(id: string): string {
 function createChat(title: string, kind?: "practice"): ChatRecord {
 	const now = new Date().toISOString();
 	const record: ChatRecord = {
-		id: `chat_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
+		id: `chat_${Date.now().toString(36)}_${hosted() ? crypto.randomUUID() : crypto.randomUUID().slice(0, 8)}`,
 		title: title.trim() || "Untitled session",
 		createdAt: now,
 		updatedAt: now,
@@ -47,8 +52,9 @@ function createChat(title: string, kind?: "practice"): ChatRecord {
 		// reads as teach — pre-practice records never migrate).
 		...(kind === "practice" ? { kind: "practice" as const } : {}),
 	};
-	fs.mkdirSync(PATHS.chats, { recursive: true });
-	writeChat(record);
+	if (!hosted()) fs.mkdirSync(PATHS.chats, { recursive: true });
+	writeChat(record, false, true);
+	if (hosted()) metric("session_started", currentUid(), record.id);
 	emit("chats-changed", {});
 	return { ...record, version: CURRENT_CHAT_VERSION }; // the in-memory twin of what landed on disk
 }
@@ -64,7 +70,9 @@ function publicChat(record: StoredChatWithSideResume): StoredChatRecord {
 }
 // Ordinary saves keep the Windows in-place fallback even if they carry a
 // resume reference forward. Native input, settlement and reference barriers do not.
-function writeChat(record: StoredChatWithSideResume, requireAtomic = false): void {
+function writeChat(record: StoredChatWithSideResume, requireAtomic = false, create = false, activity?: number): void {
+	if (hosted()) return write("chat", record.id, { ...record, version: CURRENT_CHAT_VERSION },
+		{ create, activity: activity ?? Date.parse(record.updatedAt) });
 	writeFileAtomicSync(chatFile(record.id), JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t"), { allowInPlaceFallback: !requireAtomic });
 }
 
@@ -74,7 +82,10 @@ function isJsonObject(value: unknown): value is object {
 
 function getStoredChat(id: string): StoredChatWithSideResume | null {
 	let parsed: unknown;
-	try {
+	if (hosted()) {
+		parsed = read("chat", id);
+		if (!parsed) return null;
+	} else try {
 		parsed = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ chatFile(id), "utf-8"));
 	} catch {
 		return null;
@@ -120,6 +131,15 @@ export async function* readSavedChatsForEvidence(
 	options?: { sessionId?: string; ordered?: boolean },
 ): AsyncGenerator<ChatRecord | null> {
 	signal.throwIfAborted();
+	if (hosted()) {
+		for (const id of ids("chat")) {
+			signal.throwIfAborted();
+			if (options?.sessionId !== undefined && options.sessionId !== id) continue;
+			const record = getChat(id);
+			yield record && Buffer.byteLength(JSON.stringify(record)) <= maxFileBytes ? record : null;
+		}
+		return;
+	}
 	let directory: fs.Dir;
 	try {
 		const info = await fs.promises.lstat(/* turbopackIgnore: true */ PATHS.chats);
@@ -182,9 +202,8 @@ async function readEvidenceFile(id: string, maxFileBytes: number, signal: AbortS
 
 function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[]): ChatSummary[] {
 	try {
-		fs.mkdirSync(PATHS.chats, { recursive: true });
-		return fs
-			.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
+		if (!hosted()) fs.mkdirSync(PATHS.chats, { recursive: true });
+		return (hosted() ? ids("chat").map(id => id + ".json") : fs.readdirSync(/* turbopackIgnore: true */ PATHS.chats))
 			.filter((f) => f.endsWith(".json"))
 			.map((f) => {
 				const id = f.slice(0, -5);
@@ -204,6 +223,7 @@ function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMe
 						// summaries; usage aggregates ride the full record, the picker
 						// never needs them).
 						...summary,
+						...(hosted() ? sessionInfo(id) : {}),
 						// Normalized kind: absent record field reads as teach.
 						kind: summary.kind ?? "teach",
 						messageCount: messages.length,
@@ -325,6 +345,7 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	// deliberately does NOT bump updatedAt (sidebar order must not churn).
 	// A picker change does not mutate any native session or canonical prefix.
 	// The next native use must still prove the reference against its selection.
+	if (hosted()) return; // Always resolve the current policy.
 	record.settings = settings;
 	writeChat(record);
 }
@@ -348,6 +369,7 @@ function renameChat(id: string, title: string): ChatRecord {
  *  into a 404. The record's graph traces and jobs are the route's
  *  choreography (core/graph-deletion.ts), not the store's. */
 function deleteChat(id: string): boolean {
+	if (hosted()) return removeSession(id);
 	try {
 		fs.unlinkSync(chatFile(id));
 		removeLeftoverTemps(chatFile(id));
@@ -386,7 +408,8 @@ function updateSideChats(id: string, update: (threads: SideChatThread[]) => Side
 	});
 	if (stored.length > 0) record.sideChats = stored;
 	else delete record.sideChats;
-	writeChat(record, options?.nativeSettlement === true);
+	// A side exchange extends hosted retention without reordering the sidebar.
+	writeChat(record, options?.nativeSettlement === true, false, hosted() ? Date.now() : undefined);
 	return next;
 }
 
@@ -411,7 +434,7 @@ function saveSideAntigravityResume(id: string, thread: SideChatThread, expected:
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,
-	listChats,
+	listChats: hosted() ? project => access(() => listChats(project)) : listChats,
 	saveAntigravityResume,
 	saveMessages,
 	saveImageSnapshot,

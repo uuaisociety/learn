@@ -1,3 +1,5 @@
+import { hostedEngine, syncHostedProvider } from "../hosted/provider.ts";
+import type { Role } from "../hosted/policy.ts";
 import {
 	clampThinkingLevel,
 	createModels,
@@ -111,6 +113,11 @@ export function configureProviderSource(source: ProviderSource): void {
  *  honest, late, and unreachable through the picker, which gates on
  *  keyPresent. */
 export function piModels() {
+	if (process.env.UUAIS_HOSTED === "1") {
+		collection ??= createModels({ identity: APP_IDENTITY });
+		syncHostedProvider(collection);
+		return collection;
+	}
 	if (!collection) {
 		collection = createModels({ identity: APP_IDENTITY });
 		for (const provider of builtinProviders()) {
@@ -129,6 +136,7 @@ export function piModels() {
 
 /** OpenRouter API key (BYOK); tests never read this — they inject engines. */
 export function openRouterApiKey(): string | undefined {
+	if (process.env.UUAIS_HOSTED === "1") return undefined;
 	return process.env.OPENROUTER_API_KEY || undefined;
 }
 
@@ -218,7 +226,8 @@ function withGoogleSignatureGuard(
  *  key is resolved by pi-ai itself from the environment per request (the
  *  keys seam reflects file-saved keys into env), so the engine never
  *  hardcodes OpenRouter's. */
-export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (() => boolean) = true, lifecycle?: ChatGPTDispatchLifecycle, cacheRetention?: () => CacheRetention | undefined): PiEngine {
+export function piEngineForSpec(spec: ResolvedModelSpec, background: boolean | (() => boolean) = true, lifecycle?: ChatGPTDispatchLifecycle, cacheRetention?: () => CacheRetention | undefined, hostedRole: Role = "background"): PiEngine {
+	if (process.env.UUAIS_HOSTED === "1") return hostedEngine(piModels(), hostedRole);
 	const models: Models = piModels();
 	const nativeId = nativeSubscriptionId(spec.provider);
 	const registeredModel = spec.provider === ANTIGRAVITY_PROVIDER ? antigravityModel(spec.id)

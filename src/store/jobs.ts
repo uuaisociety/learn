@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { access, ids, read, write } from "../hosted/db.ts";
 /**
  * JobStore — the fs JSON adapter: one file per background sub-agent job in
  * data/jobs/ (contracts.ts "THE ASYNC PROTOCOL"). Keyed by toolCallId for
@@ -31,6 +33,7 @@ function jobFile(id: string): string {
  * readable even when its worker is native. A malformed/missing plugin identity
  * cannot grant plugin-kind jobs permission to fall back in place. */
 function writeJob(record: JobRecord): void {
+	if (hosted()) return write("job", record.id, record, { chatId: record.chatId });
 	const strict = record.kind === "plugin" || record.plugin !== undefined;
 	writeFileAtomicSync(jobFile(record.id), JSON.stringify(record, null, "\t"), {
 		allowInPlaceFallback: !strict,
@@ -49,7 +52,7 @@ function writeJob(record: JobRecord): void {
 function createJob(init: CreateJobInit): JobRecord {
 	const now = new Date().toISOString();
 	const record: JobRecord = {
-		id: `job_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
+		id: `job_${Date.now().toString(36)}_${hosted() ? crypto.randomUUID() : crypto.randomUUID().slice(0, 8)}`,
 		kind: init.kind,
 		chatId: init.chatId,
 		toolCallId: init.toolCallId,
@@ -60,13 +63,14 @@ function createJob(init: CreateJobInit): JobRecord {
 		updatedAt: now,
 		...(init.plugin ? { plugin: init.plugin } : {}),
 	};
-	fs.mkdirSync(JOBS_DIR, { recursive: true });
+	if (!hosted()) fs.mkdirSync(JOBS_DIR, { recursive: true });
 	writeJob(record);
 	emit("jobs-changed", { chatId: init.chatId });
 	return record;
 }
 
 function getJob(id: string): JobRecord | null {
+	if (hosted()) return read("job", id);
 	try {
 		return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ jobFile(id), "utf-8")) as JobRecord;
 	} catch {
@@ -91,6 +95,7 @@ function updateJob(id: string, patch: JobPatch): JobRecord | null {
 
 /** All jobs for a chat, newest activity first. */
 function listJobs(chatId: string): JobRecord[] {
+	if (hosted()) return access(() => ids("job", chatId).map(id => getJob(id)!).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)));
 	try {
 		fs.mkdirSync(JOBS_DIR, { recursive: true });
 		return fs
@@ -114,6 +119,11 @@ function findJobByToolCallId(chatId: string, toolCallId: string): JobRecord | nu
  *  Returns how many files were removed. The deletion route refuses while
  *  jobs are still running, so every record here is terminal. */
 function deleteJobsForChat(chatId: string): number {
+	if (hosted()) {
+		const removed = access(db => Number(db.prepare("DELETE FROM records WHERE kind='job' AND key_id=?").run(chatId).changes));
+		if (removed) emit("jobs-changed", { chatId });
+		return removed;
+	}
 	let removed = 0;
 	for (const job of listJobs(chatId)) {
 		try {

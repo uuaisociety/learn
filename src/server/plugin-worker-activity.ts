@@ -1,3 +1,4 @@
+import { tenantState } from "../hosted/tenant.ts";
 /** Live metadata only. Never read task history to render the activity feed. */
 import type { PluginWorkerActivityMetadata } from "../agent/plugin-workers.ts";
 import { emit } from "../core/events.ts";
@@ -17,6 +18,7 @@ interface Activation {
 }
 interface ActivityGlobal { __lhPluginWorkerActivity?: Map<string, Activation> }
 function registry(): Map<string, Activation> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("pluginActivities", () => new Map());
 	const global = globalThis as typeof globalThis & ActivityGlobal;
 	return global.__lhPluginWorkerActivity ??= new Map();
 }

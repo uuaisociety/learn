@@ -73,6 +73,7 @@ export type ServerEventListener = (event: ServerEvent) => void;
 
 interface LhEventsGlobal {
 	__lhEventBus?: Set<ServerEventListener>;
+	__uuaisTenant?: { context: { getStore(): { uid: string } | undefined } };
 }
 
 /** The shared listener set — globalThis-backed so every Next module entry
@@ -87,6 +88,14 @@ function listeners(): Set<ServerEventListener> {
  *  any test cleanup call it; a dropped listener leaks nothing. */
 export function subscribe(listener: ServerEventListener): () => void {
 	const set = listeners();
+	// Scope notifications without disclosing the tenant tag on the SSE wire.
+	if (process.env.UUAIS_HOSTED === "1") {
+		const owner = () => (globalThis as LhEventsGlobal).__uuaisTenant?.context.getStore()?.uid;
+		const uid = owner();
+		if (!uid) throw new Error("Missing event subscriber identity");
+		const receive = listener;
+		listener = event => { if (owner() === uid) receive(event); };
+	}
 	set.add(listener);
 	return () => set.delete(listener);
 }

@@ -579,6 +579,8 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 		}
 		const filePath = sourcePaths.get(id);
 		if (filePath !== undefined) fileSources[id] = filePath;
+		// Expired hosted sources retain provenance without a broken session link.
+		else if (process.env.UUAIS_HOSTED === "1" && id.startsWith("chat_")) fileSources[id] = "Source session expired";
 	}
 
 	const nodeSessions: Record<string, string[]> = {};

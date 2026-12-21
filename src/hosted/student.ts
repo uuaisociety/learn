@@ -1,0 +1,127 @@
+import { randomUUID } from "node:crypto";
+import { Zip, ZipPassThrough, strToU8 } from "fflate";
+import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
+import { convertPdf } from "../agent/subagents/pdf-ops.ts";
+import { joinPages } from "../agent/subagents/pdf-markdown.ts";
+import { readBoundedJson } from "../server/custom-provider-body.ts";
+import { hostedImage } from "./uploads.ts";
+import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions.ts";
+import { sessionMarkdown } from "../core/session-markdown.ts";
+import { emit } from "../core/events.ts";
+import { chatStore } from "../store/chats.ts";
+import { access, ids, read, write } from "./db.ts";
+import { stream } from "./maintenance.ts";
+import { metric, policy } from "./policy.ts";
+import { sessionInfo } from "./stores.ts";
+import { currentUid } from "./tenant.ts";
+
+function* files(): Generator<[string, string]> {
+	yield ["README.txt", "LearnHarness export. These files contain your private learning history in plain text. Keep them safe.\n"];
+	for (const id of ids("chat")) {
+		const chat = chatStore.getChat(id);
+		if (!chat) continue;
+		yield ["sessions/" + id + ".json", JSON.stringify(chat)];
+		yield ["sessions/" + id + ".md", sessionMarkdown(chat.messages, {
+			title: chat.title, anchors: false, learnerRecord: true, createdAt: chat.createdAt,
+		})];
+	}
+	for (const id of ["nodes", "chains", "coverage", "checkpoints", "positions", "sources", "organization", "render"])
+		yield ["graph/" + id + ".json", JSON.stringify(read("graph", id) ?? (id === "positions" || id === "organization" || id === "render" ? {} : []))];
+	for (const kind of ["theme", "upload"] as const) {
+		for (const id of ids(kind)) yield [kind + "s/" + id + ".json", JSON.stringify(read(kind, id))];
+	}
+	yield ["settings.json", JSON.stringify(read("settings", "0") ?? { version: 1 })];
+	yield ["courses.json", JSON.stringify(read("courses", "0") ?? [])];
+}
+
+// fflate's pass-through entries let Node backpressure limit buffering to a
+// single record plus the central directory. Never stage a plaintext archive.
+export function* exportZip() {
+	const output: Uint8Array[] = [];
+	const zip = new Zip((error, chunk) => {
+		if (error) throw error;
+		output.push(chunk);
+	});
+	try {
+		for (const [path, text] of files()) {
+			const entry = new ZipPassThrough(path);
+			zip.add(entry);
+			entry.push(strToU8(text), true);
+			yield* output.splice(0);
+		}
+		zip.end();
+		yield* output;
+	} finally { zip.terminate(); }
+}
+
+function failure(status: number) {
+	return Response.json({ error: status === 404 ? "Not found" : status === 413 ? "Upload too large" : "Invalid request" }, { status });
+}
+
+async function upload(request: Request, chatId: string) {
+	const limits = policy()?.uploads;
+	if (!limits) return failure(503);
+	const max = Math.min(limits.maxBytes, 25 * 1024 * 1024);
+	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
+	let bytes: Uint8Array | undefined;
+	try {
+		const form = await readBoundedFormData(request, max + 65_536, signal);
+		const file = form.get("file");
+		if (!(file instanceof File) || form.getAll("file").length !== 1 || !file.size) return failure(400);
+		if (file.size > max) return failure(413);
+		bytes = new Uint8Array(await file.arrayBuffer());
+		const id = randomUUID();
+		const info = { id, chatId, name: file.name, untrusted: true };
+		let result;
+		if (file.type === "application/pdf") {
+			const pdf = await convertPdf(bytes, Math.min(300, limits.maxPdfPages), { signal });
+			if (pdf.kind === "too-long") return failure(413);
+			if (pdf.kind !== "converted") return failure(400);
+			const markdown = joinPages(pdf.pages);
+			if (!markdown.trim()) return failure(400);
+			result = { ...info, markdown };
+		} else if (file.type.startsWith("image/")) {
+			if (file.size > MAX_LEARNER_IMAGE_BYTES) return failure(413);
+			const image = await hostedImage(bytes, signal);
+			if (!sessionInfo(chatId)) return failure(404);
+			chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
+			result = { ...info, snapshotId: image.snapshotId };
+		} else if (["text/plain", "text/markdown"].includes(file.type)) {
+			const markdown = new TextDecoder("utf8", { fatal: true }).decode(bytes).replaceAll("\r\n", "\n");
+			if (!markdown.trim() || markdown.includes("\0")) return failure(400);
+			result = { ...info, markdown };
+		} else return failure(415);
+		if (!sessionInfo(chatId)) return failure(404);
+		write("upload", id, result, { chatId });
+		metric("upload_parsed", currentUid(), chatId);
+		return Response.json(result, { status: 201 });
+	} catch (error) {
+		return failure(error instanceof FormBodyLimitError ? 413 : 400);
+	} finally { if (bytes?.byteLength) bytes.fill(0); }
+}
+
+export async function student(request: Request, path: string) {
+	if (path === "/api/hosted/export" && request.method === "GET") {
+		metric("export", currentUid());
+		return stream(exportZip(), "application/zip", "learnharness.zip");
+	}
+	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads)(?:\/([a-f0-9-]+))?$/.exec(path);
+	if (!match) return failure(404);
+	const chatId = match[1]!;
+	if (!sessionInfo(chatId)) return failure(404);
+	if (match[2] === "pin" && !match[3] && request.method === "PUT") {
+		const body = await readBoundedJson(request, 1024).catch(() => null);
+		if (!body || typeof body !== "object" || !("pinned" in body) || typeof body.pinned !== "boolean") return failure(400);
+		access(db => db.prepare("UPDATE records SET pinned=? WHERE kind='chat' AND id=?").run(Number(body.pinned), "chat:" + chatId));
+		emit("chats-changed", {});
+		return Response.json(sessionInfo(chatId));
+	}
+	if (match[2] === "uploads") {
+		if (!match[3] && request.method === "POST") return upload(request, chatId);
+		if (match[3] && request.method === "GET") {
+			const entry = read<{ chatId: string }>("upload", match[3]);
+			if (entry?.chatId === chatId) return Response.json(entry);
+		}
+	}
+	return failure(404);
+}

@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { read, write } from "../hosted/db.ts";
 /**
  * Server-side persistence for the graph render settings (the settings-panel
  * controls): data/render-settings.json — read-modify-write, NOT a ledger.
@@ -18,6 +20,7 @@ import { writeFileAtomicSync } from "./atomic-write.ts";
 
 /** The persisted settings, or null when no file exists yet (first boot). */
 export function readRenderSettings(): GraphRenderSettings | null {
+	if (hosted()) return read("graph", "render");
 	assertGraphFormat(); // honest refusal on a newer-stamped data dir
 	let raw: string;
 	try {
@@ -35,6 +38,7 @@ export function readRenderSettings(): GraphRenderSettings | null {
 /** Persist settings (sanitized). Returns what was written. */
 export function writeRenderSettings(raw: unknown): GraphRenderSettings {
 	const settings = sanitizeRenderSettings(raw);
+	if (hosted()) { write("graph", "render", settings); return settings; }
 	fs.mkdirSync(path.dirname(RENDER_SETTINGS_FILE), { recursive: true });
 	ensureGraphFormat(); // the lazy format stamp (graph-format.ts)
 	writeFileAtomicSync(RENDER_SETTINGS_FILE, JSON.stringify(settings, null, "\t"), { allowInPlaceFallback: true });

@@ -1,0 +1,68 @@
+import { z } from "zod";
+import type { UserSettings } from "../core/settings.ts";
+import { metricHash, signApp } from "./auth.ts";
+
+const role = z.object({
+	id: z.string().min(1), fallback: z.string().min(1).optional(),
+	effort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
+});
+const schema = z.object({
+	version: z.number().int().positive(), updatedAt: z.string(), killSwitch: z.boolean(),
+	models: z.object({ tutor: role, side: role, background: role, vision: role,
+		safety: role.extend({ mode: z.enum(["off","shadow","on"]) }) }),
+	allowlist: z.array(z.string().min(1)).nonempty(),
+	sessions: z.object({ expireDays: z.number().int().positive().max(36500), warnFromDay: z.number().int().nonnegative() }),
+	uploads: z.object({ maxBytes: z.number().int().positive(), maxPdfPages: z.number().int().positive() }),
+});
+export type Policy = z.infer<typeof schema>;
+export type Role = keyof Policy["models"];
+const shared = globalThis as typeof globalThis & { __uuaisPolicy?: Policy };
+export const policy = () => shared.__uuaisPolicy;
+
+export function gateway() {
+	const url = new URL(process.env.UUAIS_GATEWAY_INTERNAL_URL ?? "");
+	if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash)
+		throw new Error("Invalid gateway origin");
+	return url.origin;
+}
+
+export async function callGateway(path: "/internal/policy" | "/internal/events" | "/internal/safety", body?: unknown) {
+	const res = await fetch(gateway() + path, {
+		method: body ? "POST" : "GET", signal: AbortSignal.timeout(10_000), redirect: "error", cache: "no-store",
+		headers: { "content-type": "application/json", "x-uuais-internal": signApp({ path }) },
+		body: body ? JSON.stringify(body) : undefined,
+	});
+	if (!res.ok) throw new Error("Gateway request failed");
+	return res;
+}
+
+export async function refreshPolicy() {
+	const next = schema.parse(await (await callGateway("/internal/policy")).json());
+	for (const { id, fallback } of [next.models.tutor, next.models.side, next.models.background, next.models.vision]) {
+		if (!next.allowlist.includes(id) || (fallback && !next.allowlist.includes(fallback))) throw new Error("Invalid policy model");
+	}
+	shared.__uuaisPolicy = next;
+	return next;
+}
+
+export function metric(type: "session_started" | "session_ended" | "session_expired" | "export" | "upload_parsed", uid: string, chatId?: string) {
+	if (!policy()) return;
+	void callGateway("/internal/events", { type, uidHash: metricHash(uid), ts: new Date().toISOString(),
+		...(chatId && { chatHash: metricHash(uid + "|" + chatId) }) }).then(res => res.body?.cancel()).catch(() => {});
+}
+
+// Keep the student's delta independent from the gateway's current settings.
+export function preferences({ version, appearance, general, graph }: UserSettings): UserSettings {
+	return { version, appearance, general, graph: graph && { rendering: graph.rendering } };
+}
+
+export function applyPolicy(settings: UserSettings | null): UserSettings {
+	const p = policy();
+	const slot = (name: Role) => p && { model: { provider: "uuais", id: p.models[name].id }, thinkingLevel: p.models[name].effort };
+	return {
+		...preferences(settings ?? { version: 1 }),
+		models: { strong: slot("tutor"), cheap: slot("background"), vision: slot("vision") },
+		agent: { models: { sideQuestion: slot("side") }, prompts: {}, fileAccess: { restricted: true, folders: [] },
+			tools: { research: false, demo: false, visual: false, pdf: false, show_image: false } },
+	};
+}

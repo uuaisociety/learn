@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { access, ids, read as readRecord, write } from "../hosted/db.ts";
 /**
  * The custom-theme STORE (theme wave, 2026-11-04): `<id>.json` files under
  * config.THEMES_DIR behind the core ThemeStore port. Files are re-validated
@@ -19,7 +21,7 @@ function fileFor(id: string): string {
 function read(id: string): Theme | null {
 	if (!isThemeId(id) || isBuiltinThemeId(id)) return null;
 	try {
-		const theme = sanitizeThemeFile(JSON.parse(fs.readFileSync(fileFor(id), "utf-8")));
+		const theme = sanitizeThemeFile(hosted() ? readRecord("theme", id) : JSON.parse(fs.readFileSync(fileFor(id), "utf-8")));
 		return theme ? { ...theme, id, builtin: false } : null;
 	} catch {
 		return null;
@@ -30,6 +32,7 @@ function read(id: string): Theme | null {
  *  unreadable or invalid files are skipped, never thrown. */
 export const themeStore: ThemeStore = {
 	listThemes(): Theme[] {
+		if (hosted()) return ids("theme").flatMap(id => read(id) ?? []);
 		let names: string[];
 		try {
 			names = fs.readdirSync(THEMES_DIR);
@@ -47,6 +50,7 @@ export const themeStore: ThemeStore = {
 
 	writeTheme(id: string, theme: ThemeFile): void {
 		if (!isThemeId(id) || isBuiltinThemeId(id)) throw new Error(`Invalid custom theme id "${id}"`);
+		if (hosted()) return write("theme", id, theme);
 		fs.mkdirSync(THEMES_DIR, { recursive: true });
 		const file: ThemeFile = { name: theme.name, mode: theme.mode, colors: theme.colors };
 		writeFileAtomicSync(fileFor(id), `${JSON.stringify(file, null, "\t")}\n`);
@@ -54,6 +58,7 @@ export const themeStore: ThemeStore = {
 
 	deleteTheme(id: string): void {
 		if (!isThemeId(id) || isBuiltinThemeId(id)) return;
+		if (hosted()) { access(db => db.prepare("DELETE FROM records WHERE kind='theme' AND id=?").run("theme:" + id)); return; }
 		fs.rmSync(fileFor(id), { force: true });
 		removeLeftoverTemps(fileFor(id));
 	},

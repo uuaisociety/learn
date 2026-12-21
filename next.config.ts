@@ -5,18 +5,27 @@ import { MAX_IMPORT_BODY_BYTES } from "./lib/notes-import-limits.ts";
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string; homepage: string };
 
 const nextConfig: NextConfig = {
+	...(process.env.UUAIS_HOSTED === "1" ? {
+		typescript: { tsconfigPath: "tsconfig.hosted.json" },
+		// The browser barrel re-exports server-only coverage helpers. Webpack
+		// tries resolving node:crypto before eliminating those unused exports.
+		webpack(config, { isServer }) {
+			if (!isServer) config.resolve.alias["./coverage.ts$"] = false;
+			return config;
+		},
+	} : {}),
 	// Public build metadata only; no new runtime Electron version API.
 	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage },
 	// Leave multipart headroom above the 25 MiB file allowance. This is a
 	// proxy buffer, not a rejection gate: the import route also bounds reads,
 	// validates actual file bytes and handles incomplete multipart bodies.
-	experimental: { proxyClientMaxBodySize: MAX_IMPORT_BODY_BYTES },
+	experimental: { ...(process.env.UUAIS_HOSTED === "1" ? { useTypeScriptCli: false } : {}), proxyClientMaxBodySize: MAX_IMPORT_BODY_BYTES },
 	// Desktop target (Electron wrapper, 2026-09-17): standalone output = a
 	// self-contained .next/standalone/server.js the Electron shell spawns
 	// on 127.0.0.1. Harmless for plain web deploys (extra build output).
 	// The manual copies the docs require — public/ and .next/static — are
 	// done by scripts/build-server.mjs.
-	output: "standalone",
+	output: process.env.UUAIS_HOSTED === "1" ? undefined : "standalone",
 	// SAFETY (empirically verified 2026-09-17): without this, output file
 	// tracing sweeps the repo's real data/ — chat records, graph ledgers —
 	// INTO the standalone bundle. A shipped desktop app would carry the
