@@ -182,8 +182,8 @@ html.uuais [data-streamdown="table"] { font-variant-numeric: tabular-nums; }
 /* The UUAIS mark replaces upstream's square mark: let its link fit the name. */
 html.uuais a:has(> [data-uuais-mark]) { width: auto; padding-inline: 6px 10px; }
 html.uuais .uuais-mark { display: inline-flex; align-items: center; gap: 9px; }
-html.uuais .uuais-mark svg { width: 20px; height: 20px; flex: none; fill: #d52726; }
-html.uuais.dark .uuais-mark svg { fill: #f0423a; }
+html.uuais .uuais-mark svg { width: 20px; height: 20px; flex: none; color: #d52726; }
+html.uuais.dark .uuais-mark svg { color: #f0423a; }
 html.uuais .uuais-mark-name {
 	font: 600 15px/1 var(--uuais-sans);
 	letter-spacing: -0.03em;

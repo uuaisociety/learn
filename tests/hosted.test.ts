@@ -2,6 +2,7 @@ import { normalizeContext } from "@earendil-works/pi-ai";
 import assert from "node:assert/strict";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
+import { UUAIS_PATH, UUAIS_VIEW_BOX } from "../lib/uuais-mark.ts";
 import { tinyPdf } from "./helpers/tiny-pdf.ts";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -184,7 +185,9 @@ test("the hosted icon and browser fallback serve the Society mark while locked",
 	for (const url of ["/icon.svg?build=123", "/favicon.ico"]) {
 		const icon = await fetch(origin + url, { headers });
 		assert.equal(icon.headers.get("content-type"), "image/svg+xml");
-		assert.match(await icon.text(), /<path fill="#d52726" fill-rule="evenodd" d="M256 286H770/);
+		const svg = await icon.text();
+		assert.ok(svg.includes(`viewBox="${UUAIS_VIEW_BOX}"`));
+		assert.ok(svg.includes(`<path fill="#BD142C" fill-rule="evenodd" d="${UUAIS_PATH}"`));
 	}
 });
 
