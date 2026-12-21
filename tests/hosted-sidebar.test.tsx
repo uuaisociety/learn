@@ -77,3 +77,84 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 		assert.ok(sidebar.hasAttribute("inert"));
 	} finally { await fixture.close(); }
 });
+
+// ── Hosted sidebar tools: the AI allowance meter and Feedback ────────────────
+
+const { usageOf, usedShare, nextReset, feedbackPage, feedbackBody, UsagePanel, FeedbackForm, postFeedback } = await import("../components/hosted/sidebar-tools.tsx");
+const { SessionRow } = await import("../components/sidebar.tsx");
+const { renderToStaticMarkup } = await import("react-dom/server");
+
+test("the allowance meter reads the gateway's answer, including its own-key and locked states", () => {
+	const week = usageOf(200, { source: "uuais", limitUsd: 2, usageUsd: 40, remainingUsd: 1.5, limitReset: "weekly" });
+	// OpenRouter's usage is all-time spend: the week's spend is the limit less what remains.
+	assert.deepEqual(week, { kind: "ok", source: "uuais", limitUsd: 2, usedUsd: 0.5, remainingUsd: 1.5, reset: "weekly" });
+	assert.equal(usedShare(week), 0.25);
+	assert.equal(usageOf(200, { source: "own", limitUsd: null, usageUsd: 3, remainingUsd: null, limitReset: null }).kind, "ok");
+	assert.equal(usedShare(usageOf(200, { source: "own", limitUsd: null, usageUsd: 3, remainingUsd: null })), null);
+	assert.deepEqual(usageOf(423, { error: "locked" }), { kind: "locked" });
+	assert.deepEqual(usageOf(404, { error: "no_key" }), { kind: "no-key" });
+	assert.deepEqual(usageOf(502, { error: "openrouter_unavailable" }), { kind: "unavailable" });
+
+	// Resets: midnight UTC, weeks from Monday.
+	const thursday = new Date("2026-12-24T15:00:00Z");
+	assert.equal(nextReset("weekly", thursday)?.toISOString(), "2026-12-28T00:00:00.000Z");
+	assert.equal(nextReset("weekly", new Date("2026-12-28T00:00:00Z"))?.toISOString(), "2027-01-04T00:00:00.000Z");
+	assert.equal(nextReset("daily", thursday)?.toISOString(), "2026-12-25T00:00:00.000Z");
+	assert.equal(nextReset("monthly", thursday)?.toISOString(), "2027-01-01T00:00:00.000Z");
+	assert.equal(nextReset(null, thursday), null);
+
+	const panel = (status: number, body: unknown) => renderToStaticMarkup(<UsagePanel usage={usageOf(status, body)} now={thursday} />).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+	(globalThis as { location?: unknown }).location ??= { pathname: "/chat/x" };
+	assert.match(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0.2, limitReset: "weekly" }), /90% used this week .*Used \$1\.80 Left \$0\.20 of \$2\.00 Resets Mon 28 Dec.* Running low\./);
+	assert.match(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0, limitReset: "weekly" }), /Used up until Mon 28 Dec/);
+	assert.match(panel(200, { source: "own", limitUsd: 10, remainingUsd: 8, limitReset: "monthly" }), /20% used this month Your key.*Manage your key/);
+	assert.match(panel(423, {}), /Unlock your account to see your allowance\. Unlock/);
+	assert.match(panel(404, {}), /No AI key is active/);
+	assert.match(panel(502, {}), /isn.t available right now/);
+});
+
+test("feedback sends the message, and the page only when asked, without ids or the query", async () => {
+	assert.equal(feedbackPage("/chat/chat_abc123"), "/chat/:id");
+	assert.equal(feedbackPage("/chat/new"), "/chat/new");
+	assert.equal(feedbackPage("/courses"), "/courses");
+
+	const sent: unknown[] = [];
+	let reply: Response = Response.json({ ok: true });
+	const fetchSpy = (async (url: string, init?: RequestInit) => { sent.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) }); return reply; }) as typeof fetch;
+	const original = globalThis.fetch;
+	globalThis.fetch = fetchSpy;
+	try {
+		assert.deepEqual(await postFeedback({ message: "Hello", page: "/chat/:id", includeContext: true }), { kind: "sent" });
+		assert.deepEqual(sent, [{ url: "/gw/api/feedback", method: "POST", body: { message: "Hello", page: "/chat/:id", includeContext: true } }]);
+		reply = Response.json({ error: "rate_limited" }, { status: 429 });
+		assert.match((await postFeedback({ message: "Again" }) as { message: string }).message, /a lot of feedback recently/);
+		globalThis.fetch = (async () => { throw new Error("offline"); }) as typeof fetch;
+		assert.match((await postFeedback({ message: "Again" }) as { message: string }).message, /didn't send/);
+	} finally { globalThis.fetch = original; }
+
+	// The page goes only when asked; never the chat id or the query.
+	assert.deepEqual(feedbackBody("Hi", false, "/chat/chat_private"), { message: "Hi" });
+	assert.deepEqual(feedbackBody("Hi", true, "/chat/chat_private"), { message: "Hi", page: "/chat/:id", includeContext: true });
+
+	// The form: labelled, nothing to send until there is a message.
+	const form = renderToStaticMarkup(<FeedbackForm onDone={() => {}} />);
+	assert.match(form, /role="dialog"/);
+	assert.match(form, /<label[^>]*>Feedback<\/label>/);
+	assert.match(form, /Include page and browser info/);
+	assert.match(form, /Never your sessions\./);
+	assert.match(form, /<button[^>]*type="submit" disabled="">Send<\/button>/);
+});
+
+test("a hosted row in its last week says so in words and is marked for the orange plate", () => {
+	const now = Date.now();
+	const chat = {
+		id: "c1", title: "Rayleigh scattering", createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(), kind: "teach", messageCount: 3,
+		phase: "teach", pendingQuestion: false, pendingProblem: false, busy: false, compacting: false,
+		pinned: false, warnAt: new Date(now - 86_400_000).toISOString(), expiresAt: new Date(now + 4.5 * 86_400_000).toISOString(),
+	};
+	const html = renderToStaticMarkup(<SessionRow chat={chat as never} active={false} onOpen={() => {}} />);
+	assert.match(html, /data-expiring=""/);
+	assert.match(html, /Deletes in 5 days/);
+	const kept = renderToStaticMarkup(<SessionRow chat={{ ...chat, pinned: true, warnAt: null, expiresAt: null } as never} active={false} onOpen={() => {}} />);
+	assert.doesNotMatch(kept, /data-expiring|Deletes in/);
+});

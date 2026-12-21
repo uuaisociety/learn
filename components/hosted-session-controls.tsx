@@ -1,20 +1,20 @@
 "use client";
 
 /**
- * Hosted session controls (plan §3.2 "Session expiry", §8.1): the countdown, the
- * Keep pin and per-session export, in the session top bar (one seam in
- * components/chat.tsx). Sessions are deleted after the policy's days without
- * activity; the countdown shows from the policy's warning day (day 23 of 30),
- * which the server sends as `warnAt`. Keep is always offered. Export sits right
- * next to the countdown.
+ * Hosted session expiry and Keep, on each session row in the sidebar (plan §3.2
+ * "Session expiry", §8.1). Sessions are deleted after the policy's days without
+ * activity; from the policy's warning day (day 23 of 30, sent as `warnAt`) the
+ * row turns orange and says how long is left. Keep (the pin route) sits at the
+ * row's right edge: always shown on a kept or expiring row, on hover or focus
+ * otherwise. Export lives in the row's context menu and, for everything at
+ * once, in Settings → Account.
  *
- * The data comes from a source (context) so the tutorial can show the same
- * controls over its scripted session without touching the student's records.
+ * The fields ride the hosted `GET /api/chats` summaries (and the tutorial's
+ * scripted row), so the sidebar needs no extra request.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { DownloadIcon, PinIcon, TimerIcon } from "lucide-react";
-import { Hint } from "@/components/ui/hint";
-import { useServerEvent, useServerResync } from "@/components/server-events";
+import type React from "react";
+import { useEffect, useState } from "react";
+import { PinIcon, PinOffIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface SessionKeep {
@@ -25,49 +25,14 @@ export interface SessionKeep {
 	warnAt: string | null;
 }
 
-export interface SessionKeepSource {
-	read(chatId: string, signal?: AbortSignal): Promise<SessionKeep | null>;
-	setPinned(chatId: string, pinned: boolean): Promise<SessionKeep>;
-	exportSession(chatId: string): void;
-}
-
 const DAY = 86_400_000;
 
-function keepOf(value: unknown): SessionKeep | null {
+export function keepOf(value: unknown): SessionKeep | null {
 	if (!value || typeof value !== "object") return null;
 	const { pinned, expiresAt, warnAt } = value as { pinned?: unknown; expiresAt?: unknown; warnAt?: unknown };
 	if (typeof pinned !== "boolean") return null;
 	return { pinned, expiresAt: typeof expiresAt === "string" ? expiresAt : null, warnAt: typeof warnAt === "string" ? warnAt : null };
 }
-
-/** The student's own session, through the hosted routes. */
-export const networkSessionKeep: SessionKeepSource = {
-	async read(chatId, signal) {
-		const response = await fetch("/api/chats", { cache: "no-store", signal });
-		if (!response.ok) return null;
-		const body = await response.json() as { chats?: { id?: unknown }[] };
-		return keepOf(body.chats?.find(chat => chat.id === chatId));
-	},
-	async setPinned(chatId, pinned) {
-		const response = await fetch(`/api/hosted/sessions/${encodeURIComponent(chatId)}/pin`, {
-			method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pinned }),
-		});
-		const keep = response.ok ? keepOf(await response.json().catch(() => null)) : null;
-		if (!keep) throw new Error("The session could not be updated. Try again.");
-		return keep;
-	},
-	exportSession(chatId) {
-		// The existing per-session Markdown export; the route names the file.
-		const a = document.createElement("a");
-		a.href = `/api/chats/${encodeURIComponent(chatId)}/markdown`;
-		a.download = "";
-		document.body.appendChild(a);
-		a.click();
-		a.remove();
-	},
-};
-
-export const SessionKeepContext = createContext<SessionKeepSource>(networkSessionKeep);
 
 /** Whole days left, rounded up; null when no countdown applies yet. */
 export function countdownDays(keep: SessionKeep | null, now = Date.now()): number | null {
@@ -79,62 +44,82 @@ export function countdownText(days: number): string {
 	return days <= 0 ? "Deletes today" : days === 1 ? "Deletes in 1 day" : `Deletes in ${days} days`;
 }
 
-const CHIP = "lh-no-drag flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-ring";
+/** The tutorial's scripted lesson, listed while the tour runs: it opens nothing. */
+export function isTourRow(chat: object): boolean {
+	return (chat as { tour?: unknown }).tour === true;
+}
 
-export function HostedSessionControls({ chatId }: { chatId: string }) {
-	const source = useContext(SessionKeepContext);
-	const [keep, setKeep] = useState<SessionKeep | null>(null);
+export async function setSessionPinned(chatId: string, pinned: boolean): Promise<SessionKeep> {
+	const response = await fetch(`/api/hosted/sessions/${encodeURIComponent(chatId)}/pin`, {
+		method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pinned }),
+	});
+	const keep = response.ok ? keepOf(await response.json().catch(() => null)) : null;
+	if (!keep) throw new Error("Couldn't update the session. Try again.");
+	return keep;
+}
+
+/** A row's keep state, with a local answer from the pin route until the list catches up. */
+export function useRowKeep(chat: object) {
+	const listed = keepOf(chat);
+	const [local, setLocal] = useState<SessionKeep | null>(null);
+	// The list confirmed the change (or moved on): drop the local answer.
+	const listedPinned = listed?.pinned;
+	useEffect(() => { setLocal(old => old && old.pinned === listedPinned ? null : old); }, [listedPinned]);
+	return [local ?? listed, setLocal] as const;
+}
+
+/** The orange row's second line: "Deletes in 5 days". */
+export function ExpiryMeta({ days }: { days: number }) {
+	return <span data-testid="session-countdown" className="block text-xs font-medium text-warning">{countdownText(days)}</span>;
+}
+
+/** Keep / Stop keeping at the row's right edge. Not inside the row's own button. */
+export function RowKeep({ chatId, title, keep, onChange }: {
+	chatId: string; title: string; keep: SessionKeep; onChange: (next: SessionKeep) => void;
+}) {
 	const [busy, setBusy] = useState(false);
 	const [notice, setNotice] = useState("");
-	const reads = useRef<AbortController | null>(null);
-	const refresh = useCallback(() => {
-		reads.current?.abort();
-		const controller = new AbortController();
-		reads.current = controller;
-		source.read(chatId, controller.signal).then(next => { if (!controller.signal.aborted && next) setKeep(next); }, () => {});
-	}, [chatId, source]);
-	useEffect(() => { refresh(); return () => reads.current?.abort(); }, [refresh]);
-	useServerEvent("chats-changed", refresh);
-	useServerResync(refresh);
-
+	const days = countdownDays(keep);
+	const state = keep.pinned ? "kept" : days !== null ? "expiring" : "idle";
 	const toggle = async () => {
-		if (!keep || busy) return;
+		if (busy) return;
 		setBusy(true);
 		setNotice("");
 		try {
-			const next = await source.setPinned(chatId, !keep.pinned);
-			// A reconnect read started before this confirmation may still be in flight.
-			reads.current?.abort();
-			setKeep(next);
-			setNotice(next.pinned ? "Kept. This session will not be deleted." : "No longer kept. It will be deleted after a while without activity.");
+			const next = await setSessionPinned(chatId, !keep.pinned);
+			onChange(next);
+			setNotice(next.pinned ? `Kept ${title}.` : `Stopped keeping ${title}.`);
 		} catch {
-			setNotice("The session could not be updated. Try again.");
+			setNotice("Couldn't update the session. Try again.");
 		} finally { setBusy(false); }
 	};
-
-	if (!keep) return null;
-	const days = countdownDays(keep);
-	return <div data-testid="session-keep" className="flex shrink-0 items-center gap-1.5">
-		{days !== null && <span data-testid="session-countdown" className="flex shrink-0 items-center gap-1 text-xs font-medium uppercase tracking-wide text-warning">
-			<TimerIcon className="size-3.5" aria-hidden />
-			{/* Phones: just "5 days"; the full words stay for screen readers. */}
-			<span className="max-sm:sr-only">{countdownText(days)}</span>
-			<span aria-hidden="true" className="sm:hidden">{days <= 0 ? "Today" : days === 1 ? "1 day" : `${days} days`}</span>
-		</span>}
-		<Hint label={keep.pinned ? "Kept: this session won't be deleted. Click to stop keeping it" : "Keep this session, so it isn't deleted after a while without activity"} side="bottom">
-			<button type="button" data-testid="session-pin" aria-pressed={keep.pinned} disabled={busy} onClick={() => void toggle()}
-				className={cn(CHIP, keep.pinned ? "border-border bg-accent text-foreground" : "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
-				<PinIcon className={cn("size-3.5", keep.pinned && "text-primary")} aria-hidden />
-				<span className="max-sm:sr-only">{keep.pinned ? "Kept" : "Keep"}</span>
-			</button>
-		</Hint>
-		<Hint label="Export this session as Markdown" side="bottom">
-			<button type="button" data-testid="session-export" onClick={() => source.exportSession(chatId)}
-				className={cn(CHIP, "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
-				<DownloadIcon className="size-3.5" aria-hidden />
-				<span className="max-sm:sr-only">Export</span>
-			</button>
-		</Hint>
+	return <>
+		<button type="button" data-testid="session-pin" data-row-keep={state} aria-pressed={keep.pinned} disabled={busy}
+			aria-label={keep.pinned ? `Stop keeping ${title}` : `Keep ${title}`}
+			title={keep.pinned ? "Kept. Click to stop keeping" : "Keep this session"}
+			onClick={() => void toggle()}
+			className={cn("uuais-row-keep absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md transition-[opacity,background-color,color] hover:bg-accent focus-visible:opacity-100 disabled:opacity-60",
+				state === "expiring" ? "text-warning hover:text-foreground" : "text-muted-foreground hover:text-foreground")}>
+			{/* Kept rows show a filled pin; hovering offers "stop keeping". */}
+			<PinIcon className={cn("size-3.5", keep.pinned && "uuais-pin-kept fill-current")} aria-hidden />
+			{keep.pinned && <PinOffIcon className="uuais-pin-off size-3.5" aria-hidden />}
+		</button>
 		<span role="status" className="sr-only">{notice}</span>
-	</div>;
+	</>;
+}
+
+/** Wraps one sidebar session row: the row reads the merged keep state, and Keep
+ *  sits beside it (a sibling, never inside the row's own button). */
+export function HostedKeepRow<T extends { id: string; title: string }>({ chat, hosted, children }: { chat: T; hosted: boolean; children: (chat: T) => React.ReactNode }) {
+	const [keep, setLocal] = useRowKeep(chat);
+	if (!hosted) return <>{children(chat)}</>;
+	return <>
+		{children(keep ? { ...chat, ...keep } : chat)}
+		{keep && <RowKeep chatId={chat.id} title={chat.title} keep={keep} onChange={setLocal} />}
+	</>;
+}
+
+/** The row's expiry, when its countdown shows: null otherwise. */
+export function rowExpiryDays(chat: object): number | null {
+	return countdownDays(keepOf(chat));
 }

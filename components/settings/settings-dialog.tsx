@@ -34,7 +34,8 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, CircleUserRoundIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { HostedAccountSection } from "@/components/hosted/account-section";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -87,7 +88,9 @@ const SECTIONS = [
 	{ id: "keyboard", label: "Keyboard", icon: KeyboardIcon, hint: "Stored on this device" },
 	{ id: "general", label: "General", icon: SettingsIcon },
 ] as const;
-type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
+/** Hosted only: the whole-account export and the way to the gateway's account page. */
+const HOSTED_ACCOUNT = { id: "account", label: "Account", icon: CircleUserRoundIcon } as const;
+type SectionId = (typeof SECTIONS)[number]["id"] | typeof HOSTED_ACCOUNT.id | "plugins" | "core-plugins" | `plugin:${string}`;
 
 /** `open(section?, row?)` — the optional ROW deep-links into the Keys
  *  section with that row unfolded (zero-keys wave: the dictation error's
@@ -268,7 +271,8 @@ export function SettingsDialogBody({
 		};
 	}, []);
 	const hosted = process.env.LH_HOSTED === "1";
-	const hostedSections = SECTIONS.filter(({ id }) => id !== "keys" && id !== "agent");
+	// Hosted: no provider, agent or desktop-update settings; Account carries the version.
+	const hostedSections = [...SECTIONS.filter(({ id }) => id !== "keys" && id !== "agent" && id !== "general"), HOSTED_ACCOUNT];
 	// Normalize deep links too, before any desktop settings component mounts.
 	const destination = hosted && !hostedSections.some(s => s.id === initialSection) ? "appearance" : initialSection;
 	const [active, setActive] = useState<SectionId>(destination);
@@ -500,9 +504,6 @@ export function SettingsDialogBody({
 							{s.id === "plugins" && <hr className="my-2 border-border" />}
 						</div>
 					))}
-					{hosted && <a href="/gw/settings" className="rounded-sm px-3 py-1.5 font-ui text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-						Account and key settings
-					</a>}
 				</nav>
 
 				{/* Content column — one section at a time, this scrolls — and
@@ -605,6 +606,11 @@ export function SettingsDialogBody({
 											write("graph", next)
 										}
 									/>
+								</SettingsSection>
+							)}
+							{hosted && active === "account" && (
+								<SettingsSection title="Account" testid="section-account">
+									<HostedAccountSection />
 								</SettingsSection>
 							)}
 							{active === "keyboard" && (

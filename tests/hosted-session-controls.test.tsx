@@ -1,4 +1,4 @@
-/** The hosted session controls (countdown, Keep, Export) and the upload control,
+/** The hosted session expiry and Keep on sidebar rows, and the upload control,
  *  end to end: the real components, their requests answered by the real hosted
  *  routes and the student's sealed records. */
 import React, { act } from "react";
@@ -43,7 +43,8 @@ const { student } = await import("../src/hosted/student.ts");
 const { stores } = await import("../src/server/index.ts");
 const chatsRoute = await import("../app/api/chats/route.ts");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
-const { SessionKeepContext, HostedSessionControls, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
+const { HostedKeepRow, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
+const { SessionRow } = await import("../components/sidebar.tsx");
 const { UploadContext, HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../components/hosted-upload.tsx");
 
 const key = randomBytes(32);
@@ -85,34 +86,46 @@ async function mount(node: React.ReactNode) {
 const DAY = 86_400_000;
 const activity = (id: string, at: number) => as(() => access(db => db.prepare("UPDATE records SET last_activity_at=? WHERE id=?").run(at, "chat:" + id)));
 
-it("counts down from day 23, keeps and unkeeps through the pin route, and exports the session", async () => {
+/** The sidebar's own list item for a session, from the hosted list route. */
+async function listed(id: string) {
+	const body = await (await fetch("/api/chats")).json() as { chats: { id: string; title: string }[] };
+	return body.chats.find(chat => chat.id === id)!;
+}
+const row = (chat: { id: string; title: string }) => <HostedKeepRow chat={chat} hosted>
+	{(item) => <SessionRow chat={item as never} active={false} onOpen={() => {}} />}
+</HostedKeepRow>;
+
+it("turns a row orange from day 23, and keeps and unkeeps it through the pin route", async () => {
 	const id = await as(() => stores.chatStore.createChat("Light and colour").id);
-	// Day 10 of inactivity: Keep and Export, no countdown yet.
+	// Day 10 of inactivity: a quiet Keep, no countdown yet.
 	await activity(id, Date.now() - 10 * DAY);
-	let view = await mount(<HostedSessionControls chatId={id} />);
-	await until("the controls", () => !!view.host.querySelector('[data-testid="session-pin"]'));
-	assert.equal(view.host.querySelector('[data-testid="session-countdown"]'), null);
-	assert.equal(view.host.querySelector('[data-testid="session-pin"]')!.getAttribute("aria-pressed"), "false");
+	let view = await mount(row(await listed(id)));
+	const pin = () => view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!;
+	await until("the row's Keep", () => !!view.host.querySelector('[data-testid="session-pin"]'));
+	assert.equal(view.host.querySelector("[data-expiring]"), null);
+	assert.equal(pin().getAttribute("data-row-keep"), "idle");
+	assert.equal(pin().getAttribute("aria-pressed"), "false");
+	assert.equal(pin().getAttribute("aria-label"), "Keep Light and colour");
 	await view.unmount();
 
-	// Day 25: five days left.
+	// Day 25: five days left. The row says so in words, not only in orange.
 	await activity(id, Date.now() - 25 * DAY);
-	view = await mount(<HostedSessionControls chatId={id} />);
-	await until("the countdown", () => view.host.querySelector('[data-testid="session-countdown"] span')?.textContent === "Deletes in 5 days");
+	view = await mount(row(await listed(id)));
+	await until("the countdown", () => view.host.querySelector("[data-expiring]")?.textContent?.includes("Deletes in 5 days") ?? false);
+	assert.equal(pin().getAttribute("data-row-keep"), "expiring");
+	assert.equal(pin().getAttribute("aria-label"), "Keep Light and colour");
 
-	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!.click(); });
-	await until("kept", () => view.host.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "true");
-	assert.equal(view.host.querySelector('[data-testid="session-countdown"]'), null);
-	assert.match(text(), /Kept\. This session will not be deleted\./);
+	await act(async () => { pin().click(); });
+	await until("kept", () => pin().getAttribute("aria-pressed") === "true");
+	assert.equal(view.host.querySelector("[data-expiring]"), null);
+	assert.equal(pin().getAttribute("data-row-keep"), "kept");
+	assert.match(text(), /Kept Light and colour\./);
 	assert.equal(await as(() => access(db => db.prepare("SELECT pinned FROM records WHERE id=?").get("chat:" + id)?.pinned)), 1);
 	assert.ok(requests.includes(`PUT /api/hosted/sessions/${id}/pin`));
 
-	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!.click(); });
-	await until("unkept", () => view.host.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "false");
-	assert.equal(view.host.querySelector('[data-testid="session-countdown"] span')?.textContent, "Deletes in 5 days");
-
-	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-export"]')!.click(); });
-	assert.deepEqual(downloads, [`/api/chats/${id}/markdown`]);
+	await act(async () => { pin().click(); });
+	await until("unkept", () => pin().getAttribute("aria-pressed") === "false");
+	assert.match(view.host.querySelector("[data-expiring]")?.textContent ?? "", /Deletes in 5 days/);
 	await view.unmount();
 });
 
@@ -170,32 +183,18 @@ it("never displays a raw upload transport exception", async () => {
 	} finally { await view.unmount(); }
 });
 
-it("a late pre-pin refresh cannot undo confirmation and failed pins never announce exceptions", async () => {
-	const initial = { pinned: false, expiresAt: null, warnAt: null };
-	const late = Promise.withResolvers<typeof initial>();
-	let refresh!: () => void;
-	let reads = 0;
-	const view = await mount(<ServerEventsProvider connect={() => ({ ...quiet, onOpen(fn) { refresh = fn; } })}>
-		<SessionKeepContext.Provider value={{
-			read: async () => ++reads === 1 ? initial : late.promise,
-			async setPinned(_, pinned) {
-				if (!pinned) throw new Error("private proxy detail");
-				return { ...initial, pinned };
-			},
-			exportSession() {},
-		}}>
-			<HostedSessionControls chatId="late" />
-		</SessionKeepContext.Provider>
-	</ServerEventsProvider>);
+it("a failed pin keeps the row as it was and never announces the exception", async () => {
+	const saved = globalThis.fetch;
+	globalThis.fetch = (async () => { throw new Error("private proxy detail"); }) as typeof fetch;
+	const view = await mount(row({ id: "offline", title: "Offline", pinned: false, expiresAt: null, warnAt: null } as never));
 	try {
-		const pin = view.host.querySelector<HTMLButtonElement>('[data-testid="session-pin"]')!;
-		await act(async () => refresh());
-		assert.equal(reads, 2);
+		const pin = view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!;
 		await act(async () => pin.click());
-		await act(async () => late.resolve(initial));
-		assert.equal(pin.getAttribute("aria-pressed"), "true");
-		await act(async () => pin.click());
-		assert.match(text(), /could not be updated/);
+		await until("the failure", () => /Couldn't update the session/.test(text()));
+		assert.equal(pin.getAttribute("aria-pressed"), "false");
 		assert.doesNotMatch(text(), /private proxy detail/);
-	} finally { await view.unmount(); }
+	} finally {
+		globalThis.fetch = saved;
+		await view.unmount();
+	}
 });

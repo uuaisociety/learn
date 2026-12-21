@@ -19,6 +19,8 @@ import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { countdownText, HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
+import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
 import { NewFolderRow, SidebarFolderRow, SidebarFolderRule, SIDEBAR_COMPACT_ROW, sidebarNameFont, sidebarRail, sidebarRowBox, useOpenFolders, useSidebarDrop } from "@/components/sidebar-folders";
@@ -357,6 +359,8 @@ export function SessionRow({
 	/** Right-click opens the context menu (wave 6: Rename / Delete). */
 	onContextMenu?: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) {
+	// Hosted: from the policy's warning day the row turns orange and says when it goes.
+	const expiry = process.env.LH_HOSTED === "1" ? rowExpiryDays(chat) : null;
 	return (
 		<button
 			type="button"
@@ -364,8 +368,10 @@ export function SessionRow({
 			onContextMenu={onContextMenu}
 			data-testid={kbdSelected ? "session-row-kbd" : "session-row"}
 			data-session-id={chat.id}
+			data-expiring={expiry !== null ? "" : undefined}
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
+				process.env.LH_HOSTED === "1" && "pr-10",
 				compact ? SIDEBAR_COMPACT_ROW : "py-2",
 				active && "bg-accent",
 				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
@@ -375,7 +381,8 @@ export function SessionRow({
 			<SessionStatus busy={chat.busy || chat.compacting} />
 			<span className="min-w-0 flex-1">
 				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
+				{!compact && <span className={cn("block text-xs", expiry !== null ? "font-medium text-warning" : "text-muted-foreground")}>{expiry !== null ? countdownText(expiry) : sessionMeta(chat)}</span>}
+				{compact && expiry !== null && <span className="sr-only">{countdownText(expiry)}</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
@@ -806,18 +813,20 @@ function SessionsSidebar() {
 							onCancel={() => setRenamingId(null)}
 						/>
 					) : (
-						<SessionRow
-							chat={c}
+						<HostedKeepRow chat={c} hosted={process.env.LH_HOSTED === "1"}>{(row) => <SessionRow
+							chat={row}
 							depth={depth}
 							compact={compactSessionList}
-							active={pathname === `/chat/${c.id}`}
+							active={pathname === `/chat/${c.id}` || isTourRow(c)}
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
+								// Hosted tutorial: its scripted lesson is listed while the tour runs, already open.
+								if (isTourRow(c)) return;
 								router.push(`/chat/${c.id}`);
 							}}
-							onContextMenu={(e) => openContext(e, c)}
-						/>
+							onContextMenu={isTourRow(c) ? undefined : (e) => openContext(e, c)}
+						/>}</HostedKeepRow>
 					)}
 				</SourceDragRow>
 			);
@@ -1101,6 +1110,8 @@ function SessionsSidebar() {
 							<CircleHelpIcon className="size-3" aria-hidden />
 							Take the tour
 						</Link>}
+						{process.env.LH_HOSTED === "1" && <FeedbackButton />}
+						<div className="flex items-center gap-1">
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"
@@ -1112,6 +1123,9 @@ function SessionsSidebar() {
 								Settings
 							</button>
 						</Hint>
+						{/* Hosted: the AI allowance, bottom right. */}
+						{process.env.LH_HOSTED === "1" && <UsageButton />}
+						</div>
 					</div>
 				</div>
 
@@ -1165,6 +1179,24 @@ function SessionsSidebar() {
 						>
 							Export as Markdown…
 						</button>
+						{/* Hosted: Keep or stop keeping, beside the row's own pin. */}
+						{process.env.LH_HOSTED === "1" && (() => {
+							const target = chats?.find((c) => c.id === ctxChatId) as { pinned?: unknown } | undefined;
+							if (typeof target?.pinned !== "boolean") return null;
+							const pinned = target.pinned;
+							return <button
+								type="button"
+								data-testid="ctx-keep"
+								onClick={() => {
+									const chatId = ctxChatId;
+									setCtxChatId(null);
+									void setSessionPinned(chatId, !pinned).then(() => void refresh(), () => {});
+								}}
+								className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-foreground transition-colors hover:bg-accent"
+							>
+								{pinned ? "Stop keeping" : "Keep"}
+							</button>;
+						})()}
 						<button
 							type="button"
 							data-testid="ctx-delete"

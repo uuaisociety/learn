@@ -6,7 +6,8 @@
  * questions and session controls, the knowledge map, a practice session), fed
  * by the scripted transport (./transport.ts), so it calls no AI and changes
  * nothing of the student's. A light coach card walks through the steps: short
- * text, Back and Next, Skip tour at any time. Only the step number is kept in
+ * text, Back and Next, Skip tour at any time. A spotlight (a Society Red ring,
+ * the rest of the page dimmed) glides to each step's target. Only the step number is kept in
  * this browser, so a reload resumes the tour. The last step hands over to the
  * student's first real lesson for the course they added, or to the Course
  * selector, or home.
@@ -22,15 +23,14 @@ import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { readCoursesState, latestEnrolment, StudyCourseDialog } from "@/components/course-selector";
 import { cn } from "@/lib/utils";
-import { SessionKeepContext, type SessionKeep, type SessionKeepSource } from "@/components/hosted-session-controls";
 import { discardUploads, UploadContext, type UploadSource } from "@/components/hosted-upload";
 import { beginScriptedGraph } from "@/components/hosted/student-graph";
+import { prefersLiteMotion, watchFrames } from "@/components/hosted/boot/paint";
 import { LESSON_TITLE, PRACTICE_CHAT_ID, PRACTICE_TITLE, TEACHING_ID, TUTORIAL_CHAT_ID, type TutorialScript } from "@/lib/tutorial-lesson";
-import { DEFAULT_TIMING, installTutorialFetch, TutorialServer, type TeachStage, type TutorialSignal, type TutorialTiming } from "./transport";
+import { DEFAULT_TIMING, installTutorialFetch, refreshSessionList, TutorialServer, type TeachStage, type TutorialSignal, type TutorialTiming } from "./transport";
 
 export const TOUR_STEP_KEY = "uuais.tutorial.step";
 const PAGE = "/tutorial";
-const DAY = 86_400_000;
 
 type Scene = "lesson" | "graph" | "practice";
 type Handover = { kind: "course"; enrolment: NonNullable<ReturnType<typeof latestEnrolment>> } | { kind: "choose" } | { kind: "home" };
@@ -49,34 +49,34 @@ export interface TourStep {
 }
 
 export const TOUR_STEPS: TourStep[] = [
-	{ id: "welcome", scene: "lesson", stage: "opening", title: "Welcome! Here's a three-minute tour",
-		body: "You'll try the real learning loop on a short topic: why the sky is blue. It's a practice run, so nothing is saved and no AI is used. Move with Next and Back, and leave any time with Skip tour." },
+	{ id: "welcome", scene: "lesson", stage: "opening", title: "A three-minute tour",
+		body: "Try the learning loop on one question: why is the sky blue?" },
 	{ id: "probe", scene: "lesson", stage: "opening", target: '[data-testid="question-dock"]', title: "First, the tutor asks what you know",
-		body: "Every lesson starts like this, so the tutor can begin at your level instead of repeating what you already know.",
-		task: "Pick an answer below, or press Next." },
+		body: "Every lesson starts here, so the tutor begins at your level.",
+		task: "Pick an answer below." },
 	{ id: "plan", scene: "lesson", stage: "plan", target: '[data-testid="plan-chip"]', title: "Then it plans your lesson",
-		body: "The tutor maps the route: one box per idea, with arrows for what builds on what. The plan also appears in the lesson, with your current step highlighted.",
-		task: "Open the full plan with Plan at the top, and close it again with × or Esc." },
+		body: "One box per idea, with arrows for what builds on what. Your current step is highlighted.",
+		task: "Open Plan at the top, then close it with Esc." },
 	{ id: "predict", scene: "lesson", stage: "plan", target: '[data-testid="question-dock"]', title: "Predict, and say how sure you are",
-		body: "Some questions come before the explanation. Guessing first, and saying honestly how sure you are, helps the explanation stick and shows the tutor where to focus.",
-		task: "Choose an answer, set how sure you are, then submit. Or press Next." },
+		body: "Guessing before the explanation helps it stick. How sure you are tells the tutor where to focus.",
+		task: "Answer, set how sure you are, and submit." },
 	{ id: "side", scene: "lesson", stage: "taught", target: `[data-testid="side-conversation-button"][data-side-segment-id="${TEACHING_ID}"]`, title: "Ask about anything you read",
-		body: "Curious about a word or a step? Ask on the side. The main lesson keeps its place.",
-		task: "Select a few words, such as \u201cscattering\u201d, and choose Ask. Or use the question button beside the explanation." },
+		body: "Side questions keep the lesson where it was.",
+		task: "Select a word, such as \u201cscattering\u201d, and choose Ask." },
 	{ id: "graph", scene: "graph", title: "Your knowledge map grows",
-		body: "After each part of a lesson, what you learned is added to your map: ideas as dots, joined by how they follow from each other. Your map stays yours, even after old sessions are deleted." },
+		body: "After each part of a lesson, its ideas join your map, linked by what follows from what. The map stays when sessions are deleted." },
 	{ id: "practice", scene: "practice", target: '[data-testid="practice-dock"]', title: "Practise what you've learned",
-		body: "Practice sessions give you problems on ideas from your map. Think out loud in the box: the tutor reads your working, not just your answer. Start one from Practice in the sidebar, or from a course.",
-		task: "Write a first thought and send it, or press Next." },
+		body: "Practice sets problems on ideas from your map. Write out your working: the tutor reads it, not just the answer.",
+		task: "Write a first thought and send it." },
 	{ id: "upload", scene: "lesson", stage: "taught", target: '[data-testid="upload-button"]', title: "Bring your own material",
-		body: "Use the paperclip to add a PDF, an image or a text file to your next message. It's read straight away and then the original file is deleted: only the readable text is kept, with the session. Only upload material you have the right to share.",
-		task: "Try it. In this tour, the file never leaves your device." },
-	{ id: "keep", scene: "lesson", stage: "taught", target: '[data-testid="session-keep"]', title: "Keep a session, or save a copy",
-		body: "A session you haven't used for 30 days is deleted. In its last week you'll see a countdown, like this one. Press Keep to hold on to it, or Export to download it. Your knowledge map always stays." },
+		body: "Attach a PDF, an image or a text file. The tutor keeps the readable text and the original file is deleted. Upload only material you have the right to share.",
+		task: "Try it. In the tour, the file stays on your device." },
+	{ id: "keep", scene: "lesson", stage: "taught", target: `[data-session-id="${TUTORIAL_CHAT_ID}"]`, title: "Keep the sessions you need",
+		body: "Sessions are deleted after 30 days without use. In the last week they turn orange in the sidebar. Pin one to keep it; export it from its right-click menu. Your knowledge map always stays." },
 	{ id: "finish", scene: "lesson", stage: "taught", title: "You're ready", body: "" },
 ];
 
-const DONE = "Nice. Press Next when you're ready.";
+const DONE = "Done.";
 
 function savedStep(): number {
 	try {
@@ -90,9 +90,9 @@ function saveStep(step: number | null) {
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function finishText(handover: Handover | null): { body: string; action: string } {
-	if (handover?.kind === "course") return { body: `Your first real lesson will be on ${handover.enrolment.title}. You can change the opening message before it starts.`, action: "Start my first lesson" };
-	if (handover?.kind === "choose") return { body: "Next, choose the course you want to study. You can add more courses later.", action: "Choose a course" };
-	return { body: "Start your first lesson from the home page: ask about anything you're studying, or open the Course selector to pick a UU course.", action: "Go to the home page" };
+	if (handover?.kind === "course") return { body: `Your first lesson: ${handover.enrolment.title}. You can edit the opening message first.`, action: "Start my first lesson" };
+	if (handover?.kind === "choose") return { body: "Choose the course you're studying.", action: "Choose a course" };
+	return { body: "Ask about anything you're studying, or pick a UU course in the Course selector.", action: "Go to the home page" };
 }
 
 export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }: { script: TutorialScript; chooseCourse: boolean; timing?: TutorialTiming }) {
@@ -114,9 +114,12 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 		// to the student: the tour's scripted map must not replace either.
 		const endScriptedGraph = beginScriptedGraph();
 		const uninstall = installTutorialFetch(server);
+		// The sidebar lists the tour's lesson while the tour runs.
+		refreshSessionList();
 		const restore = () => {
 			uninstall();
 			endScriptedGraph();
+			refreshSessionList();
 		};
 		const first = savedStep();
 		const stage = TOUR_STEPS[first]!.stage;
@@ -197,7 +200,6 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 		go(step + 1);
 	};
 
-	const keep = useMemo(() => tourKeepSource(server), [server]);
 	const uploads = useMemo<UploadSource>(() => ({ upload: (_chatId, file, signal) => server.upload(file).then(ready => { if (!signal?.aborted) markDone("upload"); return ready; }) }), [server, markDone]);
 	const connect = useCallback(() => server.openSource(), [server]);
 
@@ -205,7 +207,6 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 	if (phase === "loading") return <div data-page-frame="" className="h-dvh" aria-busy="true" />;
 	const current = TOUR_STEPS[step]!;
 	return <ServerEventsProvider connect={connect}>
-		<SessionKeepContext.Provider value={keep}>
 			<UploadContext.Provider value={uploads}>
 				<div data-tour-scene={current.scene} className="contents">
 					{current.scene === "lesson" && <Chat key={`lesson-${epoch}`} chatId={TUTORIAL_CHAT_ID} title={LESSON_TITLE} kind="teach"
@@ -215,30 +216,9 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 					{current.scene === "graph" && <GraphScene server={server} />}
 				</div>
 				<CoachCard step={step} done={done.has(current.id)} handover={handover} onBack={() => go(step - 1)} onNext={next} onSkip={finish} />
-				{current.target && <TargetRing key={`${current.id}-${epoch}`} selector={current.target} />}
+				<Spotlight selector={current.target ?? null} />
 			</UploadContext.Provider>
-		</SessionKeepContext.Provider>
 	</ServerEventsProvider>;
-}
-
-/** The scripted session's countdown, Keep and Export: five days left, all local. */
-export function tourKeepSource(server: TutorialServer, now = Date.now()): SessionKeepSource {
-	let keep: SessionKeep = { pinned: false, expiresAt: new Date(now + 5 * DAY - 3_600_000).toISOString(), warnAt: new Date(now - 2 * DAY).toISOString() };
-	const unpinned = keep;
-	return {
-		read: async () => keep,
-		setPinned: async (_chatId, pinned) => { keep = pinned ? { pinned: true, expiresAt: null, warnAt: null } : unpinned; return keep; },
-		exportSession: () => {
-			const url = URL.createObjectURL(new Blob([server.markdown()], { type: "text/markdown" }));
-			const a = document.createElement("a");
-			a.href = url;
-			a.download = "why-is-the-sky-blue.md";
-			document.body.appendChild(a);
-			a.click();
-			a.remove();
-			setTimeout(() => URL.revokeObjectURL(url), 1000);
-		},
-	};
 }
 
 // ── Scenes ──────────────────────────────────────────────────────────────────────
@@ -261,6 +241,21 @@ function GraphScene({ server }: { server: TutorialServer }) {
 
 // ── The coach card ──────────────────────────────────────────────────────────────
 
+/** The motion tier for this tab: "lite" under reduced motion or after slow frames
+ *  (components/hosted/boot/paint.ts), else "full". */
+function useMotionTier() {
+	const [lite, setLite] = useState(false);
+	useEffect(() => { if (prefersLiteMotion()) setLite(true); }, []);
+	// The first run is the page arriving (hydration, the lesson's first render):
+	// long frames there say nothing about the device, so only later steps count.
+	const arrived = useRef(false);
+	const watch = useCallback((ms: number) => {
+		if (!arrived.current) { arrived.current = true; return () => {}; }
+		return lite ? () => {} : watchFrames(ms, () => setLite(true));
+	}, [lite]);
+	return { tier: lite ? "lite" as const : "full" as const, watch };
+}
+
 function CoachCard({ step, done, handover, onBack, onNext, onSkip }: {
 	step: number; done: boolean; handover: Handover | null; onBack: () => void; onNext: () => void; onSkip: () => void;
 }) {
@@ -268,24 +263,32 @@ function CoachCard({ step, done, handover, onBack, onNext, onSkip }: {
 	const heading = useRef<HTMLHeadingElement>(null);
 	const last = current.id === "finish";
 	const ending = finishText(handover);
+	const { tier, watch } = useMotionTier();
 	// Each step's heading takes focus, so keyboard and screen-reader users start there.
 	useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [step]);
-	return <section data-testid="tour-coach" aria-labelledby="tour-title" aria-describedby="tour-body"
+	useEffect(() => watch(600), [step, watch]);
+	return <section data-testid="tour-coach" data-motion={tier} aria-labelledby="tour-title" aria-describedby="tour-body"
 		// Phones: under the top bar. Tablets: top right. Wide screens, where the sidebar
 		// is open: over its lower part, clear of the lesson, the dock and side questions.
-		className={cn("fixed z-40 flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground shadow-lg",
+		className={cn("uuais-coach fixed z-40 flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground shadow-lg",
 			"top-[4.25rem] left-2 w-[calc(100vw-1rem)] sm:left-auto sm:right-4 sm:w-[22rem]",
 			"lg:top-auto lg:right-auto lg:bottom-4 lg:left-3 lg:w-[16.75rem]")}>
 		<p className="m-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 			Tour · step {step + 1} of {TOUR_STEPS.length}
 		</p>
-		<h2 id="tour-title" ref={heading} tabIndex={-1} className="m-0 text-base font-semibold leading-snug outline-none">{current.title}</h2>
-		<p id="tour-body" className="m-0 text-sm leading-relaxed">{last ? ending.body : current.body}</p>
-		{current.task && <p className={cn("m-0 text-sm leading-relaxed", done ? "text-success" : "text-muted-foreground")} aria-live="polite">
-			{done ? DONE : <><span className="font-medium text-foreground">Try it: </span>{current.task}</>}
-		</p>}
-		<ol aria-hidden="true" className="m-0 flex list-none gap-1 p-0">
-			{TOUR_STEPS.map((s, i) => <li key={s.id} className={cn("h-1 flex-1 rounded-full", i <= step ? "bg-primary" : "bg-muted")} />)}
+		{/* The step's words cross-fade in; keyed so each step arrives fresh. */}
+		<div key={step} className="uuais-coach-step flex flex-col gap-2">
+			<h2 id="tour-title" ref={heading} tabIndex={-1} className="m-0 text-base font-semibold leading-snug outline-none">{current.title}</h2>
+			<p id="tour-body" className="m-0 text-sm leading-relaxed">{last ? ending.body : current.body}</p>
+			{current.task && <p className={cn("m-0 text-sm leading-relaxed", done ? "font-medium text-success" : "text-muted-foreground")} aria-live="polite">
+				{done ? DONE : <><span className="font-medium text-foreground">Try it: </span>{current.task}</>}
+			</p>}
+		</div>
+		{/* Progress: each segment fills from the left as its step arrives. */}
+		<ol aria-hidden="true" className="m-0 mt-1 flex list-none gap-1 p-0">
+			{TOUR_STEPS.map((s, i) => <li key={s.id} className="h-1 flex-1 overflow-hidden rounded-full bg-foreground/12">
+				<span data-filled={i <= step ? "" : undefined} className="uuais-coach-fill block h-full w-full origin-left rounded-full bg-foreground" />
+			</li>)}
 		</ol>
 		<div className="mt-1 flex items-center gap-1.5">
 			{!last && <Button variant="ghost" size="sm" onClick={onSkip}>Skip tour</Button>}
@@ -296,26 +299,57 @@ function CoachCard({ step, done, handover, onBack, onNext, onSkip }: {
 	</section>;
 }
 
-/** A ring around the element a step talks about. It follows layout changes and
- *  never takes pointer events. Motion is off under reduced motion. */
-function TargetRing({ selector }: { selector: string }) {
-	const [rect, setRect] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+type Box = { top: number; left: number; width: number; height: number };
+
+/** Where the element sits on screen; null when it is missing or out of view
+ *  (a closed sidebar, a scene that hasn't drawn it yet). */
+function boxOf(selector: string): Box | null {
+	const element = document.querySelector(selector);
+	if (!element) return null;
+	const r = element.getBoundingClientRect();
+	if (r.width < 2 || r.height < 2 || r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) return null;
+	if (element.closest('[aria-hidden="true"], [inert]')) return null;
+	return { top: r.top, left: r.left, width: r.width, height: r.height };
+}
+
+/**
+ * The spotlight: a Society Red ring around the element a step talks about, with
+ * the rest of the page dimmed a little (the ring's own wide shadow, so there is
+ * one cheap layer and nothing to click through). Between steps it glides to the
+ * next target; with no target it fades out. It follows layout changes and never
+ * takes pointer events. Lite motion (reduced motion, slow frames): it fades only.
+ */
+function Spotlight({ selector }: { selector: string | null }) {
+	const [box, setBox] = useState<Box | null>(null);
+	const { tier, watch } = useMotionTier();
+	const last = useRef<Box | null>(null);
 	useEffect(() => {
+		if (!selector) { setBox(null); return; }
 		let scrolled = false;
 		const measure = () => {
-			const element = document.querySelector(selector);
-			if (!element) { setRect(null); return; }
-			if (!scrolled) { scrolled = true; element.scrollIntoView?.({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }); }
-			const r = element.getBoundingClientRect();
-			setRect(old => old && old.top === r.top && old.left === r.left && old.width === r.width && old.height === r.height ? old : { top: r.top, left: r.left, width: r.width, height: r.height });
+			if (!scrolled) {
+				const element = document.querySelector(selector);
+				if (element) { scrolled = true; element.scrollIntoView?.({ block: "nearest", behavior: tier === "lite" || reducedMotion() ? "auto" : "smooth" }); }
+			}
+			const next = boxOf(selector);
+			setBox(old => old && next && old.top === next.top && old.left === next.left && old.width === next.width && old.height === next.height ? old : next);
 		};
 		measure();
 		const timer = setInterval(measure, 200);
 		return () => clearInterval(timer);
-	}, [selector]);
-	if (!rect || !rect.width) return null;
-	return <div aria-hidden="true" data-testid="tour-ring" className="pointer-events-none fixed z-30 rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background motion-safe:transition-all motion-safe:duration-200"
-		style={{ top: rect.top - 2, left: rect.left - 2, width: rect.width + 4, height: rect.height + 4 }} />;
+	}, [selector, tier]);
+	useEffect(() => watch(700), [selector, watch]);
+	if (box) last.current = box;
+	// Keep the last place while fading out, so the ring doesn't jump to the corner.
+	const shown = box ?? last.current;
+	if (!shown) return null;
+	const pad = 4;
+	return <div aria-hidden="true" data-testid={box ? "tour-ring" : undefined} data-motion={tier} data-on={box ? "" : undefined}
+		className="uuais-spotlight pointer-events-none fixed top-0 left-0 z-30 rounded-lg"
+		style={{ transform: `translate(${shown.left - pad}px, ${shown.top - pad}px)`, width: shown.width + pad * 2, height: shown.height + pad * 2 }}>
+		{/* Keyed by target, so the ring settles in again at each step. */}
+		<span key={selector ?? "none"} className="uuais-spot-ring" />
+	</div>;
 }
 
 // ── After the tour ──────────────────────────────────────────────────────────────

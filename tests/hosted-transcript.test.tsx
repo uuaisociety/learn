@@ -80,7 +80,7 @@ test("hosted disclosure headings use course labels, readable fallbacks and Think
 		assert.equal(doc.querySelector("details")?.getAttribute("data-tool"), tool);
 		assert.equal(doc.querySelector("pre")?.textContent, "unchanged");
 	}
-	const doc = parseHTML(renderToStaticMarkup(<AppearanceProvider initialTheme={DEFAULT_THEME}>
+	const doc = parseHTML(renderToStaticMarkup(<AppearanceProvider initialAppearance={undefined} initialTheme={DEFAULT_THEME}>
 		<Reasoning><ReasoningTrigger /></Reasoning>
 	</AppearanceProvider>)).document;
 	assert.equal(doc.querySelector("button")?.textContent, "Thinking");

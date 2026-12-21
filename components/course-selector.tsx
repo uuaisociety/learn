@@ -334,7 +334,7 @@ function MyCourses({ shell }: { shell: Shell }) {
 	return <div>
 		<h2 className={H2}>My courses</h2>
 		{!enrolments.length
-			? <p className="my-4 max-w-xl leading-normal text-muted-foreground">Search for a course you take and choose Add to my courses. Lessons then work from its syllabus, and you see which learning outcomes you have shown.</p>
+			? <p className="my-4 max-w-xl leading-normal text-muted-foreground">Search for a course you take and choose Add to my courses. Lessons follow its syllabus and track the learning outcomes you've shown.</p>
 			: <ul className="flex flex-col gap-0.5">
 				{enrolments.map(e => <li key={e.ref}><MyCourseRow shell={shell} enrolment={e} /></li>)}
 			</ul>}
@@ -574,7 +574,7 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 		frame={<div tabIndex={-1} className="relative mx-4 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-lg outline-none" />}>
 		<div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-5">
 			<h3 className="m-0 pr-8 text-[1.0625rem] font-semibold">{heading}</h3>
-			<p className={MUTED}>{`This opens a new ${label}. The tutor reads the syllabus and works from it. Edit your opening message as you like.`}</p>
+			<p className={MUTED}>{`The tutor works from the syllabus.`}</p>
 			<Textarea ref={textarea} aria-label="Opening message" rows={6} value={message} onChange={event => setMessage(event.target.value)} className="min-h-32 resize-y" />
 			{failure && <p role="alert" className="text-[0.8125rem] text-destructive">{failure}</p>}
 			<div className="mt-1 flex justify-end gap-1.5">
