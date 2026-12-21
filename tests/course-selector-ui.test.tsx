@@ -171,10 +171,10 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 
 it("opening messages match the plugin's wording", () => {
 	const subject = { ref: "se/uu/1MA013", term: "2025-HT", code: "1MA013", title: "Single Variable Calculus", school: false };
-	assert.equal(openingMessage(subject, "practice", "en"),
+	assert.equal(openingMessage(subject, "practice"),
 		"Give me practice problems in Single Variable Calculus (1MA013) based on the syllabus's learning outcomes valid from autumn 2025. [atlas:se/uu/1MA013@2025-HT]");
-	assert.equal(openingMessage({ ...subject, term: null, code: "MATE1C00X", title: "Matematik nivå 1c", school: true, ref: "se/skolverket/MATE1C00X" }, "teaching", "sv"),
-		"Jag läser Matematik nivå 1c (MATE1C00X). Hjälp mig lära mig det centrala innehållet och nå betygskriterierna. [atlas:se/skolverket/MATE1C00X]");
-	assert.equal(openingMessage({ ...subject, focus: { id: "LO2", text: "solve equations" } }, "teaching", "en"),
+	assert.equal(openingMessage({ ...subject, term: null, code: "MATE1C00X", title: "Matematik nivå 1c", school: true, ref: "se/skolverket/MATE1C00X" }, "teaching"),
+		"I'm studying Matematik nivå 1c (MATE1C00X). Help me learn its central content and reach its grading criteria. [atlas:se/skolverket/MATE1C00X]");
+	assert.equal(openingMessage({ ...subject, focus: { id: "LO2", text: "solve equations" } }, "teaching"),
 		"I'm studying Single Variable Calculus (1MA013). Help me learn it according to the syllabus valid from autumn 2025. [atlas:se/uu/1MA013@2025-HT]\nFocus on learning outcome LO2: solve equations");
 });
