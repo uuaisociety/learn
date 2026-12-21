@@ -17,7 +17,8 @@ const ui = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains" });
 const prose = Source_Sans_3({ subsets: ["latin"], variable: "--font-sans3" });
 
 export const metadata: Metadata = {
-	title: "Learning Harness",
+	// Hosted builds (npm run build:hosted sets UUAIS_HOSTED=1) carry the UUAIS name.
+	title: process.env.UUAIS_HOSTED === "1" ? "UUAIS Learning System" : "Learning Harness",
 	description: "A teacher agent with a memory — sessions, quizzes, and a knowledge graph of what you know.",
 };
 
