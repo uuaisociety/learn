@@ -1,0 +1,9 @@
+node_modules
+.next
+dist
+data
+**/*.log
+.git
+electron/**/node_modules
+coverage
+tests/**/fixtures/large

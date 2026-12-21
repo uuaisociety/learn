@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1.7
+# UUAIS Learning System app image (public LearnHarness fork in hosted mode).
+# Build: docker build -f Dockerfile.hosted -t learn-app .   (BuildKit reads Dockerfile.hosted.dockerignore)
+ARG NODE_VERSION=24
+FROM node:${NODE_VERSION}-bookworm-slim AS deps
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+FROM deps AS build
+COPY . .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm run plugins:setup && npm run build && node scripts/build-server.mjs
+
+# Course-atlas data (CC BY-SA 4.0) baked in at build time; the app has no internet egress.
+FROM node:${NODE_VERSION}-bookworm-slim AS atlas
+ARG ATLAS_REF=main
+ADD https://codeload.github.com/All-Light/course-atlas/tar.gz/refs/heads/${ATLAS_REF} /tmp/atlas.tgz
+RUN mkdir -p /opt/atlas && tar -xzf /tmp/atlas.tgz -C /opt/atlas --strip-components=1 --wildcards '*/data/*' '*/LICENSE-DATA' \
+ && test -d /opt/atlas/data
+
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 \
+    UUAIS_HOSTED=1 UUAIS_DATA_DIR=/data UUAIS_ATLAS_DIR=/opt/atlas
+WORKDIR /app
+COPY --from=build --chown=node:node /src/.next/standalone ./
+COPY --from=atlas --chown=node:node /opt/atlas /opt/atlas
+RUN mkdir -p /data && chown node:node /data
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s CMD node -e "fetch('http://127.0.0.1:3000/internal/health').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"
+CMD ["node", "server.js"]
