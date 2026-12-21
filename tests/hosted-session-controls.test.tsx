@@ -43,8 +43,8 @@ const { student } = await import("../src/hosted/student.ts");
 const { stores } = await import("../src/server/index.ts");
 const chatsRoute = await import("../app/api/chats/route.ts");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
-const { HostedSessionControls, countdownDays, countdownText } = await import("../src/hosted/ui/session-controls.tsx");
-const { HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../src/hosted/ui/upload.tsx");
+const { HostedSessionControls, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
+const { HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../components/hosted-upload.tsx");
 
 const key = randomBytes(32);
 function as<T>(fn: () => T) {

@@ -39,8 +39,8 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
-import { HostedSessionControls } from "@/src/hosted/ui/session-controls";
-import { clearSentUpload, HostedUploadButton, HostedUploadStrip, pendingUpload } from "@/src/hosted/ui/upload";
+import { HostedSessionControls } from "@/components/hosted-session-controls";
+import { clearSentUpload, HostedUploadButton, HostedUploadStrip, pendingUpload } from "@/components/hosted-upload";
 import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter, useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
@@ -2251,7 +2251,7 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
-					{/* Hosted builds: countdown, Keep and Export (src/hosted/ui/session-controls.tsx). */}
+					{/* Hosted builds: countdown, Keep and Export (components/hosted-session-controls.tsx). */}
 					{HOSTED && <HostedSessionControls chatId={chatId} />}
 					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
@@ -2393,7 +2393,7 @@ export function Chat({
 							nextProblem={nextReady}
 							onNext={sendNext}
 							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
-							// Hosted builds: upload a file for the next message (src/hosted/ui/upload.tsx).
+							// Hosted builds: upload a file for the next message (components/hosted-upload.tsx).
 							attach={HOSTED ? { button: <HostedUploadButton chatId={chatId} />, strip: <HostedUploadStrip chatId={chatId} /> } : undefined}
 						/>
 					}
