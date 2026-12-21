@@ -63,6 +63,7 @@ const child = spawn(process.execPath, ["--import", "tsx", "src/hosted/server.ts"
 		UUAIS_HOSTED: "1", UUAIS_DATA_DIR: root, UUAIS_GATEWAY_HMAC_SECRET: gatewayKey.toString("base64url"),
 		UUAIS_APP_HMAC_SECRET: randomBytes(32).toString("base64url"), UUAIS_BACKUP_TOKEN: randomBytes(32).toString("base64url"),
 		UUAIS_GATEWAY_INTERNAL_URL: "http://127.0.0.1:" + gatewayPort,
+		UUAIS_ATLAS_DIR: resolve("plugins/course-selector/tests/fixtures/atlas"),
 	},
 });
 async function request(path, uid, body, expected = 200) {
@@ -142,8 +143,22 @@ try {
 		}
 		assert.ok(!received.includes(a.id) && !received.includes("turn-started") && !received.includes("turn-settled"));
 	} finally { await reader.cancel(); }
+	// Course selector: the page, the Setup hand-over and sealed per-student choices.
+	assert.ok((await (await request("/courses", "a")).text()).includes("Course selector"));
+	const setup = await fetch(base + "/?setup=course", { headers: auth("a"), redirect: "manual", signal: AbortSignal.timeout(30_000) });
+	assert.equal(setup.status, 307);
+	assert.equal(new URL(setup.headers.get("location"), base).pathname, "/courses");
+	let courses;
+	for (let i = 0; i < 100 && (courses = await (await request("/api/hosted/courses/state", "a")).json()).loading; i++) await wait(100);
+	assert.equal(courses.error, null);
+	assert.equal(courses.source.counts.courses, 3);
+	await request("/api/hosted/courses/enrol", "a", { ref: "se/uu/1MA013", term: null });
+	assert.equal((await (await request("/api/hosted/courses/state", "a")).json()).progress.enrolments.length, 1);
+	assert.equal((await (await request("/api/hosted/courses/state", "b")).json()).progress.enrolments.length, 0);
 	const zip = await request("/api/hosted/export", "a");
-	assert.ok(unzipSync(new Uint8Array(await zip.arrayBuffer()))["sessions/" + a.id + ".json"]);
+	const exported = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+	assert.ok(exported["sessions/" + a.id + ".json"]);
+	assert.equal(JSON.parse(new TextDecoder().decode(exported["courses.json"])).enrolments[0].ref, "se/uu/1MA013");
 	assert.ok(!existsSync(resolve(root, "legacy")) && !existsSync(resolve(root, "auth.json")));
 	console.log("Hosted production smoke passed");
 } finally {
