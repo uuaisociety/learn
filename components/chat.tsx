@@ -290,6 +290,7 @@ export function Chat({
 	initiallyCompacting = false,
 	initialConfigured = false,
 	kind = "teach",
+	pagePath,
 }: {
 	chatId: string;
 	title: string;
@@ -315,6 +316,9 @@ export function Chat({
 	 *  it (BYOK, owner 2026-09-22). The server gate stays the truth; this
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
+	/** The route this session is shown at, when not its own /chat/<id> page
+	 *  (the hosted tutorial shows a scripted session at /tutorial). */
+	pagePath?: string;
 }) {
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
@@ -337,7 +341,7 @@ export function Chat({
 	const rightPanelRef = useRef<HTMLElement>(null);
 	const pathname = usePathname();
 	const panelContextReader = useRef<(() => Extract<PluginPageActionContext, { surface: "session" }> | undefined) | undefined>(undefined);
-	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === `/chat/${encodeURIComponent(chatId)}`, viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === (pagePath ?? `/chat/${encodeURIComponent(chatId)}`), viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
 		panelView: ["session", chatId], readSessionPanel: () => panelContextReader.current?.() });
 	const { rows: transcriptRows, reportDemoOpen } = useDemoTranscriptRows(messages, replayDemoIds, surfaceTarget);
 	const { manager: pluginManager, snapshot: pluginSnapshot } = usePlugins();
