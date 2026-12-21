@@ -136,6 +136,8 @@ export function StatsBar({
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) || turn.model.startsWith(`${ANTIGRAVITY_PROVIDER}:`));
 	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
 
+	const hosted = process.env.LH_HOSTED === "1";
+	if (hosted && !hasStats && !leadingSlot) return null;
 	return (
 		<div className="lh-composer-fit">
 			{/* A per-instance length (only numbers, no model text) lets the
@@ -249,10 +251,10 @@ export function StatsBar({
 			</div>
 			)}
 			{/* Stretch dictation against the picker pair, not the wrapped stats. */}
-			<div className="lh-composer-actions">
+			{!hosted && <div className="lh-composer-actions">
 				{dictationSlot && <div className="lh-composer-dictation">{dictationSlot}</div>}
 				<ModelControl chatId={chatId} onModelChange={modelChanged} seed={seed} onFit={updateFit} />
-			</div>
+			</div>}
 		</div>
 		</div>
 		</div>

@@ -84,6 +84,8 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 
 - `components/settings/settings-dialog.tsx` limits navigation and deep links to student preferences and links to the gateway account page. `components/settings/appearance-section.tsx` retains graph rendering, hides policy-owned extraction settings and uses browser font fallback copy. `tests/settings-dialog-interaction.test.tsx` covers the hosted dialog.
 - `src/core/keyboard.ts` removes dictation, model and effort shortcuts from the hosted registry shared by Settings, the cheat sheet and keyboard dispatch.
+- `components/stats-bar.tsx` omits dictation and model controls. `components/chat.tsx` omits side dictation and keeps server errors out of desktop setup. `components/setup-cta.tsx` leaves model admission to the gateway.
+- `components/composer.tsx` keeps the supplied upload slot and skips the path picker. `tests/render-composer.test.tsx` checks both cases. `components/notes-import.tsx` hides file extraction in both graph views.
 
 ## New files
 

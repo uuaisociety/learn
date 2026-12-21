@@ -31,6 +31,19 @@ function render(
 }
 
 describe("Composer", () => {
+	it("hosted drafts omit desktop paths and sessions keep their attachment slot", () => {
+		const previous = process.env.LH_HOSTED;
+		process.env.LH_HOSTED = "1";
+		try {
+			assert.doesNotMatch(render(), /data-testid="attach-files/);
+			const session = renderToStaticMarkup(<Composer busy={false} value="" onChange={() => {}} onSend={() => {}} onStop={() => {}} canSend={false} attach={{ button: <button>Upload</button> }} />);
+			assert.match(session, />Upload</);
+		} finally {
+			if (previous === undefined) delete process.env.LH_HOSTED;
+			else process.env.LH_HOSTED = previous;
+		}
+	});
+
 	it("chat placeholder + send button", () => {
 		const html = render();
 		assert.match(html, /Ask, answer, or steer the lesson/, "the default — active sessions");

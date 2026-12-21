@@ -50,6 +50,8 @@ export function useModelSetup(initialConfigured: boolean) {
 	const [lastConfigured, setLastConfigured] = useState(initialConfigured);
 	const configured = catalog ? savedSlotsConfigured(catalog.slots) : lastConfigured;
 	useEffect(() => { if (catalog) setLastConfigured(savedSlotsConfigured(catalog.slots)); }, [catalog]);
+	// A missing gateway policy cannot be repaired with desktop credentials.
+	if (process.env.LH_HOSTED === "1") return { catalog, configured: true, zeroKeys: false };
 	return { catalog, configured, zeroKeys: catalog ? !catalog.antigravityDiscoveryNeeded && !catalog.providers.some((p) => p.keyPresent) : false };
 }
 
@@ -57,6 +59,7 @@ export function useModelSetup(initialConfigured: boolean) {
  * automatic provider/model substitution. Unknown metadata defers to the
  * server's admission gate instead of declaring a route disconnected. */
 export function selectedModelUnavailable(catalog: ModelCatalogHttpResponse | undefined, selected: string | undefined): boolean {
+	if (process.env.LH_HOSTED === "1") return false;
 	if (catalog?.antigravityDiscoveryNeeded && selected?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)) return false;
 	return !!catalog && !!selected && !catalog.models.some((m) => `${m.provider}:${m.id}` === selected);
 }

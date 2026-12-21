@@ -1029,7 +1029,7 @@ export function Chat({
 	// "needed" marks). The draft stays in the composer until the learner
 	// re-sends it (owner ruling 2026-10-09).
 	useEffect(() => {
-		if (!error) return;
+		if (HOSTED || !error) return;
 		const missing = parseModelsRefusal(error.message);
 		// The key-refusal twin (zero-keys wave): a pinned model whose
 		// provider key is gone also restores the draft. With another provider
@@ -1203,6 +1203,7 @@ export function Chat({
 	const goToCurrentSideStep = sideThread.state && sideThread.currentSegmentId && sideThread.state.segmentId !== sideThread.currentSegmentId
 		? () => openSideThread({ sourceMessageId: sideThread.currentSegmentId!, anchor: sideThread.state!.anchor }) : undefined;
 	const sideDictationFor = (id: string) => {
+		if (HOSTED) return undefined;
 		const destinationId = `side:${id}`;
 		const owns = recording.destinationId === destinationId;
 		return { phase: owns ? recording.phase : "idle" as const, active: owns && recording.active,
@@ -2511,7 +2512,7 @@ export function Chat({
 		    (owner ruling 2026-10-09); Esc also keeps it (the dialog is
 		    closable by design — the gate is the server, not this modal). */}
 		<SetupDialog
-			open={setupOpen}
+			open={!HOSTED && setupOpen}
 			onClose={() => setSetupOpen(false)}
 			onDone={() => {
 				setSetupOpen(false);
