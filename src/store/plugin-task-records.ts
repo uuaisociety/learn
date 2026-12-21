@@ -141,6 +141,7 @@ export function readPluginTaskRecord(rootPluginsDirectory: string, pluginId: str
 	if (taskId !== undefined && !safeId(taskId)) throw new Error("Invalid plugin task id");
 	if (requestId !== undefined && (typeof requestId !== "string" || !requestId.length)) throw new Error("Invalid plugin task request id");
 	if (taskId === undefined && requestId === undefined) throw new Error("A task id or request id is required");
+	if (hosted()) return null; // No recovery of desktop plugin jobs.
 	const directory = safeTaskDirectory(rootPluginsDirectory, pluginId, core);
 	if (!directory) return null;
 	const store = createPluginTaskRecordStore(directory);
@@ -158,6 +159,7 @@ export function readPluginTaskRecord(rootPluginsDirectory: string, pluginId: str
  * packages are included. Per-package failures are diagnostic, never rewritten
  * as missing data or allowed to prevent recovery of other valid packages. */
 export function recoverPluginTaskRecords(rootPluginsDirectory: string, core?: CorePluginDataLocation): Record<string, string> {
+	if (hosted()) return {}; // No process-wide scan of user data.
 	const root = path.resolve(/* turbopackIgnore: true */ rootPluginsDirectory);
 	let entries: fs.Dirent[] = [];
 	try {

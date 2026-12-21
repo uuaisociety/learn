@@ -1,4 +1,4 @@
-import { currentUid, runDetached, tenantState } from "../hosted/tenant.ts";
+import { runDetached, tenantState } from "../hosted/tenant.ts";
 /** Combined side-question service: #487's durable, server-owned lifecycle
  * behind #451's floating companion. One thread per explanation/check segment.
  * Every main request captures new raw activity across all threads. Delivery
@@ -70,8 +70,7 @@ export interface SideChatService {
 	stopAll(chatId: string): void;
 	settled(chatId: string, threadId: string): Promise<void>;
 }
-const runKey = (chatId: string, threadId: string) =>
-	(process.env.UUAIS_HOSTED === "1" ? currentUid() + "\u0000" : "") + chatId + "\u0000" + threadId;
+const runKey = (chatId: string, threadId: string) => `${chatId}\u0000${threadId}`;
 const encoder = new TextEncoder();
 const NATIVE_SIDE_SETTLEMENT_ERROR = "This Antigravity side answer is saved, but its native continuation is not synchronized.";
 const nativeSideOwner = (chatId: string, thread: SideChatThread) => JSON.stringify(["side-thread", chatId, thread.id, thread.createdAt, thread.anchor]);
@@ -91,7 +90,8 @@ function cachedNativeSideEngine(record: ChatRecord): CachedSideEngine {
 }
 
 export function createSideChatService(deps: SideChatDeps): SideChatService {
-	const runs = new Map<string, SideRun>();
+	const sharedRuns = new Map<string, SideRun>();
+	const runs = () => process.env.UUAIS_HOSTED === "1" ? tenantState("sideRuns", () => new Map<string, SideRun>()) : sharedRuns;
 	// At most one process-local notice per thread, only for the current tail.
 	const unsavedSettlementErrors = new Map<string, Map<string, string>>();
 	const settlementErrors = () => process.env.UUAIS_HOSTED === "1"
@@ -141,7 +141,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		if (!record) return null;
 		const answering: Record<string, string> = {};
 		for (const thread of record.sideChats ?? []) {
-			const run = runs.get(runKey(chatId, thread.id));
+			const run = runs().get(runKey(chatId, thread.id));
 			if (run) answering[thread.id] = run.text;
 		}
 		return { threads: projectThreads(record), answering };
@@ -187,7 +187,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		const record = read(chatId);
 		if (!record) return Response.json({ error: "Unknown chat" }, { status: 404 });
 		const thread = projectThreads(record).find((entry) => entry.id === threadId);
-		return thread ? responseFor(chatId, thread, runs.get(runKey(chatId, threadId))) : Response.json({ error: "Unknown side conversation" }, { status: 404 });
+		return thread ? responseFor(chatId, thread, runs().get(runKey(chatId, threadId))) : Response.json({ error: "Unknown side conversation" }, { status: 404 });
 	}
 
 	async function ask(chatId: string, input: SideAskInput): Promise<Response> {
@@ -226,7 +226,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		}
 		const publicTarget = publicThreads.find(entry => entry.id === target.id) ?? target;
 		const key = runKey(chatId, target.id);
-		const active = runs.get(key);
+		const active = runs().get(key);
 		if (input.requestId && (active?.operationId === input.requestId || target.messages.some((message) => message.id === input.requestId || message.requestId === input.requestId))) {
 			return responseFor(chatId, publicTarget, active);
 		}
@@ -284,7 +284,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 			model: `${engine.model.provider}:${engine.model.id}`, operationId: input.requestId,
 			listeners: new Set(), settled: Promise.resolve(),
 		};
-		runs.set(key, run);
+		runs().set(key, run);
 		const broadcast = (event: SideStreamEvent) => {
 			for (const listener of [...run.listeners]) { try { listener(event); } catch { /* detached view */ } }
 		};
@@ -347,7 +347,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 				broadcast({ type: "error", error: "The side answer could not be saved." });
 			} finally {
 				if (native) await closeLiveAcpSession(nativeKey);
-				runs.delete(key);
+				runs().delete(key);
 				const finalParent = native ? read(chatId) : null;
 				const current = finalParent?.sideChats?.find(entry => entry.id === thread.id);
 				const actualLast = current?.messages.at(-1);
@@ -379,7 +379,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 	function snapshot(chatId: string): SideChatThread[] {
 		const record = deps.chatStore.getChat(chatId);
 		return (record?.sideChats ?? []).map((thread) => {
-			const run = runs.get(runKey(chatId, thread.id));
+			const run = runs().get(runKey(chatId, thread.id));
 			const messages = run ? [...thread.messages, {
 				id: run.answerId, role: "assistant" as const, text: run.text, at: run.updatedAt, model: run.model, pending: true,
 			}] : [...thread.messages];
@@ -405,16 +405,16 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		return (record && projectThreads(record).find(thread => thread.id === threadId)) ?? found;
 	}
 	function stop(chatId: string, threadId: string): boolean {
-		const run = runs.get(runKey(chatId, threadId));
+		const run = runs().get(runKey(chatId, threadId));
 		if (!run) return false;
 		run.controller.abort(); return true;
 	}
 	function stopAll(chatId: string): void {
 		settlementErrors().delete(chatId);
-		for (const [key, run] of runs) if (key.startsWith(runKey(chatId, ""))) run.controller.abort();
+		for (const [key, run] of runs()) if (key.startsWith(runKey(chatId, ""))) run.controller.abort();
 	}
 	return { list, projectThreads, ask, watch, snapshot, setOpen, stop, stopAll,
-		settled: (chatId, threadId) => runs.get(runKey(chatId, threadId))?.settled ?? Promise.resolve() };
+		settled: (chatId, threadId) => runs().get(runKey(chatId, threadId))?.settled ?? Promise.resolve() };
 }
 
 async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Response> {

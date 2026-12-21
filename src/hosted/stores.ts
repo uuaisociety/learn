@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { GraphStore, SourceOrganizationStore } from "../core/ports.ts";
 import { emptySourceOrganization, parseSourceOrganization } from "../core/source-organization.ts";
 import { emit } from "../core/events.ts";
+import type { JsonValue } from "../core/plugin-questions.ts";
 import type { NotesSource } from "../core/contracts.ts";
 import { access, ids, read, shred, write } from "./db.ts";
 import { metric, policy } from "./policy.ts";
@@ -81,14 +82,39 @@ export const hostedOrganization: SourceOrganizationStore = {
 // never filesystem paths or model-generated labels in plaintext columns.
 export function pluginRecords<T extends { id: string }>(namespace: string, validate: (v: unknown, id: string) => T) {
 	const prefix = createHash("sha256").update(namespace).digest("hex") + ":";
+	function recordId(id: string) {
+		if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw new Error("Invalid plugin record id");
+		return prefix + id;
+	}
 	const get = (id: string) => {
-		const value = read("plugin", prefix + id);
+		const value = read("plugin", recordId(id));
 		return value == null ? null : validate(value, id);
 	};
 	return {
 		get resumeNamespace() { return currentUid() + ":" + prefix; },
 		get,
 		list: () => ids("plugin").filter(id => id.startsWith(prefix)).map(id => get(id.slice(prefix.length))!),
-		save(record: T) { write("plugin", prefix + record.id, validate(JSON.parse(JSON.stringify(record)), record.id)); },
+		save(record: T) { write("plugin", recordId(record.id), validate(JSON.parse(JSON.stringify(record)), record.id)); },
+	};
+}
+
+// The gateway cannot enable arbitrary desktop plugins. Reviewed, app-bundled
+// extensions can be added here and given JSON storage instead of a directory.
+const approvedPlugins = new Set<string>();
+export function hostedPluginStorage(pluginId: string) {
+	if (!approvedPlugins.has(pluginId)) return null;
+	return pluginStorage(pluginId);
+}
+
+// Host-only storage. Accept even unusual data keys without exposing filenames
+// or letting an extension select another plugin's namespace.
+export function pluginStorage(pluginId: string) {
+	const id = (kind: "data" | "state", key: string) =>
+		createHash("sha256").update(JSON.stringify([pluginId, kind, key])).digest("hex");
+	return {
+		readState: () => read<JsonValue>("plugin", id("state", "")),
+		writeState: (value: JsonValue) => write("plugin", id("state", ""), value),
+		readData: (key: string) => read<JsonValue>("plugin", id("data", key)),
+		writeData: (key: string, value: JsonValue) => write("plugin", id("data", key), value),
 	};
 }
