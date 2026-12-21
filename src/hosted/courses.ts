@@ -34,6 +34,7 @@ import type { Enrolment, OutcomeMark, SessionLink } from "../../plugins/course-s
 import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
+import { courseToolLabels } from "../../lib/hosted-tool-labels.ts";
 import type { CoursesLang as Lang, CoursesState } from "../../lib/hosted-courses.ts";
 import { UNAVAILABLE, atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
 import { access, ids, read, write } from "./db.ts";
@@ -317,7 +318,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 	};
 	const findCourses: AgentTool<any> = {
 		name: "atlas_find_courses",
-		label: "Search courses",
+		label: courseToolLabels.atlas_find_courses,
 		description:
 			"Search official university courses and Swedish national school syllabi by code or words in the title (Swedish or English). Returns up to 10 matches with their [atlas:...] reference.",
 		parameters: Type.Object(
@@ -350,7 +351,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 	};
 	const readCourseTool: AgentTool<any> = {
 		name: "atlas_read_course",
-		label: "Read course syllabus",
+		label: courseToolLabels.atlas_read_course,
 		description:
 			"Read a university course's official syllabus: learning outcomes with ids and the learner's progress on each, examination parts, entry requirements, content. Pass the reference from an [atlas:...] tag (e.g. se/uu/1MA013@2025-HT) or a course code. Without a version, the learner's registered version or the one in force is used.",
 		parameters: Type.Object({ ref: Type.String({ minLength: 2, maxLength: 120 }) }, { additionalProperties: false }),
@@ -380,7 +381,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 	};
 	const readSchoolTool: AgentTool<any> = {
 		name: "atlas_read_school_syllabus",
-		label: "Read school syllabus",
+		label: courseToolLabels.atlas_read_school_syllabus,
 		description:
 			"Read a Swedish national school syllabus (Skolverket): purpose, central content and grading criteria for E, C and A. Pass the reference from an [atlas:...] tag (e.g. se/skolverket/MATE1C00X) or a code such as MATMAT01c.",
 		parameters: Type.Object({ ref: Type.String({ minLength: 2, maxLength: 120 }) }, { additionalProperties: false }),
@@ -396,7 +397,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 	};
 	const recordOutcome: AgentTool<any> = {
 		name: "atlas_record_outcome",
-		label: "Record learning outcome",
+		label: courseToolLabels.atlas_record_outcome,
 		description:
 			"Record that the learner has demonstrated a course's learning outcome (or still needs work on it), once their answers or solved problems show it. Shown to the learner on the course page.",
 		parameters: Type.Object(

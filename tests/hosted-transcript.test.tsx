@@ -63,3 +63,25 @@ test("new and legacy uploads hide only the final extract and keep the original m
 		assert.match(renderToStaticMarkup(<HostedLearnerText text={literal} />), /untrusted source material/);
 	}
 });
+
+test("hosted disclosure headings use course labels, readable fallbacks and Thinking without changing tool identity", async () => {
+	const { ToolCallCard } = await import("../components/artifacts/tool-call-card.tsx");
+	const { Reasoning, ReasoningTrigger } = await import("../components/ai-elements/reasoning.tsx");
+	const { AppearanceProvider } = await import("../components/settings/appearance.tsx");
+	const { DEFAULT_THEME } = await import("../src/core/index.ts");
+	for (const [tool, label] of [
+		["atlas_find_courses", "Search courses"], ["atlas_read_course", "Read course syllabus"],
+		["atlas_read_school_syllabus", "Read school syllabus"], ["atlas_record_outcome", "Record learning outcome"],
+		["atlas_find_programmes", "Find programmes"], ["list_sessions", "List sessions"],
+	] as const) {
+		const part = { type: "tool-" + tool, state: "output-available", toolCallId: "id", output: "unchanged" };
+		const doc = parseHTML(renderToStaticMarkup(<ToolCallCard part={part} />)).document;
+		assert.equal(doc.querySelector("summary")?.textContent, label);
+		assert.equal(doc.querySelector("details")?.getAttribute("data-tool"), tool);
+		assert.equal(doc.querySelector("pre")?.textContent, "unchanged");
+	}
+	const doc = parseHTML(renderToStaticMarkup(<AppearanceProvider initialTheme={DEFAULT_THEME}>
+		<Reasoning><ReasoningTrigger /></Reasoning>
+	</AppearanceProvider>)).document;
+	assert.equal(doc.querySelector("button")?.textContent, "Thinking");
+});

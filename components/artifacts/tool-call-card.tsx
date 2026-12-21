@@ -1,5 +1,6 @@
 "use client";
 
+import { hostedToolLabel } from "@/lib/hosted-tool-labels";
 import { OverlayScrollArea } from "@/components/overlay-scroll";
 import { composingQuestionKey } from "@/components/plugin-question-keys";
 import { TranscriptChevron, TranscriptSummary } from "@/components/transcript-entry";
@@ -99,6 +100,7 @@ function toolTraceKey(event: KeyboardEvent<HTMLDetailsElement>, hasReadImage: bo
 
 function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: string; arg: string }) {
 	const [open, setOpen] = useState(false);
+	const hosted = process.env.LH_HOSTED === "1";
 	const failed = p.state === "output-error" || typeof p.errorText === "string";
 	const readContent = tool === "read" && !failed && p.state === "output-available" ? storedReadContent(p) : undefined;
 	const hasReadImage = Array.isArray(readContent) && readContent.some(block => block?.type === "image");
@@ -118,8 +120,8 @@ function ToolCallTrace({ part: p, tool, arg }: { part: ToolCallPart; tool: strin
 			onKeyDown={event => toolTraceKey(event, hasReadImage)}
 		>
 			<TranscriptSummary aria-keyshortcuts={shortcuts || undefined}>
-				<span className={`font-medium uppercase tracking-wide ${failed ? "text-error" : ""}`}>
-					{tool}
+				<span className={`font-medium ${hosted ? "" : "uppercase tracking-wide"} ${failed ? "text-error" : ""}`}>
+					{hosted ? hostedToolLabel(tool) : tool}
 				</span>
 				{arg && <span className="truncate">{arg}</span>}
 				<TranscriptChevron />

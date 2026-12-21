@@ -101,6 +101,7 @@ export const ReasoningTrigger = memo(
     ...props
   }: ReasoningTriggerProps) => {
     const { isStreaming } = useReasoning();
+    const hosted = process.env.LH_HOSTED === "1";
 
     return (
       <CollapsibleTrigger
@@ -108,7 +109,7 @@ export const ReasoningTrigger = memo(
           /* The heading register (owner round 4, 2026-10-05): the small
              mono caps of the card eyebrows — matching YOUR THINKING, whose
              rail offsets it by exactly the one-character difference. */
-          transcriptDisclosureTriggerClass, "font-medium uppercase tracking-wide",
+          transcriptDisclosureTriggerClass, "font-medium", !hosted && "uppercase tracking-wide",
           className
         )}
         {...props}
@@ -122,7 +123,7 @@ export const ReasoningTrigger = memo(
           <>
             {/* A finished row has just text and a chevron, pairing with
                 the learner's "Your thinking" heading. */}
-            {isStreaming ? <TranscriptWorkingLabel label="Thinking" text="Thinking..." /> : <span>AGENT’S THINKING</span>}
+            {isStreaming ? <TranscriptWorkingLabel label="Thinking" text="Thinking..." /> : <span>{hosted ? "Thinking" : "AGENT’S THINKING"}</span>}
             <TranscriptChevron />
           </>
         )}
