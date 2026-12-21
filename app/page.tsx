@@ -1,5 +1,6 @@
 import { Home } from "@/components/home";
 import { ComposerModelDisplay } from "@/components/model-picker";
+import { redirect } from "next/navigation";
 import { firstComposerModel, readSettingsRecord } from "@/src/server";
 import { resolveSettings, slotsConfigured } from "@/src/core";
 
@@ -8,7 +9,13 @@ import { resolveSettings, slotsConfigured } from "@/src/core";
 // the record (dynamic routes aren't cached client-side).
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ setup?: string; course?: string }> }) {
+	// Hosted Setup hands over with ?setup=course, or ?setup=tutorial&course=choose
+	// (gateway Setup.tsx). The tutorial is not built yet, so both open the Course selector.
+	if (process.env.UUAIS_HOSTED === "1") {
+		const { setup, course } = await searchParams;
+		if (setup === "course" || (setup === "tutorial" && course === "choose")) redirect("/courses");
+	}
 	// First-run gate (model-slots wave): chats cannot start until the user
 	// has picked all three slots — the dock shows the CTA while the raw
 	// record's models section lacks any slot pin.
