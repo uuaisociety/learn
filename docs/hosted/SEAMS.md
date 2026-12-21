@@ -87,6 +87,7 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 - `components/stats-bar.tsx` omits dictation and model controls. `components/chat.tsx` omits side dictation and keeps server errors out of desktop setup. `components/setup-cta.tsx` leaves model admission to the gateway.
 - `components/composer.tsx` keeps the supplied upload slot and skips the path picker. `tests/render-composer.test.tsx` checks both cases. `components/notes-import.tsx` hides file extraction in both graph views.
 - `src/hosted/entry.ts` lets Next apply its production cache policy only under `/_next/static/`. Check the header guard in Next's router on upgrades. `tests/hosted.test.ts` exercises the boundary and `scripts/smoke-hosted.mjs` checks the compiled response.
+- The hosted entry serves `/icon.svg` and `/favicon.ico` from `lib/uuais-mark.ts`, sharing the path with `components/hosted/uuais-mark.tsx`. Leave Next's desktop `app/icon.svg` untouched.
 
 ## New files
 

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { UUAIS_ICON } from "../../lib/uuais-mark.ts";
 import { dataKey, identity, internalAuthorized } from "./auth.ts";
 import { AuthenticationError } from "./crypto.ts";
 import { access } from "./db.ts";
@@ -50,6 +51,12 @@ export function guarded(handle: NextHandler) {
 			const asset = /^\/(?:_next\/static\/[\w./@~()[\]-]+|icon\.svg|favicon\.ico|fonts\/cmunbx\.ttf)$/.test(staticPath);
 			if (asset && safeRead && !rawPath.startsWith("/api/")) {
 				scrubKey(req);
+				// Next's file-based metadata points to /icon.svg with a build query.
+				if (rawPath === "/icon.svg" || rawPath === "/favicon.ico") {
+					res.setHeader("Content-Type", "image/svg+xml");
+					res.end(method === "HEAD" ? undefined : UUAIS_ICON);
+					return;
+				}
 				// Let Next set immutable caching only on actual build assets. A
 				// preset no-store suppresses its nextStaticFolder policy entirely.
 				if (rawPath.startsWith("/_next/static/")) res.removeHeader("Cache-Control");

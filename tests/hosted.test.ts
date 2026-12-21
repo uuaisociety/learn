@@ -179,6 +179,15 @@ test("only authenticated build assets inherit Next's immutable cache policy", as
 	}
 });
 
+test("the hosted icon and browser fallback serve the Society mark while locked", async () => {
+	const headers = { "x-uuais-identity": auth("alice")["x-uuais-identity"] };
+	for (const url of ["/icon.svg?build=123", "/favicon.ico"]) {
+		const icon = await fetch(origin + url, { headers });
+		assert.equal(icon.headers.get("content-type"), "image/svg+xml");
+		assert.match(await icon.text(), /<path fill="#d52726" fill-rule="evenodd" d="M256 286H770/);
+	}
+});
+
 test("sealed format binds AAD and rejects changes, wrong keys and released scopes", async () => {
 	const key = randomBytes(32);
 	const data = Buffer.from("sensitive student content");
