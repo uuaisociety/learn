@@ -974,7 +974,7 @@ export async function handleChatInput(
 		// LH_PROVIDER_EVENTS=1.
 		providerEventNote(chatId, "turn", `run start (base: ${agentMessages.length} messages)`);
 		let stampedThisTurn: readonly LhMessage[] = [];
-		if (process.env.UUAIS_HOSTED === "1" && input.type === "text") classify(chatId, input.text);
+		if (process.env.UUAIS_HOSTED === "1" && input.type === "text") classify(chatId, input.text, initialRecord.messages);
 		const handle = runPiTurn({
 			chatId,
 			agent: constructed,

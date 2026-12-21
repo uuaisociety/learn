@@ -1,5 +1,6 @@
 import { createProvider, type Api, type Model, type MutableModels } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
 import { signApp } from "./auth.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
@@ -53,9 +54,19 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 	};
 }
 
-export function classify(chatId: string, text: string) {
+export function classify(chatId: string, text: string, history: readonly LhMessage[]) {
 	if (policy()?.models.safety.mode === "off") return;
-	void callGateway("/internal/safety", { uid: unlocked().uid, chatId, text })
+	// Only the latest three student messages go to the gateway. Never include
+	// system instructions, tool results, assistant messages or image bytes.
+	const recent = [text];
+	for (let i = history.length - 1; i >= 0 && recent.length < 3; i--) {
+		const message = history[i]!;
+		if (message.role !== "user") continue;
+		const value = typeof message.content === "string" ? message.content
+			: message.content.map(part => part.type === "text" ? part.text : "").join("\n").trim();
+		if (value) recent.unshift(value);
+	}
+	void callGateway("/internal/safety", { uid: unlocked().uid, chatId, text, recent })
 		.then(res => res.body?.cancel()).catch(() => {});
 }
 
