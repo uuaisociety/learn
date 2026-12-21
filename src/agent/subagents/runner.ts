@@ -195,7 +195,7 @@ export function createJobRunner(deps: JobRunnerDeps): JobRunner {
 	};
 
 	async function runJob(jobId: string, input?: JobToolInput): Promise<void> {
-	if (process.env.UUAIS_HOSTED === "1") 	return; // No built-in job kind is enabled in hosted mode.
+		if (process.env.UUAIS_HOSTED === "1") return; // No built-in job kind is enabled in hosted mode.
 		const job = jobStore.getJob(jobId);
 		if (!job) {
 			console.error(`[job ${jobId}] not found — nothing to run`);

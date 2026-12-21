@@ -1,3 +1,4 @@
+import { tenantState } from "../../hosted/tenant.ts";
 /**
  * Job abort registry — WHO can actually kill a running sub-agent.
  *
@@ -23,6 +24,7 @@ interface LhAbortGlobal {
 }
 
 function registry(): Map<string, AbortController> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("jobAborts", () => new Map());
 	const g = globalThis as typeof globalThis & LhAbortGlobal;
 	return (g.__lhJobAborts ??= new Map());
 }
