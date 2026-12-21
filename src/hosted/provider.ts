@@ -3,6 +3,7 @@ import { createProvider, type Api, type Model, type MutableModels } from "@earen
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
+import type { InferenceReporter } from "./observability.ts";
 import { signApp } from "./auth.ts";
 import { COURSE_TOOLS } from "./courses.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
@@ -43,17 +44,24 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 			const chatId = tenant.getStore()?.chatId ?? options?.sessionId ?? null;
 			const { model, level } = select();
 			const auth = signApp({ uid, chatId, role }, 300);
-			return models.streamSimple(model, context, {
+			const report = (globalThis as typeof globalThis & { __uuaisInference?: InferenceReporter }).__uuaisInference;
+			const start = Date.now();
+			let status = 0;
+			const stream = models.streamSimple(model, context, {
 				...options, apiKey: "app", sessionId: chatId ?? undefined, reasoning: level === "off" ? undefined : level,
 				headers: { "x-uuais-app-auth": auth },
 				fetch: async (url, init) => {
 					const target = url instanceof Request ? url.url : String(url);
 					if (target !== gateway() + "/ai/v1/chat/completions") throw new Error("Unexpected inference destination");
 					const response = await fetch(url, { ...init, redirect: "error", cache: "no-store" });
+					status = response.status;
 					if (response.status === 423) parkCurrent();
 					return response;
 				},
 			});
+			if (report) void stream.result().then(({ usage }) =>
+				report(start, status, usage.input + usage.cacheRead + usage.cacheWrite, usage.output)).catch(() => {});
+			return stream;
 		},
 	};
 }
