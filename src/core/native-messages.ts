@@ -112,6 +112,8 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
 	/** Antigravity ACP usage_update.used: actual context occupancy, separate
 	 * from cumulative prompt usage. App-only metadata; not model input. */
 	cliContextUsed?: number;
+	/** Display metadata for a hosted text attachment. Never part of model input. */
+	lhUpload?: { name: string; pages?: number };
 	/** Host-owned occurrence annotations, never model input. */
 	lhQuestions?: PluginQuestionOccurrenceMap;
 	/** Exact binding for genuine plugin-question results (details stays public envelope). */
@@ -777,7 +779,7 @@ export function toLlmMessages(messages: readonly AgentMessage[]): Message[] {
 			continue;
 		}
 		// Strip app-only id/CLI context metadata: the wire carries the native shape only.
-		const { id: _id, cliContextWindow: _cliContextWindow, cliContextUsed: _cliContextUsed, lhQuestions: _lhQuestions, lhQuestionOccurrence: _lhQuestionOccurrence, ...native } = m as LhMessage;
+		const { id: _id, cliContextWindow: _cliContextWindow, cliContextUsed: _cliContextUsed, lhUpload: _lhUpload, lhQuestions: _lhQuestions, lhQuestionOccurrence: _lhQuestionOccurrence, ...native } = m as LhMessage;
 		// Learner citations are links in the record; the wire carries them
 		// expanded (core/citations.ts) — the one model-facing rewrite.
 		out.push(role === "user" ? expandUserCitations(native as UserMessage) : (native as Message));

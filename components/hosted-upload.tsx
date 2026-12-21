@@ -11,8 +11,11 @@
  * The transfer goes through a source (context) so the tutorial can show the
  * same control over a local demonstration that sends nothing.
  */
-import { createContext, useContext, useRef, useSyncExternalStore } from "react";
+import { memo, createContext, useContext, useRef, useSyncExternalStore } from "react";
 import { FileTextIcon, LoaderCircleIcon, PaperclipIcon, XIcon } from "lucide-react";
+import type { LhMessage } from "@/src/core";
+import { UPLOAD_SEPARATOR } from "@/lib/hosted-upload";
+import { PathText } from "@/components/file-path-chip";
 import { Hint } from "@/components/ui/hint";
 
 export interface ReadyUpload { id: string; name: string }
@@ -156,3 +159,31 @@ export function HostedUploadStrip({ chatId }: { chatId: string }) {
 		</div>}
 	</>;
 }
+
+// Older messages carry only the prompt suffix. Match the exact final JSON
+// string so a quoted marker, malformed suffix or trailing prose stays visible.
+function attachmentText(text: string, upload: LhMessage["lhUpload"]): { text: string; name: string; pages?: number } | null {
+	const at = text.lastIndexOf(UPLOAD_SEPARATOR);
+	if (at < 0) return null;
+	if (upload) return { text: text.slice(0, at), ...upload };
+	const encoded = text.slice(at + UPLOAD_SEPARATOR.length);
+	if (!encoded.startsWith('"') || !encoded.endsWith('"')) return null;
+	try {
+		const source: unknown = JSON.parse(encoded);
+		if (typeof source !== "string") return null;
+		return { text: text.slice(0, at), name: source.startsWith("--- Page ") ? "PDF attachment" : "Attachment" };
+	} catch { return null; }
+}
+
+export const HostedLearnerText = memo(function HostedLearnerText({ text, upload }: { text: string; upload?: LhMessage["lhUpload"] }) {
+	const attachment = attachmentText(text, upload);
+	if (!attachment) return <PathText text={text} />;
+	return <>
+		<PathText text={attachment.text} />
+		<span className="mt-1 flex w-fit max-w-full items-center gap-1.5 rounded-md border bg-muted/50 px-2 py-1 text-xs">
+			<FileTextIcon className="size-3.5 shrink-0" aria-hidden />
+			<span className="truncate" title={attachment.name}>{attachment.name}</span>
+			{attachment.pages && <span className="shrink-0 text-muted-foreground">{attachment.pages} {attachment.pages === 1 ? "page" : "pages"}</span>}
+		</span>
+	</>;
+});

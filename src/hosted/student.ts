@@ -81,7 +81,7 @@ async function upload(request: Request, chatId: string) {
 			if (pdf.kind !== "converted") return failure(400);
 			const markdown = joinPages(pdf.pages);
 			if (!markdown.trim()) return failure(400);
-			result = { ...info, markdown };
+			result = { ...info, markdown, pages: pdf.pages.length };
 		} else if (file.type.startsWith("image/")) {
 			if (file.size > MAX_LEARNER_IMAGE_BYTES) return failure(413);
 			const image = await hostedImage(bytes, signal);

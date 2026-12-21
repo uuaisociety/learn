@@ -634,7 +634,11 @@ test("bounded uploads, pin, idle expiry, graph retention and session key deletio
 	assert.equal((await binary(tinyPdf([{}, {}]), "application/pdf")).status, 413);
 	const pdf = await binary(tinyPdf([{ runs: [{ text: "Course material", x: 90, y: 200 }] }]), "application/pdf");
 	assert.equal(pdf.status, 201);
-	assert.match((await pdf.json()).markdown, /Course material/);
+	const parsedPdf = await pdf.json();
+	assert.match(parsedPdf.markdown, /Course material/);
+	assert.equal(parsedPdf.pages, 1);
+	assert.deepEqual((await as("alice", () => attachUpload(id, { type: "text", text: "Read this", uploadId: parsedPdf.id })))?.lhUpload,
+		{ name: "source", pages: 1 });
 	const picture = await binary(Uint8Array.from(createCanvas(20, 20).toBuffer("image/png")), "image/png");
 	assert.equal(picture.status, 201);
 	const { snapshotId, id: pictureId } = await picture.json();
@@ -660,6 +664,9 @@ test("bounded uploads, pin, idle expiry, graph retention and session key deletio
 	for (let i = 0; i < 300 && await as("alice", () => isTurnRunning(id)); i++) await delay(20);
 	const messages = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor")?.body.messages;
 	assert.match(JSON.stringify(messages), /untrusted source material.*derived/);
+	assert.doesNotMatch(JSON.stringify(messages), /lhUpload|notes\.txt/);
+	const saved = await as("alice", () => chatStore.getChat(id)?.messages.findLast(m => m.role === "user"));
+	assert.deepEqual(saved?.lhUpload, { name: "notes.txt" });
 	const pin = (pinned: boolean) => fetch(url + "/pin", { headers: auth("alice"), method: "PUT", body: JSON.stringify({ pinned }) });
 	assert.equal((await (await pin(true)).json()).expiresAt, null);
 	const now = Date.now();
