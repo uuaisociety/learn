@@ -35,6 +35,7 @@ import {
   type PluginConfig,
   type StreamdownProps,
 } from "streamdown";
+import { AtlasReference, rehypeAtlasReferences } from "@/components/hosted/atlas-references";
 import { mdComponents } from "@/components/md-blocks";
 import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
@@ -396,6 +397,10 @@ export const streamdownRehypePlugins = [
   rehypeGluePunctuation,
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
+const hosted = process.env.LH_HOSTED === "1";
+const responseComponents = hosted ? { ...mdComponents, "atlas-ref": AtlasReference } : mdComponents;
+const responseRehype = hosted ? [...streamdownRehypePlugins, rehypeAtlasReferences] : streamdownRehypePlugins;
+
 export const MessageResponse = memo(
   ({ className, children, streaming = false, mode, parseIncompleteMarkdown, ...props }: MessageResponseProps) => {
     const renderMode = mode ?? (streaming || props.isAnimating ? "streaming" : "static");
@@ -420,9 +425,9 @@ export const MessageResponse = memo(
           "lh-prose size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
           className
         )}
-        components={mdComponents}
+        components={responseComponents}
         plugins={streamdownPlugins}
-        rehypePlugins={streamdownRehypePlugins}
+        rehypePlugins={responseRehype}
         remend={streamdownRemend}
         mode={renderMode}
         parseIncompleteMarkdown={repair}
