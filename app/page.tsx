@@ -10,11 +10,13 @@ import { resolveSettings, slotsConfigured } from "@/src/core";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ setup?: string; course?: string }> }) {
-	// Hosted Setup hands over with ?setup=course, or ?setup=tutorial&course=choose
-	// (gateway Setup.tsx). The tutorial is not built yet, so both open the Course selector.
+	// Hosted Setup hands over with ?setup=course or ?setup=tutorial[&course=choose]
+	// (gateway Setup.tsx): the Course selector, or the tutorial, which ends at the
+	// Course selector when the student chose to pick a course and has none yet.
 	if (process.env.UUAIS_HOSTED === "1") {
 		const { setup, course } = await searchParams;
-		if (setup === "course" || (setup === "tutorial" && course === "choose")) redirect("/courses");
+		if (setup === "course") redirect("/courses");
+		if (setup === "tutorial") redirect(course === "choose" ? "/tutorial?course=choose" : "/tutorial");
 	}
 	// First-run gate (model-slots wave): chats cannot start until the user
 	// has picked all three slots — the dock shows the CTA while the raw
