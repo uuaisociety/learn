@@ -38,9 +38,6 @@ export function signApp(fields: Record<string, unknown>, ttl = 60) {
 	return message + "." + mac(message, "APP").toString("base64url");
 }
 
-export function metricHash(id: string) {
-	return mac("metrics|" + id, "APP").toString("base64url");
-}
 
 function verify(value: string | null, ttl: number) {
 	if (!value || value.length > 4096) return;

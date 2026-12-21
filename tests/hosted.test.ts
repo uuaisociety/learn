@@ -255,6 +255,13 @@ test("isolates sessions, side threads, snapshots, jobs, graph, settings, plugins
 			assert.match(strFromU8(files["sessions/" + id + ".md"]!), new RegExp(secret));
 		}
 	}
+	// Export events carry the raw uid for the gateway to hash (contracts §10), and nothing else.
+	for (let i = 0; i < 50 && calls.filter(c => c.path === "/internal/events" && c.body.type === "export").length < 2; i++) await delay(20);
+	for (const uid of ["alice", "bob"]) {
+		const event = calls.find(c => c.path === "/internal/events" && c.body.type === "export" && c.body.uid === uid);
+		assert.ok(event, uid);
+		assert.deepEqual(Object.keys(event.body).sort(), ["ts", "type", "uid"]);
+	}
 });
 
 test("gateway-only tutor stream settles after the request and advertises no file or job tools", async () => {

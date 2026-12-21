@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { UserSettings } from "../core/settings.ts";
-import { metricHash, signApp } from "./auth.ts";
+import { signApp } from "./auth.ts";
 
 const role = z.object({
 	id: z.string().min(1), fallback: z.string().min(1).optional(),
@@ -47,8 +47,10 @@ export async function refreshPolicy() {
 
 export function metric(type: "session_started" | "session_ended" | "session_expired" | "export" | "upload_parsed", uid: string, chatId?: string) {
 	if (!policy()) return;
-	void callGateway("/internal/events", { type, uidHash: metricHash(uid), ts: new Date().toISOString(),
-		...(chatId && { chatHash: metricHash(uid + "|" + chatId) }) }).then(res => res.body?.cancel()).catch(() => {});
+	// contracts §10: raw ids over the authenticated internal channel; the gateway hashes them with
+	// its metrics secret so events join its AI-call records. No content is ever sent.
+	void callGateway("/internal/events", { type, uid, ts: new Date().toISOString(),
+		...(chatId && { chatId }) }).then(res => res.body?.cancel()).catch(() => {});
 }
 
 // Keep the student's delta independent from the gateway's current settings.
