@@ -433,7 +433,7 @@ export function AppearanceSection({
 										: localFonts === null
 											? enumEmpty
 												? "Common families — installed fonts could not be read"
-												: "Common families — your installed list needs the desktop app"
+												: process.env.LH_HOSTED === "1" ? "Common font families" : "Common families — your installed list needs the desktop app"
 											: "Your installed fonts"
 								}
 							/>
@@ -558,6 +558,8 @@ export function GraphSection({
 	// settings use (one source of truth, the 4096-fallback fix 2026-10-02):
 	// the hint and placeholder report exactly the number the trigger waits
 	// for — never a second hand-rolled default.
+	// The hosted policy persists only graph.rendering.
+	const hosted = process.env.LH_HOSTED === "1";
 	const resolved = resolveSettings(graph === undefined ? null : { version: 1, graph }).graph;
 	return (
 		<>
@@ -567,7 +569,7 @@ export function GraphSection({
 			    switch below arrived: off ≠ no graph, off = the graph stops
 			    growing. The testid keeps the old name's shape (row-enabled) so
 			    this stays one rename, not a test re-pin. */}
-			<SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
+			{!hosted && <SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
 				<Toggle
 					checked={graph?.enabled ?? true}
 					label="extraction enabled"
@@ -578,7 +580,7 @@ export function GraphSection({
 						onSectionChange({ ...graph, enabled: on })
 					}
 				/>
-			</SettingsRow>
+			</SettingsRow>}
 			{/* GRAPH RENDERING (owner, 2026-10-06 — the release graph-controls
 			    round): display-only. Off = the home shows the chains view
 			    instead of the canvas. The ledgers, the pipeline, everything
@@ -590,7 +592,7 @@ export function GraphSection({
 					onChange={(on) => onSectionChange({ ...graph, rendering: on })}
 				/>
 			</SettingsRow>
-			<SettingsRow
+			{!hosted && <SettingsRow
 				label="Extraction chunk budget"
 				hint={`${resolved.extractionChunkTokens} tok`}
 				testid="graph-row-chunk-tokens"
@@ -618,7 +620,7 @@ export function GraphSection({
 						});
 					}}
 				/>
-			</SettingsRow>
+			</SettingsRow>}
 		</>
 	);
 }

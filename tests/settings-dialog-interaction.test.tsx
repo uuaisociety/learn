@@ -156,3 +156,25 @@ it("same-instance Settings retarget synchronously invalidates an older pending o
 	assert.equal(f.controller().isOpeningCurrent(intent), false);
 	assert.equal(f.settingsReads(), 1);
 });
+
+it("hosted Settings redirects desktop deep links and keeps student preferences", async () => {
+	const previous = process.env.LH_HOSTED;
+	process.env.LH_HOSTED = "1";
+	try {
+		const f = fixture();
+		await f.mount();
+		for (const section of ["keys", "agent", "plugins", "core-plugins", "plugin:example"]) {
+			await f.open(section);
+			assert.equal(byTest("settings-nav-appearance").getAttribute("aria-current"), "true");
+			assert.equal(document.querySelector(`[data-testid="settings-nav-${section}"]`), null);
+		}
+		for (const section of ["graph", "keyboard", "general"]) byTest("settings-nav-" + section);
+		assert.ok(byTest("settings-nav").querySelector('a[href="/gw/settings"]'));
+		await f.open("graph");
+		byTest("graph-row-rendering");
+		assert.equal(document.querySelector('[data-testid="graph-row-enabled"], [data-testid="graph-row-chunk-tokens"]'), null);
+	} finally {
+		if (previous === undefined) delete process.env.LH_HOSTED;
+		else process.env.LH_HOSTED = previous;
+	}
+});

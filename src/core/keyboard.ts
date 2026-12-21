@@ -61,7 +61,7 @@ export interface KeyActionDef {
 	displayOnly?: boolean;
 }
 
-export const KEYBOARD_ACTIONS: readonly KeyActionDef[] = [
+const actions: readonly KeyActionDef[] = [
 	{ id: "toggle-dictation", label: "Toggle dictation", scope: "global", binding: "mod+d" },
 	{ id: "open-settings", label: "Open settings", scope: "global", binding: "mod+," },
 	{ id: "open-model-picker", label: "Model selector", scope: "global", binding: "mod+k" },
@@ -99,6 +99,11 @@ export const KEYBOARD_ACTIONS: readonly KeyActionDef[] = [
 	{ id: "question-pick-number", label: "Question · select row by number", scope: "chat", binding: "1–9", displayOnly: true },
 	{ id: "question-submit", label: "Question · submit", scope: "chat", binding: "enter", displayOnly: true },
 ];
+
+// The same registry powers dispatch, the shortcut editor and the cheat sheet.
+export const KEYBOARD_ACTIONS = process.env.LH_HOSTED === "1"
+	? actions.filter(({ id }) => id !== "toggle-dictation" && id !== "open-model-picker" && id !== "cycle-thinking")
+	: actions;
 
 export type KeymapAction = KeyAction | `plugin:${string}:${string}`;
 export type KeymapOverrides = Partial<Record<KeymapAction, string>>;

@@ -240,15 +240,19 @@ export function SettingsDialogBody({
 			window.removeEventListener(MENU_CLOSE_EVENT, onClose);
 		};
 	}, []);
-	const [active, setActive] = useState<SectionId>(initialSection);
+	const hosted = process.env.LH_HOSTED === "1";
+	const hostedSections = SECTIONS.filter(({ id }) => id !== "keys" && id !== "agent");
+	// Normalize deep links too, before any desktop settings component mounts.
+	const destination = hosted && !hostedSections.some(s => s.id === initialSection) ? "appearance" : initialSection;
+	const [active, setActive] = useState<SectionId>(destination);
 	// A deep-link fired while the dialog is ALREADY open (first exercised by
 	// the wave-6 embedding picker's "Add a provider key first…" link — the
 	// picker itself died with wave 7, the mechanism is general) changes
 	// initialSection under our feet — follow it, or the link silently does
 	// nothing.
 	useEffect(() => {
-		setActive(initialSection);
-	}, [initialSection, navigationRequest]);
+		setActive(destination);
+	}, [destination, navigationRequest]);
 
 	const enabledPlugins = snapshot.plugins.filter(plugin => plugin.info.enabled && (plugin.info.origin === "core" || snapshot.communityEnabled));
 	const activePluginId = active.startsWith("plugin:") ? active.slice("plugin:".length) : null;
@@ -263,7 +267,7 @@ export function SettingsDialogBody({
 		if (missingPlugin) setActive(management);
 	}, [missingPlugin, management]);
 	const selected = missingPlugin ? management : active;
-	const navSections: ({ id: SectionId; label: string } & ({ icon: LucideIcon } | { plugin: PluginInfo }))[] = [
+	const navSections: ({ id: SectionId; label: string } & ({ icon: LucideIcon } | { plugin: PluginInfo }))[] = hosted ? hostedSections : [
 		...SECTIONS,
 		{ id: "core-plugins", label: "Core plugins", icon: PlugIcon },
 		{ id: "plugins", label: "Community plugins", icon: PuzzleIcon },
@@ -469,6 +473,9 @@ export function SettingsDialogBody({
 							{s.id === "plugins" && <hr className="my-2 border-border" />}
 						</div>
 					))}
+					{hosted && <a href="/gw/settings" className="rounded-sm px-3 py-1.5 font-ui text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+						Account and key settings
+					</a>}
 				</nav>
 
 				{/* Content column — one section at a time, this scrolls — and
