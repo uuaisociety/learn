@@ -1,9 +1,18 @@
-node_modules
-.next
+# Hosted image context. Dependencies are installed fresh in the build stage, so no node_modules
+# from the working tree (root or plugins) may enter it.
+**/node_modules
+**/.next
 dist
 data
+tmp
 **/*.log
+**/*.tsbuildinfo
 .git
-electron/**/node_modules
+.github
 coverage
-tests/**/fixtures/large
+tests
+examples
+# Plugins do not run in hosted mode (src/server/plugins.ts), but the app imports a few plugin sources
+# (e.g. components/plugin-icon.tsx), so only their tests and dependencies stay out.
+plugins/*/test
+plugins/*/tests
