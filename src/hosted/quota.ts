@@ -45,7 +45,7 @@ export function checkQuota(db: DatabaseSync, id: string, bytes: number,
 			const kind = row.kind as "chat" | "upload";
 			const key = String(row.id).slice(kind.length + 1);
 			const size = derivedBytes(kind, load(kind, key));
-			if (size) insert.run(row.id, size);
+			if (size) insert.run(String(row.id), size);
 		}
 	}
 	const previous = Number(db.prepare("SELECT size_bytes FROM derived_sizes WHERE id=?").get(id)?.size_bytes ?? 0);
