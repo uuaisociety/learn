@@ -1,0 +1,64 @@
+# Hosted merge checklist
+
+Review these upstream files when merging LearnHarness. Sizes are added and removed lines relative to `uuais-main` at `3633dd47`. Preserve the existing path with `UUAIS_HOSTED` unset. New policy and persistence behavior belongs in `src/hosted/`.
+
+| File | + / − | Reason |
+| --- | ---: | --- |
+| `.gitignore` | 3 / 0 | Keep local scratch and the dependency symlink out of Git. |
+| `app/api/activity/abort/route.ts` | 5 / 1 | Check ownership before job, extraction or turn cancellation and refuse plugin-worker cancellation. |
+| `app/api/jobs/route.ts` | 2 / 1 | Return 404 for a chat outside the current account. |
+| `instrumentation.ts` | 1 / 0 | Skip desktop plugin and connection bootstrap. |
+| `next.config.ts` | 11 / 2 | Select the hosted TS project, avoid standalone output and keep Node-only coverage code out of the browser barrel. |
+| `package.json` | 2 / 0 | Add hosted build and custom-server commands without changing existing scripts. |
+| `proxy.ts` | 8 / 0 | Repeat the signed identity and route checks before Next API dispatch. |
+| `src/agent/background-capture.ts` | 1 / 0 | Disable debug capture of background requests. |
+| `src/agent/models.ts` | 10 / 1 | Register the gateway provider only and route engine construction by role. |
+| `src/agent/prompt-segments.ts` | 1 / 0 | Skip per-profile prompt files. |
+| `src/agent/provider-events.ts` | 1 / 0 | Disable provider debug files. |
+| `src/agent/subagents/aborts.ts` | 2 / 0 | Resolve job cancellation controllers in tenant state. |
+| `src/agent/subagents/extraction.ts` | 35 / 34 | Resolve extraction registries, failures and audit locks per uid, scope background work and commit each graph batch atomically. |
+| `src/agent/subagents/runner.ts` | 1 / 0 | Prevent direct dispatch of desktop job kinds. |
+| `src/agent/teacher-agent.ts` | 3 / 2 | Filter the final agent tools and skip plugin contributions. |
+| `src/agent/tools/jobs.ts` | 1 / 0 | Remove built-in job tools before construction. |
+| `src/agent/worker-request-admission.ts` | 19 / 4 | Record waiter ownership, bind ALS at queueing and skip students already using two permits. |
+| `src/core/events.ts` | 9 / 0 | Bind each subscriber to its emitting tenant without adding an identifier to the wire. |
+| `src/core/graph.ts` | 2 / 0 | Label a retained graph contribution after the chat expires. |
+| `src/server/chat-handler.ts` | 13 / 4 | Resolve an uploaded attachment, sign the correct model role, disable plugin startup, start safety classification and pass session identity to turns. |
+| `src/server/compaction.ts` | 4 / 2 | Keep compaction in-flight state and detached keys per student. |
+| `src/server/desktop-access.ts` | 1 / 0 | Close the exceptional streamed plugin endpoint that bypasses Next proxy matching. |
+| `src/server/dismissal-park.ts` | 2 / 0 | Scope pending dismissals by student. |
+| `src/server/graph.ts` | 3 / 0 | Read graph revision timestamps from SQLite. |
+| `src/server/jobs.ts` | 21 / 6 | Resolve wake queues and live agents at call time, hold a background lease and skip desktop connection watching. |
+| `src/server/keys.ts` | 5 / 1 | Skip provider environment hydration, provider discovery and custom connections. |
+| `src/server/model-catalog.ts` | 5 / 2 | Expose gateway models only and avoid remote catalog or subscription refresh. |
+| `src/server/pi/ui-stream.ts` | 4 / 2 | Carry the chat ID and hold a detached key through the agent loop and settlement. |
+| `src/server/plugin-worker-activity.ts` | 2 / 0 | Scope plugin task activity by uid. |
+| `src/server/plugins.ts` | 2 / 0 | Deny desktop plugin runtime creation and return an unavailable question resolver. |
+| `src/server/session-query/runtime.ts` | 5 / 3 | Resolve the disposable evidence-worker lock by tenant. |
+| `src/server/side-chat.ts` | 26 / 22 | Resolve side runs and settlement failures per student, hold a detached key and select the side role. |
+| `src/server/stores.ts` | 2 / 2 | Set hosted worker capacity and skip custom provider boot. |
+| `src/server/submission-images.ts` | 7 / 1 | Normalize inline images under the hosted upload policy before persistence. |
+| `src/server/turn-liveness.ts` | 8 / 6 | Use per-user liveness and preparation owner maps, resolved at each call. |
+| `src/server/turn-runs.ts` | 3 / 0 | Scope stream handles and failure notices by uid. |
+| `src/store/auth.ts` | 2 / 0 | Return an empty local key map and refuse credential writes. |
+| `src/store/chats.ts` | 33 / 10 | Replace JSON persistence, list and evidence scans, deletion and settings stamping while retaining upstream transcript operations. |
+| `src/store/graph.ts` | 4 / 2 | Select the encrypted graph adapter and skip legacy file cleanup. |
+| `src/store/jobs.ts` | 12 / 2 | Replace job persistence, list and deletion with session-owned encrypted records. |
+| `src/store/plugin-agent-records.ts` | 3 / 0 | Select a tenant-bound encrypted agent record store. |
+| `src/store/plugin-task-records.ts` | 5 / 0 | Select encrypted task records and skip desktop task recovery. |
+| `src/store/prompt-overrides.ts` | 6 / 1 | Return no overrides and refuse edits. |
+| `src/store/render-settings.ts` | 4 / 0 | Store rendering preferences in the graph family. |
+| `src/store/settings.ts` | 6 / 0 | Use encrypted preference deltas, enforce hosted policy and deny desktop file access. |
+| `src/store/source-organization.ts` | 3 / 1 | Select the encrypted organization adapter. |
+| `src/store/themes.ts` | 6 / 1 | Store and enumerate encrypted custom themes. |
+
+## New files
+
+The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The hosted build uses `tsconfig.hosted.json`. The two executable checks are `tests/hosted.test.ts` and `scripts/smoke-hosted.mjs`.
+
+## Review on every upstream merge
+
+- Check newly introduced desktop file reads, credentials, debug writes, module globals and async work detached from a request.
+- Keep new API paths and tools denied until their storage, permissions and external traffic have been reviewed. Check the streamed document exception separately.
+- Retest a real Webpack build, the Node entry and reattachment to the same turn through another route bundle. Check the browser coverage alias whenever the core barrel changes.
+- Keep hosted HTTP-only fields out of the public plugin SDK. Exercise graph checkpoint rollback, two-user session search and the two-turn prefix test with the installed Pi version.
