@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { hostedOrganization } from "../hosted/stores.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { SOURCE_ORGANIZATION_FILE } from "../../config.ts";
@@ -7,7 +9,7 @@ import { emit } from "../core/events.ts";
 import { assertGraphFormat, ensureGraphFormat } from "./graph-format.ts";
 import { removeLeftoverTemps, writeFileAtomicSync } from "./atomic-write.ts";
 
-export const sourceOrganizationStore: SourceOrganizationStore = {
+export const sourceOrganizationStore: SourceOrganizationStore = hosted() ? hostedOrganization : {
 	read() {
 		assertGraphFormat();
 		let raw: string;

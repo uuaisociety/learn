@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { hostedGraph } from "../hosted/stores.ts";
 /**
  * GraphStore — the fs JSONL adapter: the append-only ledgers at
  * config.LEDGER_FILES (contracts.ts "v1 emission").
@@ -129,7 +131,7 @@ const isCoverageEntry = (v: unknown): v is CoverageEntry =>
 
 // ─── the port implementation ────────────────────────────────────────────────
 
-export const graphStore: GraphStore = {
+export const graphStore: GraphStore = hosted() ? hostedGraph : {
 	appendNode(node: GraphNode): void {
 		appendLine(LEDGER_FILES.nodes, node);
 	},
@@ -298,7 +300,7 @@ function writeSourceMap(map: Record<string, NotesSource>): void {
 // ─── one-way purges at adapter load: dead ledgers are exactly the confusion
 // the cleanup removes (owner doctrine — nothing reads them, nothing writes
 // them, a stale file lying around is a lie). ────────────────────────────────
-{
+if (!hosted()) {
 	const graphDir = path.dirname(LEDGER_FILES.nodes);
 	for (const legacy of ["edges.jsonl", "events.jsonl"]) {
 		// Runtime user records are not assets for instrumentation's build trace.

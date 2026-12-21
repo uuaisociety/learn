@@ -1,3 +1,4 @@
+import { hosted } from "../hosted/auth.ts";
 /**
  * The prompt-override STORE (settings-storage wave, 2026-09-19; P2
  * reconciliation same day): the override-file CRUD behind the core port —
@@ -41,7 +42,11 @@ function overrideFileFor(segmentPath: string): string {
 }
 
 /** The store adapter (core/ports.ts). */
-export const promptOverrides: PromptOverrideStore = {
+export const promptOverrides: PromptOverrideStore = hosted() ? {
+	listOverrides: () => [], readOverride: () => null,
+	writeOverride() { throw new Error("Prompt overrides disabled"); },
+	deleteOverride() { throw new Error("Prompt overrides disabled"); },
+} : {
 	listOverrides(): string[] {
 		const out: string[] = [];
 		const walk = (dir: string, prefix: string) => {

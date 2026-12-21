@@ -1,0 +1,94 @@
+import { createHash } from "node:crypto";
+import type { GraphStore, SourceOrganizationStore } from "../core/ports.ts";
+import { emptySourceOrganization, parseSourceOrganization } from "../core/source-organization.ts";
+import { emit } from "../core/events.ts";
+import type { NotesSource } from "../core/contracts.ts";
+import { access, ids, read, shred, write } from "./db.ts";
+import { metric, policy } from "./policy.ts";
+import { currentUid } from "./tenant.ts";
+
+export function sessionInfo(id: string) {
+	return access(db => {
+		const row = db.prepare("SELECT last_activity_at,pinned FROM records WHERE kind='chat' AND id=?").get("chat:" + id);
+		if (!row) return null;
+		const days = policy()?.sessions.expireDays;
+		return {
+			pinned: !!row.pinned,
+			expiresAt: row.pinned || !days ? null : new Date(Number(row.last_activity_at) + days * 86_400_000).toISOString(),
+		};
+	});
+}
+
+export function removeSession(id: string) {
+	if (!access(db => shred(db, id))) return false;
+	emit("chats-changed", {});
+	metric("session_ended", currentUid(), id);
+	return true;
+}
+
+function append(name: string, value: unknown) {
+	access(db => write("graph", name, [...read<unknown[]>("graph", name, db) ?? [], value], {}, db));
+}
+function sources() { return read<NotesSource[]>("graph", "sources") ?? []; }
+export const hostedGraph: GraphStore = {
+	readNodes: () => read("graph", "nodes") ?? [],
+	readChains: () => read("graph", "chains") ?? [],
+	readCoverage: () => read("graph", "coverage") ?? [],
+	readCheckpoints: () => read("graph", "checkpoints") ?? [],
+	readPositions: () => read("graph", "positions") ?? {},
+	writePositions: value => write("graph", "positions", value),
+	appendNode: value => append("nodes", value),
+	appendChain: value => append("chains", value),
+	appendCoverage: value => append("coverage", value),
+	appendCheckpoint: value => append("checkpoints", value),
+	rewriteLedgers(next) {
+		access(db => {
+			for (const [name, rows] of Object.entries(next)) if (rows) write("graph", name, rows, {}, db);
+		});
+	},
+	readSources: sources,
+	upsertSource(value) {
+		const all = sources();
+		const existing = all.findIndex(s => s.id === value.id);
+		if (existing < 0) all.push(value);
+		else all[existing] = { ...value, extractions: all[existing]!.extractions };
+		write("graph", "sources", all);
+	},
+	deleteSources(selected) {
+		const all = sources();
+		const next = all.filter(s => !selected.has(s.id));
+		if (next.length !== all.length) write("graph", "sources", next);
+		return all.length - next.length;
+	},
+	appendSourceUsage(id, usage) {
+		const all = sources();
+		const source = all.find(s => s.id === id);
+		if (!source || source.extractions?.some(e => e.startedAt === usage.startedAt)) return;
+		(source.extractions ??= []).push(usage);
+		write("graph", "sources", all);
+	},
+};
+
+export const hostedOrganization: SourceOrganizationStore = {
+	read: () => read("graph", "organization") ?? emptySourceOrganization(),
+	write(value) {
+		write("graph", "organization", parseSourceOrganization(value));
+		emit("sources-changed", {});
+	},
+};
+
+// The plugin host remains disabled. Namespaces are host-owned identifiers,
+// never filesystem paths or model-generated labels in plaintext columns.
+export function pluginRecords<T extends { id: string }>(namespace: string, validate: (v: unknown, id: string) => T) {
+	const prefix = createHash("sha256").update(namespace).digest("hex") + ":";
+	const get = (id: string) => {
+		const value = read("plugin", prefix + id);
+		return value == null ? null : validate(value, id);
+	};
+	return {
+		get resumeNamespace() { return currentUid() + ":" + prefix; },
+		get,
+		list: () => ids("plugin").filter(id => id.startsWith(prefix)).map(id => get(id.slice(prefix.length))!),
+		save(record: T) { write("plugin", prefix + record.id, validate(JSON.parse(JSON.stringify(record)), record.id)); },
+	};
+}

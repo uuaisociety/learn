@@ -1,3 +1,5 @@
+import { hosted } from "../hosted/auth.ts";
+import { pluginRecords } from "../hosted/stores.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -49,6 +51,7 @@ function validate(value: unknown, expected: string): PluginTaskRecord {
 /** Atomic one-file-per-task plugin-local records. One writer per directory;
  * this is not an interprocess lock. Never falls back past corrupt JSON. */
 export function createPluginTaskRecordStore(directory: string): PluginTaskRecordStore {
+	if (hosted()) return pluginRecords(directory, validate);
 	// Plugin data directories are runtime inputs, never deployment assets.
 	const root = path.resolve(/* turbopackIgnore: true */ directory);
 	const filename = (id: string) => { if (!safeId(id)) throw new Error("Invalid plugin task id"); return path.join(/* turbopackIgnore: true */ root, `${id}.json`); };

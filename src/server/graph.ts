@@ -1,3 +1,4 @@
+import { access } from "../hosted/db.ts";
 import * as fs from "node:fs";
 import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
 import type { GraphSnapshot } from "../core/contracts.ts";
@@ -55,6 +56,8 @@ export function graphCosts(): GraphCostSummary {
  *  carries it; the DELETE response returns it) to know clusters/layout
  *  must refetch — the "graph changed underneath me" signal. */
 export function graphRevision(): number {
+	if (process.env.UUAIS_HOSTED === "1") return access(db =>
+		Number(db.prepare("SELECT MAX(updated_at) AS revision FROM records WHERE kind='graph'").get()?.revision ?? 0));
 	let revision = 0;
 	for (const file of [
 		LEDGER_FILES.nodes,
