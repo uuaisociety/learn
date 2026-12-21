@@ -1,3 +1,4 @@
+import { generation, recoverInterrupted } from "../hosted/interrupted.ts";
 import { hosted } from "../hosted/auth.ts";
 import { access, ids, read, write } from "../hosted/db.ts";
 import { sessionInfo, removeSession } from "../hosted/stores.ts";
@@ -63,9 +64,10 @@ function createChat(title: string, kind?: "practice"): ChatRecord {
  *  record persist goes through here and carries the CURRENT version stamp —
  *  lazy migration means existing files only get stamped on their next write.
  *  A future-version guard lives on the read side (getChat). */
-interface StoredChatWithSideResume extends StoredChatRecord { sideChats?: StoredSideChatThread[] }
+interface StoredChatWithSideResume extends StoredChatRecord { pendingReplyOwner?: string; sideChats?: StoredSideChatThread[] }
 const publicSide = ({ antigravityResume: _native, ...thread }: StoredSideChatThread): SideChatThread => thread;
-function publicChat(record: StoredChatWithSideResume): StoredChatRecord {
+function publicChat({ pendingReplyOwner, ...record }: StoredChatWithSideResume): StoredChatRecord {
+	if (hosted()) recoverInterrupted(record.messages, pendingReplyOwner);
 	return { ...record, ...(record.sideChats ? { sideChats: record.sideChats.map(publicSide) } : {}) };
 }
 // Ordinary saves keep the Windows in-place fallback even if they carry a
@@ -273,6 +275,10 @@ function saveMessages(id: string, messages: LhMessage[], options?: ChatWriteOpti
 	const hasSideResume = record.sideChats?.some(thread => thread.antigravityResume) ?? false;
 	if (hasSideResume && (messages.length < record.messages.length || JSON.stringify(messages.slice(0, record.messages.length)) !== JSON.stringify(record.messages) || messages.slice(record.messages.length).some(m => m.role === "custom" && m.customType === "compaction"))) {
 		for (const thread of record.sideChats ?? []) delete thread.antigravityResume;
+	}
+	if (hosted()) {
+		if (options?.pendingReply) record.pendingReplyOwner = generation();
+		else delete record.pendingReplyOwner;
 	}
 	record.messages = messages;
 	record.updatedAt = new Date().toISOString();

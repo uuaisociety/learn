@@ -1,5 +1,7 @@
 "use client";
 
+import { registerDraft } from "./hosted/session-access";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -259,6 +261,12 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	 * landed via setState and may not have re-rendered yet. The send reads
 	 * the mirror; every write keeps it current. */
 	const textRef = useRef("");
+	useLayoutEffect(() => {
+		if (process.env.LH_HOSTED === "1") return registerDraft(() => textRef.current, value => {
+			textRef.current = value;
+			setText(value);
+		});
+	}, []);
 	const applyText = (v: string) => {
 		textRef.current = v;
 		setText(v);

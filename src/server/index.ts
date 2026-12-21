@@ -73,4 +73,5 @@ export { antigravityInstallationResponse } from "./antigravity.ts";
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
 // Hosted builds: the tutorial's scripted lesson, built for the /tutorial page.
+export { draftScope } from "../hosted/draft-scope.ts";
 export { buildTutorialScript } from "../hosted/tutorial-script.ts";

@@ -15,7 +15,7 @@ import { ServerEventsProvider } from "@/components/server-events";
 import { AppearanceProvider } from "@/components/settings/appearance";
 import UpdateBanner from "@/components/update-banner";
 import { PluginsProvider } from "@/components/plugins";
-import { readThemeBoot } from "@/src/server";
+import { draftScope, readThemeBoot } from "@/src/server";
 import { BootScreen } from "@/components/hosted/boot/boot-screen";
 import { UuaisScheme } from "@/components/hosted/uuais-scheme";
 import { UUAIS_SCHEME_COOKIE, uuaisThemeIdFor } from "@/src/core/uuais-themes";
@@ -49,7 +49,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 			style={vars as React.CSSProperties}
 			suppressHydrationWarning
 		>
-			<body className="min-h-dvh antialiased">
+			<body data-draft-scope={hosted ? draftScope() : undefined} className="min-h-dvh antialiased">
 			{/* UUAIS loading screen (hosted only): painted before hydration. */}
 			{process.env.UUAIS_HOSTED === "1" && <BootScreen />}
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,

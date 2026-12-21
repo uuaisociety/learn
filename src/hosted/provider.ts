@@ -1,3 +1,4 @@
+import { beginClassification } from "./safety.ts";
 import { createProvider, type Api, type Model, type MutableModels } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import type { LhMessage } from "../core/native-messages.ts";
@@ -57,8 +58,10 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 	};
 }
 
-export function classify(chatId: string, text: string, history: readonly LhMessage[]) {
-	if (policy()?.models.safety.mode === "off") return;
+export function classify(chatId: string, messageId: string, text: string, history: readonly LhMessage[]) {
+	const mode = policy()?.models.safety.mode;
+	if (!mode || mode === "off") return;
+	const apply = mode === "on" ? beginClassification(chatId, messageId) : undefined;
 	// Only the latest three student messages go to the gateway. Never include
 	// system instructions, tool results, assistant messages or image bytes.
 	const recent = [text];
@@ -70,7 +73,10 @@ export function classify(chatId: string, text: string, history: readonly LhMessa
 		if (value) recent.unshift(value);
 	}
 	void callGateway("/internal/safety", { uid: unlocked().uid, chatId, text, recent })
-		.then(res => res.body?.cancel()).catch(() => {});
+		.then(async res => {
+			if (apply) apply(await res.json());
+			else await res.body?.cancel();
+		}).catch(() => {});
 }
 
 // The final Agent registry is the dispatch boundary. New upstream tools

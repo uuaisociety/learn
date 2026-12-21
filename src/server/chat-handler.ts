@@ -1,3 +1,4 @@
+import { takeInstruction } from "../hosted/safety.ts";
 import { attachUpload } from "../hosted/uploads.ts";
 import { classify } from "../hosted/provider.ts";
 import { hostedCourseContributions } from "../hosted/courses.ts";
@@ -541,7 +542,12 @@ export async function handleChatInput(
 	);
 	let pluginContributions: AgentBuildOptions["pluginContributions"];
 	// Hosted: no plugin host; the native Course selector contributes instead.
-	if (!buildAgent && process.env.UUAIS_HOSTED === "1") pluginContributions = hostedCourseContributions;
+	if (!buildAgent && process.env.UUAIS_HOSTED === "1") pluginContributions = (context, reserved) => {
+		const contributions = hostedCourseContributions(context, reserved);
+		const instruction = takeInstruction(chatId);
+		if (instruction) contributions.instructions.push(instruction);
+		return contributions;
+	};
 	else if (!buildAgent) {
 		try { pluginContributions = await getPluginAgentContributions(); }
 		catch (error) {
@@ -729,7 +735,8 @@ export async function handleChatInput(
 		// native session. Keep the saved hint; AGY re-proves it before reuse.
 		if (!buildAgent && conversation.provider !== ANTIGRAVITY_PROVIDER) void closeLiveAcpSession(chatId);
 		if (!stagedAutomatic) {
-			stores.chatStore.saveMessages(chatId, merged, writeOptions);
+			stores.chatStore.saveMessages(chatId, merged, process.env.UUAIS_HOSTED === "1" && input.type === "text"
+				? { pendingReply: true } : writeOptions);
 			inputSaved = true;
 		}
 	} catch (err) {
@@ -982,7 +989,7 @@ export async function handleChatInput(
 		// LH_PROVIDER_EVENTS=1.
 		providerEventNote(chatId, "turn", `run start (base: ${agentMessages.length} messages)`);
 		let stampedThisTurn: readonly LhMessage[] = [];
-		if (process.env.UUAIS_HOSTED === "1" && input.type === "text") classify(chatId, input.text, initialRecord.messages);
+		if (process.env.UUAIS_HOSTED === "1" && input.type === "text") classify(chatId, appends.at(-1)!.id, input.text, initialRecord.messages);
 		const handle = runPiTurn({
 			chatId,
 			agent: constructed,
@@ -1008,7 +1015,7 @@ export async function handleChatInput(
 			// route through here: they ride the error-result path and reach the
 			// transcript directly (the retry context the model saw).
 			onError: (error) => {
-				if (conversation.provider === "uuais") return String(error).includes("uuais_quota") ? "Allowance used" : "Hosted inference unavailable";
+				if (conversation.provider === "uuais") return String(error).match(/\buuais_[a-z_]+\b/)?.[0] ?? "uuais_upstream_unreachable";
 				if (conversation.provider === "chatgpt") return chatGPTStreamError(String(error));
 				if (isSubscriptionProvider(conversation.provider)) return nativeSubscriptionError(conversation.provider, String(error));
 				console.error(`[chat ${chatId}] turn error:`, error);

@@ -25,6 +25,7 @@
  * precedent, components/session.ts).
  */
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { probeSession } from "./hosted/session-access";
 import { SERVER_EVENT_TYPES, type ServerEventType, type ServerEvents } from "@/src/core";
 
 /** The minimal source surface the provider consumes — EventSource behind
@@ -37,6 +38,7 @@ export interface NotifySource {
 
 export function openEventsChannel(): NotifySource {
 	const es = new EventSource("/api/events");
+	if (process.env.LH_HOSTED === "1") es.onerror = probeSession;
 	return {
 		close: () => es.close(),
 		onOpen: (cb) => {

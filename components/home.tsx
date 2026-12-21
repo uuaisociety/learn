@@ -1,5 +1,7 @@
 "use client";
 
+import { registerDraft } from "./hosted/session-access";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
@@ -55,6 +57,12 @@ export function Home({
 	 * dictation flush lands via setState, invisible to a closure that
 	 * waited through `await finish()`. Kept current at every write. */
 	const topicRef = useRef("");
+	useLayoutEffect(() => {
+		if (process.env.LH_HOSTED === "1") return registerDraft(() => topicRef.current, value => {
+			topicRef.current = value;
+			setTopic(value);
+		});
+	}, []);
 	// First-run gate (model-slots wave, owner 2026-09-20): chats cannot
 	// start until the user has picked all three slots — no defaults for
 	// 33 providers. The dock shows the CTA while unconfigured; submitting

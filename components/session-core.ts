@@ -13,6 +13,8 @@
  * ready | submitted | streaming | error.
  */
 
+import { hostedError } from "@/lib/hosted-errors";
+import { redirectForAccess } from "./hosted/session-access";
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import {
@@ -265,7 +267,7 @@ export interface SessionState {
 	evaluating: boolean;
 	reconciliation: "ready" | "syncing" | "failed";
 	pluginQuestionAvailability?: PluginQuestionAvailability;
-	error: { message: string } | null;
+	error: { message: string; retryable?: boolean } | null;
 	/** Steers sent but not yet drained (composer steering, 2026-10-03):
 	 *  the queued indicator's truth. An entry dies when its id lands in
 	 *  the messages (the drain's verbatim events upsert the real card) —
@@ -419,6 +421,7 @@ export class SessionModel {
 			!this.incompleteUsageIds.has(latest.id) && (!live || latest.id === this.liveFailureId)
 				? { message: latest.errorMessage ?? "An error occurred." }
 				: null;
+		const error = this.errorValue ?? providerError;
 		const view = projectView(messages, live);
 		bindStoredReadContents(view, this.base);
 		const activeMessage = live && this.streamingMessageId !== null
@@ -436,7 +439,7 @@ export class SessionModel {
 			reconciliation: this.reconciliationValue,
 			pluginQuestionAvailability: this.pluginQuestionAvailability,
 			pluginProblemAvailability: this.pluginProblemAvailability,
-			error: this.errorValue ?? providerError,
+			error: error && process.env.LH_HOSTED === "1" ? hostedError(error.message) : error,
 			steerQueue: this.steerQueueValue,
 		};
 	}
@@ -712,6 +715,10 @@ export class SessionModel {
 					this.incompleteUsageIds.delete(id);
 					if (message.role === "assistant" && message.stopReason === "error") {
 						this.liveFailureId = id;
+						if (process.env.LH_HOSTED === "1") {
+							if (message.errorMessage?.includes("uuais_locked")) redirectForAccess(423);
+							if (message.errorMessage?.includes("uuais_unauthenticated")) redirectForAccess(401);
+						}
 						// A newer provider failure replaces an earlier connection/loop
 						// error, just as the live message_end did before restoration.
 						this.errorValue = null;
