@@ -217,7 +217,7 @@ export function useDockHeight({
 /** Overlay and transcript are siblings. Keep native scrolling in an actual
  * scroll container (including the short-window viewport), then forward only
  * at its edge. overflow:hidden/visible boxes cannot consume the wheel. */
-export function forwardDockWheel(event: WheelEvent, root: HTMLElement, transcript: HTMLElement) {
+export function forwardDockWheel(event: WheelEvent, root: HTMLElement, transcript: HTMLElement, stopScroll?: () => void) {
 	if (event.deltaY === 0) return;
 	for (let n = event.target as HTMLElement | null; n && n !== root; n = n.parentElement) {
 		if (!(n instanceof HTMLElement) || !/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)) continue;
@@ -225,5 +225,8 @@ export function forwardDockWheel(event: WheelEvent, root: HTMLElement, transcrip
 		if (event.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5) return;
 	}
 	event.preventDefault();
+	// The sibling scroller never sees this wheel event. Release bottom-follow
+	// before moving it, even when a streaming resize masks the scroll event.
+	if (event.deltaY < 0 && transcript.scrollTop > 0) stopScroll?.();
 	transcript.scrollTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? transcript.clientHeight : 1);
 }
