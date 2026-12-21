@@ -15,7 +15,7 @@ import { HostDialog } from "@/components/host-dialog";
 import { HostMarkdown } from "@/components/host-markdown";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
-import { SessionStarter } from "@/components/start-session";
+import { SessionStarter, sessionStartError } from "@/components/start-session";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -552,7 +552,7 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 			onStarted(target);
 		} catch (error) {
 			if (signal.aborted) return;
-			setFailure(errorText(error));
+			setFailure(sessionStartError(error, errorText(error)));
 			setBusy(false);
 		}
 	};

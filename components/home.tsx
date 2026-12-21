@@ -18,9 +18,8 @@ import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle, SidebarToggleSpacer } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
-import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
-import { SessionStarter } from "@/components/start-session";
+import { SessionStarter, sessionStartError } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 import type { TurnUsage } from "@/src/core";
 
@@ -85,7 +84,7 @@ export function Home({
 	const startingRef = useRef<AbortController | null>(null);
 	useLayoutEffect(() => () => startingRef.current?.abort(), []);
 	const starterRef = useRef(new SessionStarter());
-	const [startError, setStartError] = useState(false);
+	const [startError, setStartError] = useState("");
 	/* Run end focuses the topic input (owner, 2026-10-01): the hands are on
 	 * the keyboard from the stop. Falling edge only; this surface's only
 	 * dictation target IS this textarea, so no case-split is needed. */
@@ -161,7 +160,7 @@ export function Home({
 		const start = new AbortController();
 		startingRef.current = start;
 		setBusy(true);
-		setStartError(false);
+		setStartError("");
 		try {
 			// The map context (owner, 2026-10-04): picks in EITHER mode ride
 			// the CREATION as graphContext — the server writes a
@@ -175,10 +174,10 @@ export function Home({
 			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
 			start.signal.throwIfAborted();
 			router.push(target);
-		} catch {
+		} catch (error) {
 			startingRef.current = null;
 			setBusy(false);
-			if (!start.signal.aborted) setStartError(true);
+			if (!start.signal.aborted) setStartError(sessionStartError(error));
 		}
 	};
 
@@ -260,7 +259,7 @@ export function Home({
 							)
 						)}
 					/>
-					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{startError}</p>}
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer
 							inputRef={topicInputRef}

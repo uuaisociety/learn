@@ -1,5 +1,15 @@
+import { hostedError } from "@/lib/hosted-errors";
 import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "./opening-prompt";
 import { ClipboardImageDraft } from "./clipboard-images";
+
+class HostedStorageError extends Error {
+	constructor() { super(hostedError("uuais_storage").message); }
+}
+
+// Only app-owned copy may replace the composer's normal fallback.
+export function sessionStartError(error: unknown, fallback = OPENING_PROMPT_FAILURE) {
+	return error instanceof HostedStorageError ? error.message : fallback;
+}
 
 interface SessionCreation {
 	title: string;
@@ -26,7 +36,13 @@ export class SessionStarter {
 				body: JSON.stringify(body),
 				signal,
 			});
-			if (!res.ok) throw new Error(OPENING_PROMPT_FAILURE);
+			if (!res.ok) {
+				if (process.env.LH_HOSTED === "1") {
+					const failure = await res.json().catch(() => null);
+					if (failure?.error?.code === "uuais_storage") throw new HostedStorageError();
+				}
+				throw new Error(OPENING_PROMPT_FAILURE);
+			}
 			const result = await res.json() as { id?: unknown };
 			// The server may finish creation after the caller has left. It no
 			// longer owns a handoff, even if the late response was successful.

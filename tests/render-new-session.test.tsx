@@ -4,6 +4,7 @@ import React from "react";
 import { renderWithInteractionLayers as renderToStaticMarkup } from "./interaction-layer-render.tsx";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { sessionStartError } from "../components/start-session.ts";
 import { DraftShell, startDraftSession } from "../components/new-session.tsx";
 import { clearOpeningPrompt, readOpeningPrompt, OPENING_PROMPT_FAILURE } from "../components/opening-prompt.ts";
 
@@ -96,6 +97,25 @@ describe("startDraftSession — the create-on-send contract", () => {
 });
 
 describe("DraftShell — the sessionless surface", () => {
+	it("shows only safe storage copy on hosted creation failure and keeps the desktop fallback", async () => {
+		const previous = process.env.LH_HOSTED;
+		const fetchLike = async () => Response.json({ error: { code: "uuais_storage", message: "private details" } }, { status: 500 });
+		try {
+			process.env.LH_HOSTED = "1";
+			const message = await startDraftSession("keep my draft", fetchLike).catch(error => sessionStartError(error));
+			assert.equal(message, "We couldn't save your work. Please try again later.");
+			const html = renderToStaticMarkup(<DraftShell busy={false} text="keep my draft" onChange={() => {}} onSend={() => {}} startError={message} />);
+			assert.match(html, /save your work/);
+			assert.doesNotMatch(html, /private details/);
+			assert.equal(sessionStartError(new Error("private details")), OPENING_PROMPT_FAILURE);
+			delete process.env.LH_HOSTED;
+			assert.equal(await startDraftSession("draft", fetchLike).catch(error => sessionStartError(error)), OPENING_PROMPT_FAILURE);
+		} finally {
+			if (previous === undefined) delete process.env.LH_HOSTED;
+			else process.env.LH_HOSTED = previous;
+		}
+	});
+
 	it("storage failure leaves the full draft editable beside the approved error", () => {
 		const html = renderToStaticMarkup(<DraftShell busy={false} text="keep all my text" onChange={() => {}} onSend={() => {}} startError />);
 		assert.ok(html.includes('role="alert"'));
