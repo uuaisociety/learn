@@ -263,3 +263,10 @@ html.uuais :is(.dock-variant, .settings-dialog-pop, .lh-card-enter, .graph-chrom
 		scroll-behavior: auto !important;
 	}
 }
+
+/* Hosted transcript: keep the actual row heights throughout a live turn.
+   Replacing 800px offscreen placeholders while scrolling changes the
+   scroll range underneath the dock and the bottom-follow controller. */
+html.uuais .lh-transcript-column [data-older-transcript-row] {
+	content-visibility: visible;
+}

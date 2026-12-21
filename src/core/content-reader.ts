@@ -8,7 +8,7 @@ import { math } from "micromark-extension-math";
 
 export type ContentSpan =
 	| { kind: "prose"; raw: string }
-	| { kind: "code"; raw: string; escapedFence?: true }
+	| { kind: "code"; raw: string; escapedFence?: true; inline?: true }
 	| { kind: "math"; raw: string; open: string; body: string; close: string; display: boolean };
 const blankLine = /^\r?\n[ \t]*\r?\n/;
 const escaped = (text: string, i: number) => {
@@ -17,7 +17,7 @@ const escaped = (text: string, i: number) => {
 };
 const runLength = (text: string, i: number, char: string) => { let n = 0; while (text[i + n] === char) n++; return n; };
 type MarkdownNode = { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MarkdownNode[] };
-type LiteralRange = { start: number; end: number; escapedFence?: true };
+type LiteralRange = { start: number; end: number; escapedFence?: true; inline?: true };
 
 /** Read virtual lines without decoding their contents. Only odd final slashes
  * denote layout; even runs before n remain literal source. */
@@ -83,7 +83,7 @@ function nativeLiteralRanges(text: string, offset = 0): LiteralRange[] {
 		const node = pending.pop()!;
 		if (node.type === "code" || node.type === "inlineCode") {
 			const start = node.position?.start.offset, end = node.position?.end.offset;
-			if (start !== undefined && end !== undefined) ranges.push({ start: start + offset, end: end + offset });
+			if (start !== undefined && end !== undefined) ranges.push({ start: start + offset, end: end + offset, ...(node.type === "inlineCode" ? { inline: true } : {}) });
 		} else if (node.children) pending.push(...node.children);
 	}
 	return ranges;
@@ -103,9 +103,9 @@ export function readContentSpans(text: string): ContentSpan[] {
 	const spans: ContentSpan[] = [];
 	const literals = literalRanges(text);
 	let literal = 0, i = 0, plain = 0;
-	const opaque = ({ end, escapedFence }: LiteralRange) => {
+	const opaque = ({ end, escapedFence, inline }: LiteralRange) => {
 		if (plain < i) spans.push({ kind: "prose", raw: text.slice(plain, i) });
-		spans.push({ kind: "code", raw: text.slice(i, end), ...(escapedFence ? { escapedFence } : {}) }); i = plain = end;
+		spans.push({ kind: "code", raw: text.slice(i, end), ...(escapedFence ? { escapedFence } : {}), ...(inline ? { inline } : {}) }); i = plain = end;
 	};
 	while (i < text.length) {
 		while (literal < literals.length && literals[literal]!.end <= i) literal++;

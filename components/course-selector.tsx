@@ -6,8 +6,8 @@
  * mode. Search courses and school syllabi, keep "My courses" with outcome progress,
  * read a syllabus, and start a lesson or practice session on it. Same copy and
  * behaviour as the plugin, built from the app's own components. Where the student
- * is (search text, the page shown) stays in memory, never in the URL or browser
- * storage: course choices are private.
+ * is stays in memory. An incoming transcript link uses a one-shot fragment
+ * so the course never goes to the server in a URL.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -28,6 +28,7 @@ import {
 	languageName,
 	moduleLines,
 	parseRef,
+	refKey,
 	pick,
 	requirementsText,
 	schoolTitle,
@@ -157,6 +158,18 @@ export function CourseSelectorScreen() {
 		});
 		scroller.current?.scrollTo?.({ top: 0 });
 	}, []);
+	// A fragment stays out of HTTP requests and referrers. Consume it once,
+	// then keep subsequent navigation entirely inside the selector.
+	useEffect(() => {
+		const hash = window.location?.hash;
+		if (!hash?.startsWith("#atlas=") || !state || state.loading) return;
+		const ref = parseRef(new URLSearchParams(hash.slice(1)).get("atlas"));
+		window.history.replaceState(null, "", window.location.pathname + window.location.search);
+		if (!ref) return;
+		go(state.owners.some(owner => owner.id === `${ref.country}/${ref.owner}` && owner.national)
+			? { page: "school", ref: refKey(ref) }
+			: { page: "course", ref: refKey(ref), term: ref.term });
+	}, [state, go]);
 	const back = history.current.length ? () => {
 		const previous = history.current.pop();
 		if (previous) setRoute(previous);

@@ -363,9 +363,10 @@ describe("wheel routing — question, short-window content, then transcript", ()
 		const question = viewport.firstElementChild as HTMLElement;
 		const transcript = document.createElement("div"); transcript.scrollTop = 100;
 		for (const el of [viewport, question]) { el.dataset.scrollHeight = "400"; el.dataset.clientHeight = "100"; el.scrollTop = 50; }
+		const releasedAt: number[] = [];
 		const wheel = (deltaY: number, deltaMode = 0) => {
 			let prevented = false;
-			forwardDockWheel({ target: question.firstElementChild, deltaY, deltaMode, preventDefault() { prevented = true; } } as unknown as WheelEvent, root, transcript);
+			forwardDockWheel({ target: question.firstElementChild, deltaY, deltaMode, preventDefault() { prevented = true; } } as unknown as WheelEvent, root, transcript, () => releasedAt.push(transcript.scrollTop));
 			return prevented;
 		};
 		assert.equal(wheel(-20), false, "question can scroll up");
@@ -382,5 +383,6 @@ describe("wheel routing — question, short-window content, then transcript", ()
 		question.style.overflowY = "hidden";
 		assert.equal(wheel(-20), true, "hidden and visible boxes are not scroll containers");
 		assert.equal(wheel(0), false);
+		assert.deepEqual(releasedAt, [100, 96], "only forwarded upward wheels release bottom-follow, before moving the transcript");
 	});
 });

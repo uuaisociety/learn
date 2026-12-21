@@ -287,10 +287,13 @@ export async function handleChatRequest(
 	const chatId = typeof body.chatId === "string" ? body.chatId : "";
 	if (!chatId) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	let input: TurnInput;
+	let upload: LhMessage["lhUpload"];
 	try {
 		if (process.env.UUAIS_HOSTED === "1" && body.input && typeof body.input === "object" && "uploadId" in body.input) {
-			body.input = attachUpload(chatId, body.input);
-			if (!body.input) return Response.json({ error: "Unknown attachment" }, { status: 404 });
+			const attached = attachUpload(chatId, body.input);
+			if (!attached) return Response.json({ error: "Unknown attachment" }, { status: 404 });
+			upload = attached.lhUpload;
+			body.input = attached;
 		}
 		input = parseChatInput(body.input);
 	} catch (err) {
@@ -299,7 +302,7 @@ export async function handleChatRequest(
 		}
 		throw err;
 	}
-	return handleChatInput(chatId, input, buildAgent, sideContext);
+	return handleChatInput(chatId, input, buildAgent, sideContext, upload);
 }
 
 /**
@@ -312,6 +315,7 @@ export async function handleChatInput(
 	input: TurnInput,
 	buildAgent?: (opts: AgentBuildOptions & { teaching: boolean }) => TeachingAgent,
 	sideContext: Pick<SideChatService, "snapshot"> = sideChats,
+	upload?: LhMessage["lhUpload"],
 ): Promise<Response> {
 	await reconcilePluginQuestionCompatibility(stores.chatStore, chatId);
 	const initialRecord = stores.chatStore.getChat(chatId);
@@ -663,6 +667,8 @@ export async function handleChatInput(
 		} else appends = input.type === "steers"
 			? input.steers.filter((s) => !steerDelivered(record.messages, s.id))
 			: inputAppends(record, input);
+		const learner = appends.at(-1);
+		if (upload && learner?.role === "user") learner.lhUpload = upload;
 	} catch (err) {
 		if (err instanceof ChatInputError) {
 			return Response.json({ error: err.message }, { status: 400 });

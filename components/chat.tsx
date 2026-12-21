@@ -44,7 +44,7 @@ import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
 import { HostedSessionControls } from "@/components/hosted-session-controls";
-import { clearSentUpload, HostedUploadButton, HostedUploadStrip, pendingUpload } from "@/components/hosted-upload";
+import { clearSentUpload, HostedLearnerText, HostedUploadButton, HostedUploadStrip, pendingUpload } from "@/components/hosted-upload";
 import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter, useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
@@ -71,6 +71,7 @@ import {
 	sideSegmentId,
 	sourceTextJumpId,
 	textPartMessageId,
+	transcriptViewSource,
 	kbdEventForAction as kbdEventForChat,
 	DISCLOSURE_KINDS,
 	DISCLOSURES,
@@ -2102,7 +2103,7 @@ export function Chat({
 			className="w-full border-l-[calc(3ch-14px)] border-muted-foreground/30 bg-card py-1 pl-[14px] pr-4 font-ui text-xs">
 			<div className="font-medium uppercase tracking-wide text-muted-foreground">You</div>
 			<div className="lh-prose whitespace-pre-wrap text-foreground" data-transcript-entry-text="">
-				<PathText text={learnerText} />
+				{HOSTED ? <HostedLearnerText text={learnerText} upload={transcriptViewSource(m)?.message.lhUpload} /> : <PathText text={learnerText} />}
 			</div>
 			<SubmittedImages images={learnerImages.map(part => ({ type: "image" as const, data: part.data as string, mimeType: part.mimeType as string }))} />
 		</div>, "message", "learner");
@@ -2785,7 +2786,7 @@ export function DockOverlay({
 	setupCta?: React.ReactNode;
 }) {
 	const controller = useOptionalInteractionLayers();
-	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const { isAtBottom, scrollToBottom, scrollRef, stopScroll } = useStickToBottomContext();
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
@@ -3095,10 +3096,10 @@ export function DockOverlay({
 		const root = blockRef.current;
 		const el = scrollRef.current;
 		if (!root || !el) return;
-		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el);
+		const onWheel = (e: WheelEvent) => forwardDockWheel(e, root, el, HOSTED ? stopScroll : undefined);
 		root.addEventListener("wheel", onWheel, { passive: false });
 		return () => root.removeEventListener("wheel", onWheel);
-	}, [scrollRef]);
+	}, [scrollRef, stopScroll]);
 
 	// Explicit expand (bar click): the smooth scroll to the bottom takes
 	// hundreds of ms, during which the position is still legitimately inside

@@ -94,6 +94,18 @@ export function transformMathDelimiters(source: string): string {
 	let offset = 0;
 	return readContentSpans(markdown).map(span => {
 		const start = offset; offset += span.raw.length;
+		if (process.env.LH_HOSTED === "1") {
+			// Some tutor replies put a complete formula in inline code. Require
+			// actual TeX and one balanced pair, never a fence or a code fragment.
+			if (span.kind === "code" && span.inline) {
+				const body = /^`\$([^$\r\n`]+)\$`$/.exec(span.raw)?.[1];
+				if (body && /\\[a-zA-Z]+/.test(body) && canParseTex(body, false)) return "$" + body + "$";
+			}
+			// The math tokenizer pairs the first two currency signs in
+			// "$5 and $10". Escape both for Markdown, without excluding $1x$.
+			if (span.kind === "math" && span.open === "$" && /^\d[\d,.]*(?:\s+\p{L}+)*\s+$/u.test(span.body)
+				&& /\d/.test(markdown[offset] ?? "")) return "\\$" + span.body + "\\$";
+		}
 		if (span.kind !== "math") return span.raw;
 		if (span.open === "$") return "$" + replaceEscapedDollars(span.body) + span.close;
 		if (span.open === "$$" && span.raw.startsWith("$$\n") && span.close === "$$") {

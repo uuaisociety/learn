@@ -206,3 +206,36 @@ it("opening messages match the plugin's wording", () => {
 	assert.equal(openingMessage({ ...subject, focus: { id: "LO2", text: "solve equations" } }, "teaching"),
 		"I'm studying Single Variable Calculus (1MA013). Help me learn it according to the syllabus valid from autumn 2025. [atlas:se/uu/1MA013@2025-HT]\nFocus on learning outcome LO2: solve equations");
 });
+
+it("opens a transcript fragment at its syllabus version and removes the fragment", async () => {
+	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const host = document.createElement("div");
+	document.body.append(host);
+	const reactRoot = createRoot(host);
+	const location = new URL("https://example.org/courses#atlas=se%2Fuu%2F1MA013%402022-HT");
+	const saved = ["location", "history"].map(key => [key, Object.getOwnPropertyDescriptor(window, key)] as const);
+	Object.defineProperties(window, {
+		location: { configurable: true, value: location },
+		history: { configurable: true, value: { replaceState(_: unknown, __: string, path: string) { location.href = new URL(path, location).href; } } },
+	});
+	try {
+		await act(async () => reactRoot.render(<AppRouterContext.Provider value={router}>
+			<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
+				<CourseSelectorScreen />
+			</ServerEventsProvider></InteractionLayersProvider>
+		</AppRouterContext.Provider>));
+		await until("the linked version", () => !!host.querySelector('select[aria-label="Syllabus version"]'));
+		assert.match(host.textContent!, /1MA013/);
+		assert.equal(host.querySelector<HTMLSelectElement>('select[aria-label="Syllabus version"]')!.value, "2022-HT");
+		assert.equal(location.href, "https://example.org/courses");
+		await click(button(/^← Back$/));
+		await until("selector home", () => !!host.querySelector('input[type="search"]'));
+	} finally {
+		await act(async () => reactRoot.unmount());
+		host.remove();
+		for (const [key, descriptor] of saved) {
+			if (descriptor) Object.defineProperty(window, key, descriptor);
+			else Reflect.deleteProperty(window, key);
+		}
+	}
+});

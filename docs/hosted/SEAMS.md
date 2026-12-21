@@ -94,6 +94,14 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 - `components/sidebar.tsx` tracks hosted phone navigation, including draft mode changes, without saving phone toggles. `app/uuais.css` sizes the title and rename field within the session bar. `components/chat.tsx` keeps the Plan label accessible on narrow screens.
 - `components/sidebar.tsx` links to the tour beside Settings. `components/tutorial/tutorial.tsx` clears the two scripted session keys via the existing panel layout store and discards draft handoffs and uploads. `tests/tutorial-ui.test.tsx` covers finish and skip.
 
+### Hosted transcript
+
+- `components/chat.tsx` passes the bottom-follow release to `components/dock-height.ts` for upward wheel input forwarded from the hosted dock. A wheel consumed inside the question stays local. `app/uuais.css` keeps older transcript rows laid out so replacing estimated heights cannot shift the scroll range while reading.
+- `src/core/content-reader.ts` marks inline code separately from fenced and indented code. The hosted display path in `src/core/math-delims.ts` recovers a single backtick-wrapped, parseable dollar formula containing TeX commands and protects paired prices.
+- `components/ai-elements/message.tsx` runs `components/hosted/atlas-references.tsx` on sanitized prose. `components/course-selector.tsx` consumes the validated `/courses#atlas=…` fragment once, including any term, then removes it from history. Keep references out of request URLs and leave other links under Streamdown's safety checks.
+- `src/hosted/{student,uploads}.ts` and `src/server/chat-handler.ts` keep the file name and PDF page count on the sealed learner message. `src/core/native-messages.ts` strips this metadata before inference. The prompt separator in `lib/hosted-upload.ts` also lets `components/{chat,hosted-upload}.tsx` collapse older extracts with no file metadata. Keep the original text intact for replay.
+- Check `tests/{hosted-transcript,course-selector-ui,dock-height}.test.tsx` and the bounded uploads case in `tests/hosted.test.ts` after merging upstream.
+
 ### Hosted failure recovery and student support
 
 - `instrumentation-client.ts` installs the hosted browser fetch guard before hydration. `components/server-events.tsx` probes a keyed route on EventSource errors because browsers hide its HTTP status. `app/layout.tsx` and `src/server/index.ts` expose an opaque account scope for drafts. `components/{home,new-session,chat}.tsx` register the live text and restore it once after unlock or sign-in. Keep accepted submissions out of this handoff.
