@@ -10,6 +10,7 @@ import { MAP_SHAPE_KEY, writeMapShape } from "./map-shape";
 const OWNER_KEY = "uuais.mapOwner";
 let cached: { owner: string | null; at: number; graph: Promise<GraphSnapshot | null> } | null = null;
 let generation = 0;
+let scriptedReaders = 0;
 
 function ownerId() {
 	try {
@@ -47,15 +48,20 @@ export function studentGraph(maxAgeMs = 5 * 60_000): Promise<GraphSnapshot | nul
 				cached = null;
 				return null;
 			}
-			if (owner) writeMapShape(snapshot);
+			if (owner && !scriptedReaders) writeMapShape(snapshot);
 			return snapshot;
 		});
 	cached = { owner, at: Date.now(), graph };
 	return graph;
 }
 
-/** Drop the cached read: the tutorial serves its own scripted map while it is
- *  open, and neither map may be shown as the other afterwards. */
-export function forgetStudentGraph(): void {
-	invalidate(); // also orphans any read already in flight
+/** The tour supplies a scripted graph. Never publish its shape or restore a
+ * stale copy over a concurrent lock, sign-out or account change in another tab. */
+export function beginScriptedGraph() {
+	invalidate();
+	scriptedReaders++;
+	return () => {
+		scriptedReaders--;
+		invalidate();
+	};
 }

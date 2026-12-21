@@ -266,6 +266,23 @@ test("Next does each step for the student, Back returns, and a reload resumes", 
 	assert.deepEqual(network.filter(r => !r.startsWith("GET ")), []);
 });
 
+test("the scripted graph cannot replace or resurrect another tab's map shape", async () => {
+	const { studentGraph } = await import("../components/hosted/student-graph.ts");
+	stored.clear();
+	stored.set("uuais.mapOwner", "alice");
+	stored.set("uuais.mapShape", "alice-shape");
+	const t = await mountTour();
+	try {
+		await t.at("welcome");
+		assert.ok(await studentGraph());
+		assert.equal(stored.get("uuais.mapShape"), "alice-shape");
+		stored.set("uuais.mapOwner", "bob");
+		stored.set("uuais.mapShape", "bob-shape");
+		await t.press("Skip tour");
+	} finally { await t.close(); }
+	assert.equal(stored.get("uuais.mapShape"), "bob-shape");
+});
+
 test("hands over to /courses when the student chose to pick a course and has none", async () => {
 	stored.clear();
 	stored.set(TOUR_STEP_KEY, String(TOUR_STEPS.length - 1));

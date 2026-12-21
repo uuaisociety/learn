@@ -72,7 +72,7 @@ These keep the upstream path unchanged when `UUAIS_HOSTED` is unset: `LH_UUAIS_U
 | `components/chat.tsx` | 7 / 0 | Append the "Recall while you wait" anchor last in the transcript tail. |
 | `components/chat.tsx` (tutorial) | 18 / 1 | Hosted only: the session controls in the top bar, the upload control in the composer and its `uploadId` on the next send, and an optional `pagePath` so the tutorial can show a real session at `/tutorial`. |
 | `components/composer.tsx` | 13 / 2 | An optional `attach` slot that replaces the desktop file-path button (hosted uploads). |
-| `components/hosted/student-graph.ts` | 6 / 0 | `forgetStudentGraph()`, so the tutorial's scripted map never stays in the recall card's cache. |
+| `components/hosted/student-graph.ts` | 6 / 0 | `beginScriptedGraph()` isolates the tutorial graph from the recall cache and prevents writes to the stored shape. |
 | `src/server/index.ts` | 2 / 0 | Export the tutorial's script builder to `app/tutorial/page.tsx`. |
 | `tests/helpers/plugin-chrome.tsx` | 2 / 2 | An optional `push` hook on the fixture router. |
 | `components/plan-block.tsx` | 7 / 0 | Call the plan-progress hook from `PlanDiagram`, and mark edges (`data-plan-edge`) and the current node's halo (`data-plan-glow`). |
