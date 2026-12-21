@@ -13,6 +13,7 @@
  */
 
 import type { AppearanceSettings } from "./settings.ts";
+import { isHostedBuild, UUAIS_THEMES } from "./uuais-themes.ts";
 
 /** The variant on screen: the `dark`/`light` class on <html>. */
 export type ThemeMode = "dark" | "light";
@@ -141,7 +142,7 @@ function builtin(name: string, mode: ThemeMode, c: ThemeColors): Theme {
  *  page, terracotta accent, blue/green/clay emphasis. Pastel: a gray-cream
  *  page with soft green, purple and orange inks. NvChad Onedark: base46's
  *  onedark. */
-export const BUILTIN_THEMES: readonly Theme[] = [
+const UPSTREAM_THEMES: readonly Theme[] = [
 	{
 		id: DEFAULT_THEME_ID,
 		name: "Default",
@@ -205,7 +206,10 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 	}),
 ];
 
-/** The app's original dark palette, and the fallback for a missing id. */
+/** UUAIS hosted builds list the uuais.com themes first (src/core/uuais-themes.ts). */
+export const BUILTIN_THEMES: readonly Theme[] = isHostedBuild() ? [...UUAIS_THEMES, ...UPSTREAM_THEMES] : UPSTREAM_THEMES;
+
+/** The app's original dark palette (UUAIS Paper in hosted builds), and the fallback for a missing id. */
 export const DEFAULT_THEME: Theme = BUILTIN_THEMES[0]!;
 
 /** Preset ids are reserved: imports never take them, DELETE refuses them. */

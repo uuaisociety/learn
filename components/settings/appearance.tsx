@@ -173,9 +173,11 @@ export function AppearanceProvider({
 	);
 	const appliedRef = useRef<string>("");
 	const appearance = useMemo(() => resolveAppearance(delta), [delta]);
+	// No chosen theme = the one the layout resolved (hosted: by color scheme).
+	const themeId = delta?.theme ?? initialTheme.id;
 	const activeTheme = useMemo(
-		() => resolveTheme(appearance.theme, themes.filter((t) => !t.builtin)),
-		[appearance.theme, themes],
+		() => resolveTheme(themeId, themes.filter((t) => !t.builtin)),
+		[themeId, themes],
 	);
 	const mode = activeTheme.mode;
 	const colors = useMemo(() => effectiveColors(activeTheme, appearance), [activeTheme, appearance]);

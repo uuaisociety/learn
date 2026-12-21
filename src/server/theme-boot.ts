@@ -19,10 +19,11 @@ export interface ThemeBoot {
 	vars: Record<string, string>;
 }
 
-/** Read the record and selected custom file; resolve the active theme and its vars. */
-export function readThemeBoot(): ThemeBoot {
+/** Read the record and selected custom file; resolve the active theme and its vars.
+ *  `fallbackId` is the theme for a record without one (hosted: by color scheme). */
+export function readThemeBoot(fallbackId?: string): ThemeBoot {
 	const appearance = readSettings()?.appearance;
-	const id = appearance?.theme;
+	const id = appearance?.theme ?? fallbackId;
 	const custom = id && !isBuiltinThemeId(id) ? themeStore.readTheme(id) : null;
 	const theme = resolveTheme(id, custom ? [custom] : []);
 	return { appearance, theme, vars: themeVars(effectiveColors(theme, appearance), theme.mode) };
