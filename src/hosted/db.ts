@@ -1,21 +1,30 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { pathToFileURL } from "node:url";
+import { failureInfo, storageFailure } from "./errors.ts";
 import { validUid } from "./auth.ts";
 import { open, seal } from "./crypto.ts";
 import { tenant, unlocked } from "./tenant.ts";
 
-export function directory(kind: "users" | "tmp") {
+function location(kind: "users" | "tmp") {
 	const root = process.env.UUAIS_DATA_DIR;
 	if (!root || !path.isAbsolute(root)) throw new Error("Set an absolute UUAIS_DATA_DIR");
-	const dir = path.join(/* turbopackIgnore: true */ root, kind);
+	return path.join(/* turbopackIgnore: true */ root, kind);
+}
+export function directory(kind: "users" | "tmp") {
+	const dir = location(kind);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	return dir;
 }
-export function dbPath(uid: string) {
+function filename(uid: string) {
 	if (!validUid(uid)) throw new Error("Invalid uid");
-	return path.join(/* turbopackIgnore: true */ directory("users"), uid + ".db");
+	return path.join(/* turbopackIgnore: true */ location("users"), uid + ".db");
+}
+export function dbPath(uid: string) {
+	directory("users");
+	return filename(uid);
 }
 export function users() {
 	return readdirSync(directory("users"), { withFileTypes: true })
@@ -23,12 +32,59 @@ export function users() {
 		.map(e => e.name.slice(0, -3)).filter(validUid);
 }
 
+// Keep only connections to encrypted files. The Node guard and Next route
+// bundles must see the same LRU and the same synchronous transaction scopes.
+interface Handles {
+	cache: Map<string, { db: DatabaseSync; used: number }>;
+	active: WeakMap<object, DatabaseSync>;
+	snapshots: Map<DatabaseSync, string>;
+}
+const shared = globalThis as typeof globalThis & { __uuaisHandles?: Handles };
+const handles: Handles = shared.__uuaisHandles ??= {
+	cache: new Map(), active: new WeakMap(), snapshots: new Map(),
+};
+const limit = 512;
+const idleMs = 5 * 60_000;
+
+function evict(file: string) {
+	const entry = handles.cache.get(file);
+	if (!entry) return;
+	handles.cache.delete(file);
+	entry.db.close(); // SQLite checkpoints the WAL on last close.
+}
+
+export function closeDatabases(uid?: string) {
+	const target = uid === undefined ? undefined : filename(uid);
+	for (const [db, file] of handles.snapshots) {
+		if (target && target !== file) continue;
+		db.close();
+		handles.snapshots.delete(db);
+	}
+	if (target) evict(target);
+	else for (const file of handles.cache.keys()) evict(file);
+}
+
+export function evictIdle(now = Date.now()) {
+	for (const [file, entry] of handles.cache) {
+		if (entry.used > now - idleMs && handles.cache.size <= limit) break;
+		if (!entry.db.isTransaction) evict(file);
+	}
+}
+
 // Do not load experimental node:sqlite during desktop startup.
-export function connect(uid: string) {
+function openFile(uid: string) {
 	const { DatabaseSync } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
-	const db = new DatabaseSync(dbPath(uid));
+	const file = dbPath(uid);
+	let db: DatabaseSync | undefined;
 	try {
-		db.exec(`PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON;
+		db = new DatabaseSync(file);
+		db.exec("PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON; PRAGMA foreign_keys=ON");
+		// Deployed databases already have these three objects. Check the
+		// persistent schema on open without writing a version to old files.
+		const schema = db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('deks','records','by_key')").get();
+		if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "wal") db.exec("PRAGMA journal_mode=WAL");
+		if (schema?.n !== 3) {
+			db.exec(`BEGIN;
 			CREATE TABLE IF NOT EXISTS deks (
 				kind TEXT, id TEXT, wrapped BLOB NOT NULL, PRIMARY KEY(kind,id)
 			) STRICT;
@@ -38,15 +94,57 @@ export function connect(uid: string) {
 				updated_at INTEGER NOT NULL, last_activity_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
 				FOREIGN KEY(key_kind,key_id) REFERENCES deks(kind,id) ON DELETE CASCADE
 			) STRICT;
-			CREATE INDEX IF NOT EXISTS by_key ON records(key_kind,key_id,kind);`);
-		return db;
-	} catch (error) { db.close(); throw error; }
+			CREATE INDEX IF NOT EXISTS by_key ON records(key_kind,key_id,kind);
+			COMMIT;`);
+		}
+		return { db, temporary: false };
+	} catch (error) {
+		db?.close();
+		// A clean WAL database without sidecars needs a writable directory
+		// even for SQLite mode=ro. Never ignore a live WAL or hot journal.
+		if (!storageFailure(error) || !statSync(file, { throwIfNoEntry: false })?.size ||
+			["-wal", "-journal"].some(s => statSync(file + s, { throwIfNoEntry: false })?.size)) throw error;
+		return { db: new DatabaseSync(pathToFileURL(file).href + "?immutable=1", { readOnly: true }), temporary: true };
+	}
+}
+
+// Independent, caller-owned connection for keyless maintenance and backup.
+export function connect(uid: string) {
+	return openFile(uid).db;
+}
+
+// Streams can outlive a cache entry. Own their connections independently,
+// but make them reachable for erasure and bounded shutdown.
+export function openSnapshot(uid: string) {
+	const db = connect(uid);
+	handles.snapshots.set(db, filename(uid));
+	return {
+		db,
+		close() {
+			handles.snapshots.delete(db);
+			if (db.isOpen) db.close();
+		},
+	};
+}
+
+function acquire(file: string, uid: string) {
+	const hit = handles.cache.get(file);
+	if (hit) {
+		handles.cache.delete(file);
+		hit.used = Date.now();
+		handles.cache.set(file, hit);
+		return { db: hit.db, temporary: false };
+	}
+	const entry = openFile(uid);
+	if (!entry.temporary) handles.cache.set(file, { db: entry.db, used: Date.now() });
+	return entry;
 }
 
 export function transaction<T>(db: DatabaseSync, run: () => T): T {
-	db.exec("BEGIN IMMEDIATE");
+	// Deferred BEGIN takes a write lock only on the first mutation.
+	db.exec("BEGIN");
 	try { const result = run(); db.exec("COMMIT"); return result; }
-	catch (error) { db.exec("ROLLBACK"); throw error; }
+	catch (error) { if (db.isTransaction) db.exec("ROLLBACK"); throw error; }
 }
 
 export type Kind = "chat" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin";
@@ -72,25 +170,53 @@ function keyFor(db: DatabaseSync, kind: KeyKind, id: string, create: boolean) {
 	} catch (error) { key.fill(0); throw error; }
 }
 
-// Reuse a transaction only for nested synchronous calls in the very same
-// request scope. Neither a database nor an unwrapped DEK survives a yield.
-const openTransactions = new WeakMap<object, DatabaseSync>();
-
-// Verify the account key before allowing a new record family to be created.
-// A wrong unlock must not create parallel key domains in an existing DB.
+// Verify every lease, including cache hits. Only a brand-new account needs
+// to insert the misc key. All clear keys are wiped before returning to callers.
 export function access<T>(run: (db: DatabaseSync) => T): T {
 	const { uid } = unlocked();
 	const scope = tenant.getStore()!;
-	const active = openTransactions.get(scope);
+	const active = handles.active.get(scope);
 	if (active) return run(active);
-	const db = connect(uid);
+	const file = filename(uid);
 	try {
-		return transaction(db, () => {
-			keyFor(db, "misc", "0", true).fill(0);
-			openTransactions.set(scope, db);
-			try { return run(db); } finally { openTransactions.delete(scope); }
-		});
-	} finally { db.close(); }
+		const { db, temporary } = acquire(file, uid);
+		try {
+			return transaction(db, () => {
+				keyFor(db, "misc", "0", true).fill(0);
+				handles.active.set(scope, db);
+				try { return run(db); } finally { handles.active.delete(scope); }
+			});
+		} finally {
+			if (temporary) db.close();
+			else if (handles.cache.size > limit) evictIdle();
+		}
+	} catch (error) {
+		if (storageFailure(error)) {
+			evict(file); // retry with a writable handle after recovery
+			scope.storageError = failureInfo(error);
+		}
+		throw error;
+	}
+}
+
+// Keep one read snapshot across ZIP backpressure, without holding the
+// request cache in a transaction or collecting decrypted records in memory.
+export function* snapshot<T>(rows: Generator<T>) {
+	const { uid } = unlocked();
+	const scope = tenant.getStore()!;
+	const { db, close } = openSnapshot(uid);
+	try {
+		db.exec("BEGIN");
+		keyFor(db, "misc", "0", false).fill(0);
+		for (;;) {
+			if (tenant.getStore() !== scope || unlocked().uid !== uid) throw new Error("Invalid export scope");
+			handles.active.set(scope, db);
+			let next;
+			try { next = rows.next(); } finally { handles.active.delete(scope); }
+			if (next.done) return;
+			yield next.value;
+		}
+	} finally { close(); }
 }
 
 export function read<T>(kind: Kind, id: string, database?: DatabaseSync): T | null {

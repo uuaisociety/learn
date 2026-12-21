@@ -4,7 +4,7 @@ import { emptySourceOrganization, parseSourceOrganization } from "../core/source
 import { emit } from "../core/events.ts";
 import type { JsonValue } from "../core/plugin-questions.ts";
 import type { NotesSource } from "../core/contracts.ts";
-import { access, ids, read, shred, write } from "./db.ts";
+import { access, closeDatabases, ids, read, shred, write } from "./db.ts";
 import { metric, policy } from "./policy.ts";
 import { currentUid } from "./tenant.ts";
 
@@ -26,6 +26,7 @@ export function sessionInfo(id: string) {
 
 export function removeSession(id: string) {
 	if (!access(db => shred(db, id))) return false;
+	closeDatabases(currentUid());
 	emit("chats-changed", {});
 	metric("session_ended", currentUid(), id);
 	return true;

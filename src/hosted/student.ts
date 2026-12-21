@@ -10,7 +10,8 @@ import { sessionMarkdown } from "../core/session-markdown.ts";
 import { emit } from "../core/events.ts";
 import { chatStore } from "../store/chats.ts";
 import { coursesRequest, readCourses } from "./courses.ts";
-import { access, ids, read, write } from "./db.ts";
+import { access, ids, read, snapshot, write } from "./db.ts";
+import { storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
 import { metric, policy } from "./policy.ts";
 import { sessionInfo } from "./stores.ts";
@@ -44,7 +45,7 @@ export function* exportZip() {
 		output.push(chunk);
 	});
 	try {
-		for (const [path, text] of files()) {
+		for (const [path, text] of snapshot(files())) {
 			const entry = new ZipPassThrough(path);
 			zip.add(entry);
 			entry.push(strToU8(text), true);
@@ -97,6 +98,7 @@ async function upload(request: Request, chatId: string) {
 		metric("upload_parsed", currentUid(), chatId);
 		return Response.json(result, { status: 201 });
 	} catch (error) {
+		if (storageFailure(error)) throw error;
 		return failure(error instanceof FormBodyLimitError ? 413 : 400);
 	} finally { if (bytes?.byteLength) bytes.fill(0); }
 }

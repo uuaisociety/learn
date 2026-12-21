@@ -5,10 +5,11 @@ import { UUAIS_ICON } from "../../lib/uuais-mark.ts";
 import { dataKey, identity, internalAuthorized } from "./auth.ts";
 import { AuthenticationError } from "./crypto.ts";
 import { access } from "./db.ts";
+import { failureInfo, reportFailure } from "./errors.ts";
 import { internal } from "./maintenance.ts";
 import { allowedApi } from "./routes.ts";
 import { student } from "./student.ts";
-import { lease, resume } from "./tenant.ts";
+import { lease, resume, tenant } from "./tenant.ts";
 
 type NextHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 async function send(res: ServerResponse, response: Response) {
@@ -26,12 +27,39 @@ function scrubKey(req: IncomingMessage) {
 	return typeof value === "string" ? value : null;
 }
 
+function failureBody(res: ServerResponse, path: string, info: ReturnType<typeof failureInfo>) {
+	const error = reportFailure(path, info);
+	const page = !path.startsWith("/api/") && !path.startsWith("/internal/");
+	res.statusCode = 500;
+	res.removeHeader("Content-Length");
+	res.setHeader("Cache-Control", "private, no-store");
+	res.setHeader("Content-Type", page ? "text/html; charset=utf-8" : "application/json");
+	return page
+		? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>UUAIS Learning System</title><main><h1>We couldn't load this page</h1><p>${error.message}</p></main></html>`
+		: JSON.stringify({ error });
+}
+
+// Next's App Router catches route exceptions and ends an empty 500 itself.
+// Preserve the safe storage diagnosis across that boundary, without buffering
+// streamed responses or changing an application-provided error body.
+function nextErrors(res: ServerResponse, path: string) {
+	const scope = tenant.getStore()!;
+	const end = res.end;
+	res.end = function (...args: Parameters<ServerResponse["end"]>) {
+		if (res.statusCode === 500 && !res.headersSent && args[0] == null) {
+			const body = failureBody(res, path, scope.storageError ?? failureInfo(undefined));
+			return end.call(res, body, "utf8", args[2]);
+		}
+		return end.apply(res, args);
+	} as ServerResponse["end"];
+}
+
 export function guarded(handle: NextHandler) {
 	return async (req: IncomingMessage, res: ServerResponse) => {
 		const refuse = (status: number, error: string) => send(res, Response.json({ error }, { status }));
 		res.setHeader("Cache-Control", "private, no-store");
+		const rawPath = (req.url ?? "").split("?")[0]!;
 		try {
-			const rawPath = (req.url ?? "").split("?")[0]!;
 			const staticPath = rawPath.startsWith("/_next/static/") ? rawPath.replace(/%5[bd]/gi, "_") : rawPath;
 			const method = req.method ?? "";
 			// Do not retain the incoming base64 key string across an async boundary.
@@ -92,14 +120,14 @@ export function guarded(handle: NextHandler) {
 				}
 				// Event subscriptions only require the uid after admission.
 				if (rawPath === "/api/events") scope.release();
+				if (!page) nextErrors(res, rawPath);
 				return handle(req, res);
 			});
-		} catch {
-			if (res.headersSent || res.destroyed) res.destroy();
-			else {
-				res.setHeader("Cache-Control", "private, no-store");
-				await refuse(500, "Internal error");
-			}
+		} catch (error) {
+			if (res.headersSent || res.destroyed) {
+				reportFailure(rawPath, failureInfo(error));
+				res.destroy();
+			} else res.end(failureBody(res, rawPath, failureInfo(error)));
 		}
 	};
 }

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { failureInfo } from "./errors.ts";
 import { validUid } from "./auth.ts";
 
 interface Tenant {
@@ -7,8 +8,11 @@ interface Tenant {
 	chatId?: string;
 	retry?: { name: string; run: () => Promise<unknown> };
 	revoked?: boolean;
+	storageError?: ReturnType<typeof failureInfo>;
 }
 interface State {
+	workers: number;
+	onIdle?: () => void;
 	context: AsyncLocalStorage<Tenant>;
 	leases: Map<string, Set<Tenant>>;
 	parked: Map<string, Map<string, () => Promise<unknown>>>;
@@ -17,7 +21,7 @@ interface State {
 // Next's server bundles and the Node entry point must share the same scope.
 const shared = globalThis as typeof globalThis & { __uuaisTenant?: State };
 const state: State = shared.__uuaisTenant ??= {
-	context: new AsyncLocalStorage<Tenant>(), leases: new Map(), parked: new Map(),
+	workers: 0, context: new AsyncLocalStorage<Tenant>(), leases: new Map(), parked: new Map(),
 };
 export const tenant = state.context;
 
@@ -67,10 +71,27 @@ export function revoke(uid: string) {
 	registry.__uuaisState?.delete(uid);
 }
 
+// A turn can still be writing its final record after the HTTP ack or
+// after its last subscriber disconnects. Wait for settlement, not key expiry.
+export function workersIdle() {
+	return new Promise<void>(resolve => {
+		if (!state.workers) resolve();
+		else state.onIdle = resolve;
+	});
+}
+
 export async function withKey<T>(fn: () => Promise<T>, turn = false, chatId = tenant.getStore()?.chatId) {
 	const { uid, dataKey } = unlocked();
 	const key = lease(uid, Buffer.from(dataKey), (turn ? 30 : 10) * 60_000, chatId);
-	try { return await key.run(fn); } finally { key.release(); }
+	state.workers++;
+	try { return await key.run(fn); }
+	finally {
+		key.release();
+		if (--state.workers === 0) {
+			state.onIdle?.();
+			delete state.onIdle;
+		}
+	}
 }
 
 // Only queue a restartable operation, never its expired scope or key.

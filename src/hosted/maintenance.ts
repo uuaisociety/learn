@@ -3,7 +3,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { backup } from "node:sqlite";
 import pkg from "../../package.json" with { type: "json" };
-import { connect, dbPath, directory, shred, transaction, users } from "./db.ts";
+import { closeDatabases, connect, dbPath, directory, openSnapshot, shred, transaction, users } from "./db.ts";
 import { metric, policy } from "./policy.ts";
 import { revoke } from "./tenant.ts";
 
@@ -22,6 +22,7 @@ export function sweepTemporary(now = Date.now(), uid?: string) {
 export function erase(uid: string) {
 	const filename = dbPath(uid);
 	revoke(uid);
+	closeDatabases(uid);
 	for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(filename + suffix, { force: true });
 	sweepTemporary(Date.now(), uid);
 }
@@ -39,6 +40,7 @@ export function expire(now = Date.now()) {
 				return rows.map(row => String(row.key_id)).filter(id => shred(db, id));
 			});
 			count += removed.length;
+			if (removed.length) closeDatabases(uid);
 			for (const id of removed) metric("session_expired", uid, id);
 		} finally { db.close(); }
 	}
@@ -90,8 +92,11 @@ export async function* backups() {
 		copying.add(temp);
 		try {
 			const file = path.join(temp, "snapshot.db");
-			const db = connect(uid);
-			try { await backup(db, file); } finally { db.close(); }
+			const { db, close } = openSnapshot(uid);
+			try {
+				await backup(db, file);
+				if (!db.isOpen) throw new Error("Snapshot revoked");
+			} finally { close(); }
 			const size = statSync(file).size;
 			const name = "users/" + uid + ".db";
 			if (name.length > 100) {
