@@ -1,6 +1,6 @@
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
-import { compactionInFlight, createChat, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
+import { compactionInFlight, createChat, hostedStorageResponse, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
 import type { ChatListItem } from "@/src/core";
 
 /** The session picker's list: record-derived summaries (phase, pending
@@ -20,6 +20,15 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+	try { return await createSession(req); }
+	catch (error) {
+		const response = hostedStorageResponse("/api/chats", error);
+		if (response) return response;
+		throw error;
+	}
+}
+
+async function createSession(req: Request) {
 	const body = (await req.json().catch(() => ({}))) as { title?: unknown; kind?: unknown; graphContext?: unknown } | null;
 	if (body === null) return Response.json({ error: "Invalid JSON body" }, { status: 400 });
 	const title = typeof body.title === "string" ? body.title : "";

@@ -8,7 +8,7 @@ function errorCode(error: unknown) {
 	}
 	switch (code) {
 		case "ENOSPC": case "EDQUOT": case "EROFS": case "EACCES": case "EPERM":
-		case "SQLITE_READONLY": case "SQLITE_FULL": case "ERR_SQLITE_ERROR":
+		case "SQLITE_READONLY": case "SQLITE_FULL": case "SQLITE_IOERR": case "ERR_SQLITE_ERROR":
 		case "ERR_STREAM_PREMATURE_CLOSE": case "ECONNRESET": case "ENOENT": case "EMFILE":
 			return code;
 		default: return "UNKNOWN";
@@ -17,7 +17,7 @@ function errorCode(error: unknown) {
 
 export function storageFailure(error: unknown) {
 	return ["ENOSPC", "EDQUOT", "EROFS", "EACCES", "EPERM", "SQLITE_READONLY", "SQLITE_FULL",
-		"SQLITE_8", "SQLITE_13", "SQLITE_14", "SQLITE_IOERR_WRITE", "SQLITE_IOERR_SHMSIZE"].includes(errorCode(error));
+		"SQLITE_8", "SQLITE_IOERR", "SQLITE_10", "SQLITE_13", "SQLITE_14", "SQLITE_IOERR_WRITE", "SQLITE_IOERR_SHMSIZE"].includes(errorCode(error));
 }
 
 // Neither raw paths (including ids) nor exception fields are safe log strings.
@@ -37,4 +37,11 @@ export function reportFailure(path: string, info: ReturnType<typeof failureInfo>
 	return info.storage
 		? { code: "uuais_storage", message: "We can't save right now. Please try again later." }
 		: { code: "uuais_internal", message: "Something went wrong. Please try again." };
+}
+
+// Next's compression middleware can commit a bare 500 before the Node
+// entry's end hook runs. Return a complete response while we have the cause.
+export function hostedStorageResponse(path: "/api/chat" | "/api/chats", error: unknown) {
+	if (process.env.UUAIS_HOSTED !== "1" || !storageFailure(error)) return;
+	return Response.json({ error: reportFailure(path, failureInfo(error)) }, { status: 500 });
 }

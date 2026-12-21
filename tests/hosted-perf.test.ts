@@ -73,6 +73,14 @@ test("shredding closes cached connections and erasure revokes leases and removes
 	});
 });
 
+test("storage errors include filesystem failures and primary and extended SQLite I/O codes", () => {
+	for (const code of ["EROFS", "ENOSPC", "SQLITE_FULL", "SQLITE_READONLY", "SQLITE_IOERR"])
+		assert.ok(storageFailure({ code }), code);
+	for (const errcode of [8, 13, 10, 266, 778, 4874])
+		assert.ok(storageFailure({ code: "ERR_SQLITE_ERROR", errcode }), String(errcode));
+	assert.equal(storageFailure({ code: "ERR_SQLITE_ERROR", errcode: 19 }), false);
+});
+
 test("read-only directory with checkpointed WAL and no sidecars supports cold reads and recovery", () => {
 	const file = dbPath("bob");
 	as("bob", () => write("settings", "0", "before"));

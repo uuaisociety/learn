@@ -1,3 +1,4 @@
+import { hostedStorageResponse } from "../hosted/errors.ts";
 import { takeInstruction } from "../hosted/safety.ts";
 import { attachUpload } from "../hosted/uploads.ts";
 import { classify } from "../hosted/provider.ts";
@@ -259,6 +260,13 @@ setJobRespawn((jobId) => void jobRunner.runJob(jobId));
 // built in this composition root, so the seam is installed here — the
 // tools read it fresh per call (allowed folders + the app's private paths).
 setFileAccessPolicy(fileAccessPolicy);
+
+function writeAheadFailure(chatId: string, error: unknown) {
+	const response = hostedStorageResponse("/api/chat", error);
+	if (response) return response;
+	console.error(`[chat ${chatId}] write-ahead persist failed:`, error);
+	return new Response("Your input could not be saved. Please try again.", { status: 500 });
+}
 
 /** The route-facing entry: parse {chatId, input} and run one turn. */
 export async function handleChatRequest(
@@ -669,8 +677,7 @@ export async function handleChatInput(
 		const merged = [...record.messages, ...appends];
 		try { stores.chatStore.saveMessages(chatId, merged, writeOptions); inputSaved = true; }
 		catch (err) {
-			console.error(`[chat ${chatId}] write-ahead persist failed:`, err);
-			return new Response("Your input could not be saved. Please try again.", { status: 500 });
+			return writeAheadFailure(chatId, err);
 		}
 		emit("record-changed", { chatId });
 		return settledTurnResponse(); // the cheap terminal — no beginTurn, no turn
@@ -740,8 +747,7 @@ export async function handleChatInput(
 			inputSaved = true;
 		}
 	} catch (err) {
-		console.error(`[chat ${chatId}] write-ahead persist failed:`, err);
-		return new Response("Your input could not be saved. Please try again.", { status: 500 });
+		return writeAheadFailure(chatId, err);
 	}
 	// Visibility bookkeeping is not the canonical save. Its failure must
 	// neither misreport a saved input as lost nor prevent the turn running.

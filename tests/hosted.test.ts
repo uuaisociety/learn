@@ -46,6 +46,8 @@ const { attachUpload } = await import("../src/hosted/uploads.ts");
 const { commitFindings } = await import("../src/hosted/graph-merge.ts");
 const { registerJobAbort, fireJobAbort } = await import("../src/agent/subagents/aborts.ts");
 const { acquireNativeWorkerRequest } = await import("../src/agent/worker-request-admission.ts");
+const { POST: createSession } = await import("../app/api/chats/route.ts");
+const { POST: sendTurn } = await import("../app/api/chat/route.ts");
 const { GET: listJobs } = await import("../app/api/jobs/route.ts");
 const { GET: streamChat } = await import("../app/api/chats/[id]/stream/route.ts");
 const { GET: getChat } = await import("../app/api/chats/[id]/route.ts");
@@ -314,6 +316,30 @@ test("isolates sessions, side threads, snapshots, jobs, graph, settings, plugins
 		assert.ok(event, uid);
 		assert.deepEqual(Object.keys(event.body).sort(), ["ts", "type", "uid"]);
 	}
+});
+
+test("read-only SQLite returns safe storage JSON for chat creation and turn persistence", async t => {
+	const log = t.mock.method(console, "error", () => {});
+	await as("alice", async () => {
+		const chatId = chatStore.createChat("Read-only").id;
+		for (const [path, post, body] of [
+			["/api/chats", createSession, { title: "Private title" }],
+			["/api/chat", sendTurn, { chatId, input: { type: "text", text: "Private text" } }],
+		] as const) {
+			// A failed write evicts the handle, so set query_only for each route.
+			access(db => db.exec("PRAGMA query_only=ON"));
+			assert.ok(chatStore.getChat(chatId));
+			const response = await post(new Request("http://app" + path, { method: "POST", body: JSON.stringify(body) }));
+			assert.equal(response.status, 500);
+			assert.match(response.headers.get("content-type")!, /application\/json/);
+			assert.deepEqual(await response.json(), {
+				error: { code: "uuais_storage", message: "We can't save right now. Please try again later." },
+			});
+		}
+		assert.equal(isTurnRunning(chatId), false);
+		assert.deepEqual(chatStore.getChat(chatId)!.messages, []);
+		assert.doesNotMatch(JSON.stringify(log.mock.calls.map(c => c.arguments)), /Private|chat_|alice/);
+	});
 });
 
 test("gateway-only tutor stream settles after the request and advertises no file or job tools", async () => {
