@@ -57,5 +57,5 @@ export function studentGraph(maxAgeMs = 5 * 60_000): Promise<GraphSnapshot | nul
 /** Drop the cached read: the tutorial serves its own scripted map while it is
  *  open, and neither map may be shown as the other afterwards. */
 export function forgetStudentGraph(): void {
-	cached = null;
+	invalidate(); // also orphans any read already in flight
 }
