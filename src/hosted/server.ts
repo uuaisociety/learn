@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import next from "next";
+import { atlas } from "./atlas.ts";
 import { checkSecrets, hosted } from "./auth.ts";
 import { directory } from "./db.ts";
 import { guarded } from "./entry.ts";
@@ -24,4 +25,6 @@ function maintenance() {
 }
 maintenance();
 setInterval(maintenance, 300_000).unref();
+// Build the shared course-atlas search index once, before the first student needs it.
+void atlas().catch(() => console.warn("Course data unavailable"));
 createServer(guarded(app.getRequestHandler())).listen(port, hostname);
