@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["next-env.d.ts", "app/**/*.ts", "app/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "src/**/*.ts", "lib/**/*.ts", "*.ts", ".next/types/**/*.ts"],
+  "include": ["next-env.d.ts", "app/**/*.ts", "app/**/*.tsx", "components/**/*.ts", "components/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", "lib/**/*.ts", "*.ts", ".next/types/**/*.ts"],
   "exclude": ["node_modules", "dist", "tmp", "plugins", "tests"]
 }

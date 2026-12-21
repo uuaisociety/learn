@@ -10,6 +10,9 @@ import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { LearnerImageStrip, useLearnerImageClipboard, type LearnerImageClipboard } from "./learner-image-clipboard";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
 
+/** A replacement attachment control: its button and an optional strip above the input row. */
+export interface ComposerAttach { button: React.ReactNode; strip?: React.ReactNode }
+
 /**
  * The chat composer — content row ONLY (the persistent rounded shell lives in
  * the chat view's overlay, so the shell can later morph chat → question
@@ -64,6 +67,7 @@ export function ChatSessionComposer({
 	onNext,
 	pendingInput = false,
 	clipboard,
+	attach,
 }: {
 	busy: boolean;
 	value: string;
@@ -81,6 +85,8 @@ export function ChatSessionComposer({
 	onNext?: () => void;
 	pendingInput?: boolean;
 	clipboard?: LearnerImageClipboard;
+	/** Hosted builds: the upload control replaces the desktop file-path button. */
+	attach?: ComposerAttach;
 }) {
 	const [draft, setDraft] = useState(value);
 	useLayoutEffect(() => { setDraft(value); }, [revision, value]);
@@ -106,6 +112,7 @@ export function ChatSessionComposer({
 			nextProblem={nextProblem}
 			onNext={onNext}
 			clipboard={clipboard}
+			attach={attach}
 		/>
 	);
 }
@@ -129,6 +136,7 @@ export function Composer({
 	defaultDropTarget = true,
 	fileInsertion = true,
 	clipboard,
+	attach,
 }: {
 	busy: boolean;
 	value: string;
@@ -164,6 +172,8 @@ export function Composer({
 	/** Learner composers paste by default. Chat retains its draft above the
 	 * morphing dock; the plugin-only composer explicitly opts out. */
 	clipboard?: LearnerImageClipboard | false;
+	/** Replaces the file-path button (hosted uploads); the strip sits above the row. */
+	attach?: ComposerAttach;
 }) {
 	const controller = useOptionalInteractionLayers();
 	const local = useLearnerImageClipboard(clipboard === undefined && !starting);
@@ -190,6 +200,7 @@ export function Composer({
 			}}
 		>
 			{images && <LearnerImageStrip clipboard={images} />}
+			{attach?.strip}
 			<div className="flex items-end gap-1.5">
 			<PathInput
 				ref={editorRef}
@@ -223,7 +234,7 @@ export function Composer({
 				autoFocus={autoFocus}
 				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 			/>
-			<AttachFilesButton editorRef={editorRef} />
+			{attach ? attach.button : <AttachFilesButton editorRef={editorRef} />}
 			{/* The button follows the text (owner report 2026-10-03): while
 				 a turn runs WITH text typed it stays the SEND affordance
 				 (click = steer — steering must be clickable, not Enter-only);
