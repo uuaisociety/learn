@@ -243,31 +243,18 @@ export function tourKeepSource(server: TutorialServer, now = Date.now()): Sessio
 
 // ── Scenes ──────────────────────────────────────────────────────────────────────
 
-const CAMERA_KEY = "lh.graph.camera.v1";
-
 function GraphScene({ server }: { server: TutorialServer }) {
-	// The map fits its view once, when it opens; after the lesson's new ideas arrive,
-	// open it again so they are all in view.
 	const [grown, setGrown] = useState(() => server.graphGrown());
 	useEffect(() => server.subscribe(signal => {
-		if (signal.type !== "graph-grown") return;
-		try { localStorage.removeItem(CAMERA_KEY); } catch { /* private mode */ }
-		setTimeout(() => setGrown(true), 600);
+		if (signal.type === "graph-grown") setGrown(true);
 	}), [server]);
-	// The map remembers its camera in this browser; the tour's map must not move the student's.
-	useLayoutEffect(() => {
-		let saved: string | null = null;
-		try { saved = localStorage.getItem(CAMERA_KEY); localStorage.removeItem(CAMERA_KEY); } catch { /* private mode */ }
-		const restore = () => { try { if (saved === null) localStorage.removeItem(CAMERA_KEY); else localStorage.setItem(CAMERA_KEY, saved); } catch { /* private mode */ } };
-		return () => { restore(); setTimeout(restore, 0); };
-	}, []);
 	return <div data-page-frame="" className="flex h-dvh min-w-0 flex-col">
 		<TopBar>
 			<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">Knowledge map</h1>
 			<div className="min-w-4 flex-1" aria-hidden="true" />
 		</TopBar>
 		<div data-testid="tour-graph" className="relative min-h-0 flex-1">
-			<main className="absolute inset-0"><GraphView key={grown ? "after" : "before"} /></main>
+			<main className="absolute inset-0"><GraphView tutorialGrown={grown} /></main>
 		</div>
 	</div>;
 }

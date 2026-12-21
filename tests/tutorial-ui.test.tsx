@@ -190,9 +190,15 @@ test("drives every step on the real components, with no AI call and no student w
 		await t.until("the map scene", () => !!t.doc.querySelector('[data-testid="tour-graph"]'));
 		assert.equal(t.doc.querySelector('[data-testid="import-notes"]'), null);
 		// The map's own chain table lists what it holds: the lesson's later ideas arrive after the extraction.
-		await act(async () => { await delay(1800); });
+		await t.until("Chains button", () => t.text().includes("Chains"));
+		stored.set("lh.graph.camera.v1", "another-tab");
 		await t.press("Chains");
 		await t.until("the grown map", () => /4 chains · 6 nodes/.test(t.text()) && t.text().includes("Why is the sky blue?"));
+
+		// The chain table stays open across the refit, even after the old remount delay.
+		await act(async () => { await delay(650); });
+		assert.match(t.text(), /4 chains · 6 nodes/);
+		assert.equal(stored.get("lh.graph.camera.v1"), "another-tab");
 
 		// 7. Practice.
 		await t.next();

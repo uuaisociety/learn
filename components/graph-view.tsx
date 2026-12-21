@@ -953,12 +953,15 @@ export function observeNodeCardPosition(card: HTMLDivElement, container: HTMLDiv
 }
 
 export function GraphView({
+	tutorialGrown,
 	chainSelectOpen = false,
 	practiceSelection,
 	onPracticeSelectionChange,
 	onChainSelectClose,
 	folderFilterSlot,
 }: {
+	/** In the scripted tour, refit on growth without replacing the open chain table. */
+	tutorialGrown?: boolean;
 	/** Where the folder filter control portals: the home header's top-left
 	 *  chrome, after the sidebar toggle. Absent → no folder filter control. */
 	folderFilterSlot?: HTMLElement | null;
@@ -1119,7 +1122,7 @@ export function GraphView({
 		return () => {
 			cancelled = true;
 		};
-	}, [refreshTick]);
+	}, [refreshTick, tutorialGrown]);
 
 	// Notes import (the format-agnostic front door): file picker → POST
 	// /api/graph/import; the runs surface in the status chips below, and the
@@ -1336,7 +1339,7 @@ export function GraphView({
 		// corrupt → undefined → the renderer fits on first open, ever.
 		let initialCamera: { k: number; x: number; y: number } | null = null;
 		try {
-			const stored = localStorage.getItem(CAMERA_STORAGE_KEY);
+			const stored = tutorialGrown === undefined ? localStorage.getItem(CAMERA_STORAGE_KEY) : null;
 			if (stored) {
 				const parsed = JSON.parse(stored) as { k?: unknown; x?: unknown; y?: unknown };
 				if (
@@ -1399,11 +1402,12 @@ export function GraphView({
 				onCameraMove: (t) => {
 					setSelected(null);
 					setCtxNode(null);
-					persistCamera(t);
+					if (tutorialGrown === undefined) persistCamera(t);
 				},
 				// Live physics settled: persist the new rest state. Fire-and-
 				// forget — the next snapshot fetch carries the ledger anyway.
 				onCommit: (positions) => {
+					if (tutorialGrown !== undefined) return;
 					void fetch("/api/graph/positions", {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
@@ -1464,6 +1468,12 @@ export function GraphView({
 			fontFamily: getComputedStyle(document.body).fontFamily,
 		});
 	}, [snapshot, isEmpty, resolvedMode, colors]);
+
+	// The tutorial adds a scripted group of nodes. Reframe the existing canvas
+	// after setData so the table, its focus and the student's camera survive.
+	useEffect(() => {
+		if (tutorialGrown && snapshot) rendererRef.current?.fit();
+	}, [tutorialGrown, snapshot]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
 	// re-layout, no camera touch (the whole point of the new renderer).
