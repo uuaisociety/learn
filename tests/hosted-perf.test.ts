@@ -8,11 +8,11 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, afterEach, test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { access, closeDatabases, dbPath, evictIdle, read, snapshot, write } from "./db.ts";
-import { storageFailure } from "./errors.ts";
-import { backups, erase } from "./maintenance.ts";
-import { drain } from "./shutdown.ts";
-import { lease, Locked, withKey } from "./tenant.ts";
+import { access, closeDatabases, dbPath, evictIdle, read, snapshot, write } from "../src/hosted/db.ts";
+import { storageFailure } from "../src/hosted/errors.ts";
+import { backups, erase } from "../src/hosted/maintenance.ts";
+import { drain } from "../src/hosted/shutdown.ts";
+import { lease, Locked, withKey } from "../src/hosted/tenant.ts";
 
 mkdirSync("tmp", { recursive: true });
 const root = mkdtempSync(join(process.cwd(), "tmp", "perf-"));
@@ -22,8 +22,8 @@ Object.assign(process.env, {
 	UUAIS_HOSTED: "1", UUAIS_DATA_DIR: root,
 	UUAIS_GATEWAY_HMAC_SECRET: secret.toString("base64url"), UUAIS_APP_HMAC_SECRET: randomBytes(32).toString("base64url"),
 });
-const { guarded } = await import("./entry.ts");
-const { removeSession } = await import("./stores.ts");
+const { guarded } = await import("../src/hosted/entry.ts");
+const { removeSession } = await import("../src/hosted/stores.ts");
 afterEach(() => {
 	closeDatabases();
 	rmSync(join(root, "users"), { recursive: true, force: true });
