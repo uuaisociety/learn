@@ -82,3 +82,12 @@ The session top bar shows **Keep** (the pin route) and **Export** (the existing 
 | `GET /internal/backup` | Separate bearer token. Streams a tar of SQLite online snapshots named `users/<uid>.db`. No student keys are required. |
 
 The app expects `x-uuais-internal` signed over the exact path on internal routes other than backup. Requests to gateway policy, safety and event endpoints use the app secret. The hosted ZIP, pin and upload routes are served by the custom Node entry before the Next proxy.
+
+## Restore an export in desktop LearnHarness
+
+The original ZIP entries are for reading and archiving. Desktop reads session JSON under `chats/` and uses JSONL graph ledgers, a source map and wrapped positions. The ZIP now also includes that layout under `desktop/data/`. It duplicates the session and graph content, so allow space for both copies.
+
+1. Download your own export while unlocked. Keep the ZIP and extracted files private. They are unencrypted.
+2. Quit desktop LearnHarness. Back up the entire existing profile and move any existing `data` folder aside. This is a fresh restore. Merging folders could overwrite sessions or break graph references.
+3. Copy the extracted `desktop/data` folder to the LearnHarness profile as `data`. The usual parent directory is `~/Library/Application Support/LearnHarness` on macOS, `%APPDATA%\\LearnHarness` on Windows or `~/.config/LearnHarness` on Linux. For a source checkout, set `LH_DATA_DIR` to the absolute path of the extracted `desktop/data` folder.
+4. Open LearnHarness and check the sessions and knowledge map. Set up your own desktop model provider to continue lessons. Hosted account credentials, quotas and course enrolments do not transfer. The archive keeps separate copies of settings, courses, themes and derived uploads. Session transcripts and their snapshots travel with the chats.

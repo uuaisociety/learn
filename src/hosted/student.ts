@@ -6,6 +6,7 @@ import { joinPages } from "../agent/subagents/pdf-markdown.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import { hostedImage } from "./uploads.ts";
 import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions.ts";
+import { CURRENT_GRAPH_FORMAT_VERSION } from "../core/contracts/graph.ts";
 import { sessionMarkdown } from "../core/session-markdown.ts";
 import { emit } from "../core/events.ts";
 import { chatStore } from "../store/chats.ts";
@@ -18,17 +19,36 @@ import { sessionInfo } from "./stores.ts";
 import { currentUid } from "./tenant.ts";
 
 function* files(): Generator<[string, string]> {
-	yield ["README.txt", "LearnHarness export. These files contain your private learning history in plain text. Keep them safe.\n"];
+	yield ["README.txt", "LearnHarness export. These files contain your private learning history in plain text. Keep them safe.\nTo restore sessions and the knowledge map, quit LearnHarness and copy desktop/data into a fresh desktop profile. Back up existing data first. Do not merge directories. Configure your own model provider after opening the app.\n"];
 	for (const id of ids("chat")) {
 		const chat = chatStore.getChat(id);
 		if (!chat) continue;
-		yield ["sessions/" + id + ".json", JSON.stringify(chat)];
+		const json = JSON.stringify(chat);
+		yield ["sessions/" + id + ".json", json];
+		yield ["desktop/data/chats/" + id + ".json", json];
 		yield ["sessions/" + id + ".md", sessionMarkdown(chat.messages, {
 			title: chat.title, anchors: false, learnerRecord: true, createdAt: chat.createdAt,
 		})];
 	}
-	for (const id of ["nodes", "chains", "coverage", "checkpoints", "positions", "sources", "organization", "render"])
-		yield ["graph/" + id + ".json", JSON.stringify(read("graph", id) ?? (id === "positions" || id === "organization" || id === "render" ? {} : []))];
+	// Preserve the contract's original JSON files alongside the desktop layout.
+	const graph = "desktop/data/graph/";
+	yield [graph + "format.json", JSON.stringify({ version: CURRENT_GRAPH_FORMAT_VERSION })];
+	for (const id of ["nodes", "chains", "coverage", "checkpoints"]) {
+		const rows = read<unknown[]>("graph", id) ?? [];
+		yield ["graph/" + id + ".json", JSON.stringify(rows)];
+		yield [graph + (id === "checkpoints" ? "sessions" : id) + ".jsonl", rows.map(row => JSON.stringify(row) + "\n").join("")];
+	}
+	const positions = read("graph", "positions") ?? {};
+	yield ["graph/positions.json", JSON.stringify(positions)];
+	yield [graph + "positions.json", JSON.stringify({ positions, updatedAt: new Date().toISOString() })];
+	const sources = read<{ id: string }[]>("graph", "sources") ?? [];
+	yield ["graph/sources.json", JSON.stringify(sources)];
+	yield [graph + "sources.json", JSON.stringify(Object.fromEntries(sources.map(source => [source.id, source])))];
+	for (const [id, file] of Object.entries({ organization: "source-organization", render: "render-settings" })) {
+		const value = read("graph", id);
+		yield ["graph/" + id + ".json", JSON.stringify(value ?? {})];
+		if (value) yield [graph + file + ".json", JSON.stringify(value)];
+	}
 	for (const kind of ["theme", "upload"] as const) {
 		for (const id of ids(kind)) yield [kind + "s/" + id + ".json", JSON.stringify(read(kind, id))];
 	}
