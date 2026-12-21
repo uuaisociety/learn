@@ -67,6 +67,18 @@ const spy: typeof fetch = async (input, init) => {
 // The map notices a finished extraction only after its 250 ms status debounce.
 const fast = { turnMs: 20, sideMs: 20, extractMs: 400 };
 const stored = new Map<string, string>();
+function seedLayouts() {
+	const views = ["tutorial", "tutorial-practice", "chat_real"].map(id => ({
+		key: ["session", id], layout: { entries: [], active: null, recent: [], visible: false, width: 300 },
+	}));
+	stored.set("lh:right-panel-layout", JSON.stringify({ version: 1, views }));
+}
+function assertTourCleared() {
+	assert.equal(stored.has(TOUR_STEP_KEY), false);
+	const saved = JSON.parse(stored.get("lh:right-panel-layout")!);
+	assert.deepEqual(saved.views.map((view: { key: string[] }) => view.key), [["session", "chat_real"]]);
+}
+
 async function mountTour(options: { chooseCourse?: boolean } = {}) {
 	const pushed: string[] = [];
 	const downloads: string[] = [];
@@ -136,6 +148,7 @@ test("drives every step on the real components, with no AI call and no student w
 	const before = await records();
 	network = [];
 	stored.clear();
+	seedLayouts();
 	const t = await mountTour();
 	try {
 		// 1. Welcome, over the opening of the scripted lesson.
@@ -175,6 +188,7 @@ test("drives every step on the real components, with no AI call and no student w
 		await t.next();
 		await t.at("graph");
 		await t.until("the map scene", () => !!t.doc.querySelector('[data-testid="tour-graph"]'));
+		assert.equal(t.doc.querySelector('[data-testid="import-notes"]'), null);
 		// The map's own chain table lists what it holds: the lesson's later ideas arrive after the extraction.
 		await act(async () => { await delay(1800); });
 		await t.press("Chains");
@@ -188,6 +202,7 @@ test("drives every step on the real components, with no AI call and no student w
 		// 8. Upload: read locally, then sent with the next message, which the tour answers.
 		await t.next();
 		await t.at("upload");
+		assert.equal(t.doc.querySelector('[data-testid="model-control"], [data-testid="dictation-toggle"], [data-testid="attach-files"]'), null);
 		const input = await (async () => { await t.until("the upload control", () => !!t.doc.querySelector('[data-testid="upload-input"]')); return t.doc.querySelector<HTMLInputElement>('[data-testid="upload-input"]')!; })();
 		await act(async () => {
 			Object.defineProperty(input, "files", { configurable: true, get: () => [new File(["Rayleigh scattering notes"], "notes.md")] });
@@ -213,7 +228,7 @@ test("drives every step on the real components, with no AI call and no student w
 		assert.match(t.text(), /Start your first lesson from the home page/);
 		await t.press("Go to the home page");
 		assert.deepEqual(t.pushed, ["/"]);
-		assert.equal(stored.has(TOUR_STEP_KEY), false, "a finished tour starts over next time");
+		assertTourCleared();
 	} finally { await t.close(); }
 
 	// Only reads went past the transport; the student's records are unchanged.
@@ -225,6 +240,7 @@ test("drives every step on the real components, with no AI call and no student w
 
 test("Next does each step for the student, Back returns, and a reload resumes", async () => {
 	stored.clear();
+	seedLayouts();
 	network = [];
 	let t = await mountTour();
 	try {
@@ -244,6 +260,7 @@ test("Next does each step for the student, Back returns, and a reload resumes", 
 		await t.at("predict");
 		await t.until("the predict question", () => t.text().includes("Which colour do you think it sends sideways the most?"));
 		await t.press("Skip tour");
+		assertTourCleared();
 		assert.deepEqual(t.pushed, ["/"]);
 	} finally { await t.close(); }
 	assert.deepEqual(network.filter(r => !r.startsWith("GET ")), []);

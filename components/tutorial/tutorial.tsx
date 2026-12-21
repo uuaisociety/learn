@@ -13,6 +13,8 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { rightPanelLayouts } from "@/components/right-panel-layout";
+import { clearOpeningPrompt } from "@/components/opening-prompt";
 import { Chat } from "@/components/chat";
 import { GraphView } from "@/components/graph-view";
 import { ServerEventsProvider } from "@/components/server-events";
@@ -170,6 +172,13 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 
 	const finish = useCallback(() => {
 		saveStep(null);
+		// The panel store caches all session keys in one localStorage record.
+		// Remove only the two scripted views through its live store.
+		for (const id of [TUTORIAL_CHAT_ID, PRACTICE_CHAT_ID]) {
+			rightPanelLayouts(document).update(["session", id], () => ({ entries: [], active: null, recent: [], visible: false }));
+			clearOpeningPrompt(id);
+			setPendingUpload(id, undefined);
+		}
 		setPhase("done");
 		if (handover?.kind === "course") setDialog(true);
 		else router.push((handover?.kind ?? (chooseCourse ? "choose" : "home")) === "choose" ? "/courses" : "/");

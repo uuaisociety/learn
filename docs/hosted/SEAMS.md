@@ -89,6 +89,7 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 - `src/hosted/entry.ts` lets Next apply its production cache policy only under `/_next/static/`. Check the header guard in Next's router on upgrades. `tests/hosted.test.ts` exercises the boundary and `scripts/smoke-hosted.mjs` checks the compiled response.
 - The hosted entry serves `/icon.svg` and `/favicon.ico` from `lib/uuais-mark.ts`, sharing the path with `components/hosted/uuais-mark.tsx`. Leave Next's desktop `app/icon.svg` untouched.
 - `components/sidebar.tsx` tracks hosted phone navigation, including draft mode changes, without saving phone toggles. `app/uuais.css` sizes the title and rename field within the session bar. `components/chat.tsx` keeps the Plan label accessible on narrow screens.
+- `components/sidebar.tsx` links to the tour beside Settings. `components/tutorial/tutorial.tsx` clears the two scripted session keys via the existing panel layout store and discards draft handoffs and uploads. `tests/tutorial-ui.test.tsx` covers finish and skip.
 
 ## New files
 
