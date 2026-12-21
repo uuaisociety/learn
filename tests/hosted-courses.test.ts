@@ -180,14 +180,21 @@ test("the tutor gets the plugin's instructions and tools, with the student's cou
 		first[uid] = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor")!.body;
 		assert.ok(first[uid], uid);
 	}
-	const shared = system(first.bob!);
+	const { hostedGuidance } = await import("../src/hosted/guidance.ts");
+	const guidance = "\n\n---\n\n" + hostedGuidance;
+	const withoutCourses = system(first.bob!);
+	const shared = withoutCourses.slice(0, -guidance.length);
 	const own = system(first.alice!);
+	assert.ok(withoutCourses.endsWith(guidance) && own.endsWith(guidance));
+	assert.match(guidance, /Studenthälsan.*Självmordslinjen.*90101.*112/);
+	assert.match(guidance, /cannot see, browse or check local files or folders.*only uploads shared in this session/);
+	assert.doesNotMatch(shared, /Studenthälsan|Självmordslinjen/);
 	assert.match(shared, /The Course selector holds official course syllabi/);
 	assert.doesNotMatch(shared, /chosen these courses/, "a student without courses gets only the shared text");
 	assert.ok(own.startsWith(shared), "alice's system prompt extends the shared prefix");
 	const lines = await as("alice", () => readCourses().enrolments.map(e => e));
 	assert.equal(lines.length, 1);
-	const tail = own.slice(shared.length);
+	const tail = own.slice(shared.length, -guidance.length);
 	assert.match(tail, /^\nThe learner has chosen these courses in the Course selector/);
 	assert.ok(tail.includes("[atlas:se/uu/1BG220@2024-VT]") && tail.includes("(1 outcomes shown so far)"));
 	assert.equal(tail, enrolmentText([`- ${lines[0]!.title} [atlas:se/uu/1BG220@2024-VT] (1 outcomes shown so far)`]));

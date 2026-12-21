@@ -1,3 +1,4 @@
+import { hostedGuidance } from "../hosted/guidance.ts";
 import { tutorPaused } from "../../lib/hosted-errors.ts";
 import { policy } from "../hosted/policy.ts";
 import { hostedStorageResponse } from "../hosted/errors.ts";
@@ -557,6 +558,7 @@ export async function handleChatInput(
 	// Hosted: no plugin host; the native Course selector contributes instead.
 	if (!buildAgent && process.env.UUAIS_HOSTED === "1") pluginContributions = (context, reserved) => {
 		const contributions = hostedCourseContributions(context, reserved);
+		contributions.instructions.push(hostedGuidance);
 		const instruction = takeInstruction(chatId);
 		if (instruction) contributions.instructions.push(instruction);
 		return contributions;

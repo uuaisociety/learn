@@ -1,3 +1,4 @@
+import { hostedGuidance } from "../hosted/guidance.ts";
 import { runDetached, tenantState } from "../hosted/tenant.ts";
 /** Combined side-question service: #487's durable, server-owned lifecycle
  * behind #451's floating companion. One thread per explanation/check segment.
@@ -432,5 +433,8 @@ async function productionEngineFor(record: ChatRecord): Promise<SideEngine | Res
 interface SideChatGlobal { __lhSideChatService?: SideChatService }
 export const sideChats: SideChatService = ((globalThis as typeof globalThis & SideChatGlobal).__lhSideChatService ??= createSideChatService({
 	chatStore: stores.chatStore, engineFor: productionEngineFor, cachedEngineFor: cachedNativeSideEngine, beforeAsk: awaitCompaction,
-	instructions: () => composeSideChatInstructions(effectiveSettings().agent.prompts),
+	instructions: () => {
+		const prompt = composeSideChatInstructions(effectiveSettings().agent.prompts);
+		return process.env.UUAIS_HOSTED === "1" ? prompt + "\n\n" + hostedGuidance : prompt;
+	},
 }));
