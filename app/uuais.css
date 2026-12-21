@@ -123,6 +123,11 @@ html.uuais .font-title {
 	letter-spacing: -0.028em;
 }
 
+/* Top-bar titles step down on phones, where 32px leaves room for two words. */
+@media (max-width: 47.99rem) {
+	html.uuais header .font-title.text-3xl { font-size: 24px; }
+}
+
 /* Teaching prose headings: tight, balanced (weight: Appearance, 600 hosted). */
 html.uuais .lh-prose :where(h1, h2, h3, h4, h5, h6, [data-lh-md-heading]) {
 	letter-spacing: -0.022em;
