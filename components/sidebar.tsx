@@ -857,6 +857,7 @@ function SessionsSidebar() {
 		<aside
 			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
+			inert={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
@@ -938,7 +939,7 @@ function SessionsSidebar() {
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70">Sessions</span>
+					<span className={cn("text-xs uppercase tracking-widest", process.env.LH_HOSTED === "1" ? "text-muted-foreground" : "text-muted-foreground/70")}>Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
 					<span className="relative flex-1">
 						<Input
@@ -993,7 +994,7 @@ function SessionsSidebar() {
 							}}
 							placeholder="Search…"
 							aria-label="Search sessions"
-							className="h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60"
+							className={cn("h-6 rounded-sm border-border bg-background pl-6 text-xs", process.env.LH_HOSTED === "1" ? "placeholder:text-muted-foreground" : "placeholder:text-muted-foreground/60")}
 						/>
 						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
 					</span>
@@ -1166,7 +1167,7 @@ function SessionsSidebar() {
 								if (target) setDeleting(target);
 								setCtxChatId(null);
 							}}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className={cn("flex items-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-accent hover:text-foreground", process.env.LH_HOSTED === "1" ? "text-muted-foreground" : "text-muted-foreground/80")}
 						>
 							Delete…
 						</button>
@@ -1215,7 +1216,7 @@ function SessionsSidebar() {
 							type="button"
 							data-testid="folder-ctx-delete"
 							onClick={() => deleteFolder(ctxFolderId)}
-							className="flex items-center rounded-lg px-2.5 py-1.5 text-left text-muted-foreground/80 transition-colors hover:bg-accent hover:text-foreground"
+							className={cn("flex items-center rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-accent hover:text-foreground", process.env.LH_HOSTED === "1" ? "text-muted-foreground" : "text-muted-foreground/80")}
 						>
 							Delete
 						</button>
