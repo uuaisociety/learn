@@ -114,6 +114,12 @@ before(async () => {
 		assert.equal(req.headers["x-uuais-data-key"], undefined);
 		assert.ok(!req.rawHeaders.includes(keys.alice.toString("base64url")));
 		const url = new URL(req.url!, "http://app");
+		if (url.pathname.startsWith("/_next/static/")) {
+			// Next sets its production static policy only when no header was supplied.
+			if (!res.hasHeader("Cache-Control")) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+			res.end();
+			return;
+		}
 		const id = url.pathname.split("/")[3]!;
 		const ctx = { params: Promise.resolve({ id }) };
 		const reqWeb = new Request(url);
@@ -155,6 +161,21 @@ test("strict gateway headers, time bounds, locked requests and closed route surf
 	assert.equal((await fetch(origin + "/api/chats", { headers: wrong })).status, 423);
 	for (const name of ["x-matched-path", "next-action", "x-middleware-rewrite"]) {
 		assert.equal((await fetch(origin + "/api/chats", { headers: { ...headers, [name]: "/api/keys" } })).status, 403);
+	}
+});
+
+test("only authenticated build assets inherit Next's immutable cache policy", async () => {
+	const headers = auth("alice");
+	for (const path of ["/_next/static/chunks/app/page-12345678.js", "/_next/static/media/abcd1234.woff2?v=1"]) {
+		for (const method of ["GET", "HEAD"]) {
+			const asset = await fetch(origin + path, { method, headers: { "x-uuais-identity": headers["x-uuais-identity"] } });
+			assert.equal(asset.status, 200);
+			assert.equal(asset.headers.get("cache-control"), "public, max-age=31536000, immutable");
+		}
+		assert.equal((await fetch(origin + path)).headers.get("cache-control"), "private, no-store");
+	}
+	for (const path of ["/", "/api/chats", "/api/hosted/courses/state"]) {
+		assert.match((await fetch(origin + path, { headers })).headers.get("cache-control") ?? "", /no-store/, path);
 	}
 });
 

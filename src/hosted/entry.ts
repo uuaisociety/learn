@@ -50,6 +50,9 @@ export function guarded(handle: NextHandler) {
 			const asset = /^\/(?:_next\/static\/[\w./@~()[\]-]+|icon\.svg|favicon\.ico|fonts\/cmunbx\.ttf)$/.test(staticPath);
 			if (asset && safeRead && !rawPath.startsWith("/api/")) {
 				scrubKey(req);
+				// Let Next set immutable caching only on actual build assets. A
+				// preset no-store suppresses its nextStaticFolder policy entirely.
+				if (rawPath.startsWith("/_next/static/")) res.removeHeader("Cache-Control");
 				return await handle(req, res);
 			}
 			const own = rawPath.startsWith("/api/hosted/");
@@ -86,7 +89,10 @@ export function guarded(handle: NextHandler) {
 			});
 		} catch {
 			if (res.headersSent || res.destroyed) res.destroy();
-			else await refuse(500, "Internal error");
+			else {
+				res.setHeader("Cache-Control", "private, no-store");
+				await refuse(500, "Internal error");
+			}
 		}
 	};
 }

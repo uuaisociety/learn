@@ -85,7 +85,7 @@ try {
 	const page = await (await request("/", "a")).text();
 	const script = page.match(/src="(\/_next\/static\/[^"]+\.js)"/);
 	assert.ok(script);
-	await request(script[1], "a");
+	assert.equal((await request(script[1], "a")).headers.get("cache-control"), "public, max-age=31536000, immutable");
 	await request("/settings", "a");
 	for (const url of ["/api/activity", "/api/models", "/api/graph", "/api/graph/status", "/api/graph/render-settings"])
 		await request(url, "a");

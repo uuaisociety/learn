@@ -86,6 +86,7 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 - `src/core/keyboard.ts` removes dictation, model and effort shortcuts from the hosted registry shared by Settings, the cheat sheet and keyboard dispatch.
 - `components/stats-bar.tsx` omits dictation and model controls. `components/chat.tsx` omits side dictation and keeps server errors out of desktop setup. `components/setup-cta.tsx` leaves model admission to the gateway.
 - `components/composer.tsx` keeps the supplied upload slot and skips the path picker. `tests/render-composer.test.tsx` checks both cases. `components/notes-import.tsx` hides file extraction in both graph views.
+- `src/hosted/entry.ts` lets Next apply its production cache policy only under `/_next/static/`. Check the header guard in Next's router on upgrades. `tests/hosted.test.ts` exercises the boundary and `scripts/smoke-hosted.mjs` checks the compiled response.
 
 ## New files
 
