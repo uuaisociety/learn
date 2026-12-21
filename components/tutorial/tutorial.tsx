@@ -148,6 +148,9 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 			setEpoch(e => e + 1);
 		}
 		if (target.id === "graph") { server.resetGraph(); setTimeout(() => server.growGraph(), 900); }
+		// The side question has had its moment: close it so it doesn't cover later steps.
+		if (TOUR_STEPS[stepRef.current]?.id === "side" && target.id !== "side")
+			document.querySelector<HTMLElement>('[aria-label="Close side conversation"]')?.click();
 		setStep(next);
 		saveStep(next);
 	}, [server]);
