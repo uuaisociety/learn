@@ -3,7 +3,8 @@ import { Zip, ZipPassThrough, strToU8 } from "fflate";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
 import { convertPdf } from "../agent/subagents/pdf-ops.ts";
 import { joinPages } from "../agent/subagents/pdf-markdown.ts";
-import { learnerImageFromBytes } from "../agent/tools/learner-image.ts";
+import { readBoundedJson } from "../server/custom-provider-body.ts";
+import { hostedImage } from "./uploads.ts";
 import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions.ts";
 import { sessionMarkdown } from "../core/session-markdown.ts";
 import { emit } from "../core/events.ts";
@@ -81,7 +82,7 @@ async function upload(request: Request, chatId: string) {
 			result = { ...info, markdown };
 		} else if (file.type.startsWith("image/")) {
 			if (file.size > MAX_LEARNER_IMAGE_BYTES) return failure(413);
-			const image = await learnerImageFromBytes(bytes, "upload", signal);
+			const image = await hostedImage(bytes, signal);
 			if (!sessionInfo(chatId)) return failure(404);
 			chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
 			result = { ...info, snapshotId: image.snapshotId };
@@ -109,8 +110,8 @@ export async function student(request: Request, path: string) {
 	const chatId = match[1]!;
 	if (!sessionInfo(chatId)) return failure(404);
 	if (match[2] === "pin" && !match[3] && request.method === "PUT") {
-		const body = await request.json().catch(() => null);
-		if (typeof body?.pinned !== "boolean") return failure(400);
+		const body = await readBoundedJson(request, 1024).catch(() => null);
+		if (!body || typeof body !== "object" || !("pinned" in body) || typeof body.pinned !== "boolean") return failure(400);
 		access(db => db.prepare("UPDATE records SET pinned=? WHERE kind='chat' AND id=?").run(Number(body.pinned), "chat:" + chatId));
 		emit("chats-changed", {});
 		return Response.json(sessionInfo(chatId));

@@ -1,3 +1,4 @@
+import { attachUpload } from "../hosted/uploads.ts";
 import { classify } from "../hosted/provider.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
@@ -274,6 +275,10 @@ export async function handleChatRequest(
 	if (!chatId) return Response.json({ error: "Unknown chat" }, { status: 404 });
 	let input: TurnInput;
 	try {
+		if (process.env.UUAIS_HOSTED === "1" && body.input && typeof body.input === "object" && "uploadId" in body.input) {
+			body.input = attachUpload(chatId, body.input);
+			if (!body.input) return Response.json({ error: "Unknown attachment" }, { status: 404 });
+		}
 		input = parseChatInput(body.input);
 	} catch (err) {
 		if (err instanceof ChatInputError) {

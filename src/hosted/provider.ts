@@ -45,6 +45,8 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 				...options, apiKey: "app", sessionId: chatId ?? undefined, reasoning: level === "off" ? undefined : level,
 				headers: { "x-uuais-app-auth": auth },
 				fetch: async (url, init) => {
+					const target = url instanceof Request ? url.url : String(url);
+					if (target !== gateway() + "/ai/v1/chat/completions") throw new Error("Unexpected inference destination");
 					const response = await fetch(url, { ...init, redirect: "error", cache: "no-store" });
 					if (response.status === 423) parkCurrent();
 					return response;

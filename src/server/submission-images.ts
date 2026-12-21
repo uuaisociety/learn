@@ -1,3 +1,4 @@
+import { hostedImage } from "../hosted/uploads.ts";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { PiEngine } from "../agent/models.ts";
 import { detectSupportedImageMimeType, processImage } from "../agent/image-processing/index.ts";
@@ -42,6 +43,11 @@ export async function prepareSubmissionImages(
 	const prepared: ImageContent[] = [];
 	for (const image of captured) {
 		try {
+			if (process.env.UUAIS_HOSTED === "1") {
+				const result = await hostedImage(image.bytes);
+				prepared.push({ type: "image", data: result.data, mimeType: result.mimeType });
+				continue;
+			}
 			const result = await processImage(image.bytes, image.mimeType, { resizeOptions });
 			if (!result.ok) throw new Error("Image processing failed");
 			// Processor hints are not learner text; only normalized image bytes
@@ -49,7 +55,7 @@ export async function prepareSubmissionImages(
 			prepared.push({ type: "image", data: result.data, mimeType: result.mimeType });
 		} catch {
 			throw new ChatInputError("Could not prepare the submitted image. Your input has been kept.");
-		}
+		} finally { if (process.env.UUAIS_HOSTED === "1") image.bytes.fill(0); }
 	}
 	return prepared;
 }
