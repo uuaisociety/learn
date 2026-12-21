@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { HostDialog } from "@/components/host-dialog";
 import { HostMarkdown } from "@/components/host-markdown";
 import { useServerEvent, useServerResync } from "@/components/server-events";
+import { clearOpeningPrompt } from "@/components/opening-prompt";
 import { SessionStarter } from "@/components/start-session";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
@@ -518,23 +519,37 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 	const [failure, setFailure] = useState("");
 	const [busy, setBusy] = useState(false);
 	const starter = useRef(new SessionStarter());
+	const pending = useRef<AbortController | null>(null);
+	useEffect(() => () => pending.current?.abort(), []);
+	const cancel = () => {
+		pending.current?.abort();
+		onClose();
+	};
 	const textarea = useRef<HTMLTextAreaElement>(null);
 	const start = async () => {
 		setFailure("");
 		const text = message.trim();
 		if (!text) return setFailure("Write an opening message first.");
 		setBusy(true);
+		const controller = new AbortController();
+		pending.current = controller;
+		const { signal } = controller;
 		try {
-			const target = await starter.current.start(kind === "practice" ? { title: text, kind: "practice" } : { title: text }, fetch);
+			const target = await starter.current.start(kind === "practice" ? { title: text, kind: "practice" } : { title: text }, fetch, undefined, [], signal);
 			const sessionId = target.slice("/chat/".length);
-			await api("linkSession", { sessionId, ref: subject.ref, term: subject.term, title: subject.title }).catch(() => {});
+			await api("linkSession", { sessionId, ref: subject.ref, term: subject.term, title: subject.title }, signal).catch(() => {});
+			if (signal.aborted) {
+				clearOpeningPrompt(sessionId);
+				return;
+			}
 			onStarted(target);
 		} catch (error) {
+			if (signal.aborted) return;
 			setFailure(errorText(error));
 			setBusy(false);
 		}
 	};
-	return <HostDialog open onClose={onClose} aria-label={heading} initialFocusRef={textarea}
+	return <HostDialog open onClose={cancel} aria-label={heading} initialFocusRef={textarea}
 		backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" }}
 		frame={<div tabIndex={-1} className="relative mx-4 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-lg outline-none" />}>
 		<div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-5">
@@ -543,11 +558,11 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 			<Textarea ref={textarea} aria-label="Opening message" rows={6} value={message} onChange={event => setMessage(event.target.value)} className="min-h-32 resize-y" />
 			{failure && <p role="alert" className="text-[0.8125rem] text-destructive">{failure}</p>}
 			<div className="mt-1 flex justify-end gap-1.5">
-				<Button variant="ghost" onClick={onClose}>Cancel</Button>
+				<Button variant="ghost" onClick={cancel}>Cancel</Button>
 				<Button disabled={busy} onClick={() => void start()}>{`Start ${label}`}</Button>
 			</div>
 		</div>
-		<button type="button" aria-label="Close dialog" title="Close" onClick={onClose}
+		<button type="button" aria-label="Close dialog" title="Close" onClick={cancel}
 			className="absolute right-2 top-2 z-10 size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 			<svg viewBox="0 0 16 16" className="mx-auto size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 		</button>

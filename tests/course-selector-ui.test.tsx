@@ -153,6 +153,18 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	await click(button(new RegExp(enrolment[0]!.title)));
 	await until("the course page again", () => text().includes("Remove from my courses"));
 
+	// Cancel during creation. Even a server that ignores abort cannot navigate or hand off a prompt.
+	await click(button("Study"));
+	const creation = Promise.withResolvers<Response>();
+	try {
+		globalThis.fetch = () => creation.promise;
+		await click(button("Start lesson"));
+		await click(button("Cancel"));
+		await act(async () => creation.resolve(Response.json({ id: "abandoned" })));
+		assert.deepEqual(pushed, []);
+		assert.equal(stored.has("lh.openingPrompt.abandoned"), false);
+	} finally { globalThis.fetch = request; }
+
 	await click(button("Study"));
 	const textarea = await (async () => { await until("the start dialog", () => !!document.querySelector("textarea")); return document.querySelector("textarea")!; })();
 	const term = enrolment[0]!.term;
