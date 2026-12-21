@@ -126,6 +126,19 @@ html.uuais .font-title {
 /* Top-bar titles step down on phones, where 32px leaves room for two words. */
 @media (max-width: 47.99rem) {
 	html.uuais header .font-title.text-3xl { font-size: 24px; }
+
+	/* Let the session name use the space left by the fixed actions, including
+	   during rename. The following desktop drag spacer is redundant here. */
+	html.uuais header:has([data-plugin-chrome-title]),
+	html.uuais header [data-top-bar-flow]:has([data-plugin-chrome-title]) { gap: 0.375rem; }
+	html.uuais header .font-title[data-plugin-chrome-title] {
+		flex: 1 1 0%;
+		min-width: 0;
+		max-width: none;
+		font-size: 1.125rem;
+	}
+	html.uuais header [data-plugin-chrome-title] + [aria-hidden="true"],
+	html.uuais header [data-phase][aria-hidden="true"] { display: none; }
 }
 
 /* Teaching prose headings: tight, balanced (weight: Appearance, 600 hosted). */

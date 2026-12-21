@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
@@ -119,6 +119,22 @@ export function useSidebar() {
 	return useContext(SidebarContext);
 }
 
+// Match the hosted sheet in app/uuais.css. Phone toggles are temporary and
+// must not overwrite the student's wide-screen preference.
+const PHONE = "(max-width: 47.99rem)";
+function HostedSidebarNavigation({ setOpen }: { setOpen: (open: boolean) => void }) {
+	const pathname = usePathname();
+	const search = useSearchParams();
+	useEffect(() => {
+		const phone = window.matchMedia(PHONE);
+		const resize = () => setOpen(!phone.matches && localStorage.getItem(STORAGE_KEY) !== "0");
+		if (phone.matches) setOpen(false);
+		phone.addEventListener("change", resize);
+		return () => phone.removeEventListener("change", resize);
+	}, [pathname, search, setOpen]);
+	return null;
+}
+
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		const bridge = window.lh?.chatgpt;
@@ -158,7 +174,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
 		const stored = localStorage.getItem(STORAGE_KEY);
 		// Default: open (first run introduces the sidebar).
-		setOpen(stored === null ? true : stored === "1");
+		setOpen(!(process.env.LH_HOSTED === "1" && window.matchMedia(PHONE).matches) && (stored === null || stored === "1"));
 		setMounted(true);
 		return () => off?.();
 	}, []);
@@ -188,7 +204,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			return;
 		}
 		setOpen((v) => {
-			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
+			if (process.env.LH_HOSTED !== "1" || !window.matchMedia(PHONE).matches) localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
 	}, [narrow, open]);
@@ -208,6 +224,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
 	return (
 		<SidebarContext.Provider value={{ open: open && !narrow, requestedOpen: open, toggle }}>
+			{process.env.LH_HOSTED === "1" && <HostedSidebarNavigation setOpen={setOpen} />}
 			{/* transitions gated on mount: no slide-in flash on page load */}
 			<div className={cn("flex h-dvh", mounted && "[&_.sidebar-motion]:transition-[width,margin,opacity]")}>{children}</div>
 		</SidebarContext.Provider>

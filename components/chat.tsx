@@ -2245,7 +2245,7 @@ export function Chat({
 								)}
 							>
 								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								Plan
+								{HOSTED ? <span className="max-sm:sr-only">Plan</span> : "Plan"}
 							</button>
 						</Hint>
 					)}
