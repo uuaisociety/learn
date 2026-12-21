@@ -107,7 +107,8 @@ export function startObservability() {
 		await Promise.all(sends);
 	}
 	// The interval is created at server startup, outside every tenant scope.
-	const timer = setInterval(() => void flush(), 5000).unref();
+	let inFlight: Promise<void> | undefined;
+	const timer = setInterval(() => { inFlight = flush(); }, 5000).unref();
 	const shared = globalThis as typeof globalThis & { __uuaisInference?: InferenceReporter };
 	shared.__uuaisInference = (start, status, input, output) => {
 		const count = (n: number) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
@@ -124,7 +125,7 @@ export function startObservability() {
 		async close() {
 			clearInterval(timer);
 			delete shared.__uuaisInference;
-			await flush();
+			await Promise.all([inFlight, flush()]);
 		},
 	};
 }

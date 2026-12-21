@@ -13,7 +13,7 @@ test("opt-in OTLP and error hook export only route groups, timing, statuses and 
 	delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 	delete process.env.UUAIS_ERROR_DSN;
 	assert.equal(startObservability(), undefined);
-	const received = new Map<string, string>();
+	const received = new Map<string, string[]>();
 	const collector = createServer(async (req, res) => {
 		const chunks = [];
 		for await (const chunk of req) chunks.push(chunk);
@@ -28,7 +28,9 @@ test("opt-in OTLP and error hook export only route groups, timing, statuses and 
 		assert.equal(req.headers["content-type"], "application/json");
 		assert.equal(req.headers["x-uuais-app-auth"], undefined);
 		assert.equal(req.headers.authorization, undefined);
-		received.set(req.url!, Buffer.concat(chunks).toString());
+		const batches = received.get(req.url!) ?? [];
+		batches.push(Buffer.concat(chunks).toString());
+		received.set(req.url!, batches);
 		res.end("{}");
 	});
 	collector.listen(0, "127.0.0.1");
@@ -63,14 +65,14 @@ test("opt-in OTLP and error hook export only route groups, timing, statuses and 
 	} finally { tenant.release(); await observer.close(); }
 	assert.equal(received.size, 3);
 	assert.doesNotMatch([...received.values()].join(""), /private-|x-uuais|authorization|prompt|header|uid|stack/i);
-	const spans = JSON.parse(received.get("/otel/v1/traces")!).resourceSpans[0].scopeSpans[0].spans;
+	const spans = received.get("/otel/v1/traces")!.flatMap(batch => JSON.parse(batch).resourceSpans[0].scopeSpans[0].spans);
 	assert.deepEqual(spans.map((s: { name: string }) => s.name), ["/api/chats", "/ai/v1/chat/completions"]);
 	assert.match(spans[0].traceId, /^[a-f0-9]{32}$/);
-	const metrics = JSON.parse(received.get("/otel/v1/metrics")!).resourceMetrics[0].scopeMetrics[0].metrics;
-	assert.equal(metrics[0].histogram.dataPoints.length, 2);
-	assert.equal(metrics[1].sum.dataPoints[0].asInt, "31");
-	assert.equal(metrics[2].sum.dataPoints[0].asInt, "7");
-	const { errors } = JSON.parse(received.get("/errors")!);
+	const metrics = received.get("/otel/v1/metrics")!.flatMap(batch => JSON.parse(batch).resourceMetrics[0].scopeMetrics[0].metrics);
+	assert.equal(metrics.flatMap(metric => metric.histogram?.dataPoints ?? []).length, 2);
+	assert.equal(metrics.find(metric => metric.name === "uuais.input_tokens").sum.dataPoints[0].asInt, "31");
+	assert.equal(metrics.find(metric => metric.name === "uuais.output_tokens").sum.dataPoints[0].asInt, "7");
+	const { errors } = JSON.parse(received.get("/errors")![0]!);
 	assert.deepEqual(errors, [{ route: "/api/chats", status: 500, durationMs: errors[0].durationMs }]);
 	received.clear();
 	delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
@@ -78,5 +80,5 @@ test("opt-in OTLP and error hook export only route groups, timing, statuses and 
 	await (await fetch(url + "/internal/users/private-uid/erase")).text();
 	await observer.close();
 	assert.deepEqual([...received.keys()], ["/errors"]);
-	assert.equal(JSON.parse(received.get("/errors")!).errors[0].route, "/internal/users");
+	assert.equal(JSON.parse(received.get("/errors")![0]!).errors[0].route, "/internal/users");
 });
