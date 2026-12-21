@@ -215,7 +215,7 @@ export function practiceTools(ctx: PracticeToolContext, gate: PracticeGate = cre
 		find: findTool,
 		grep: grepTool,
 		...(jobs?.research ? { research: jobs.research } : {}),
-		...(jobs ? { pdf: jobs.pdf! } : {}),
+		...(jobs?.pdf ? { pdf: jobs.pdf } : {}),
 		...(ctx.graph ? proberGraphTools(ctx.graph) : {}),
 		...(ctx.chatStore?.saveImageSnapshot
 			? { show_image: createShowImageTool({ chatId: ctx.chatId, chatStore: { saveImageSnapshot: ctx.chatStore.saveImageSnapshot.bind(ctx.chatStore) }, canAnnotate: false }) }

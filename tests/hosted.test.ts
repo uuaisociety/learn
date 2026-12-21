@@ -406,6 +406,34 @@ async function tutorTurn(id: string, input: { type: "text"; text: string } | { t
 	return as("alice", () => chatStore.getChat(id)!.messages);
 }
 
+test("hosted Practice starts and settles with problem and conclude but no desktop tools", async () => {
+	const id = await as("alice", () => chatStore.createChat("Calculus", "practice").id);
+	const messages = await tutorTurn(id, { type: "text", text: "lets practice calculus" });
+	assert.match(JSON.stringify(messages), /Hosted answer/);
+	const call = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor");
+	assert.ok(call);
+	const tools = (call.body.tools as { function: { name: string } }[]).map(t => t.function.name);
+	assert.ok(tools.includes("problem") && tools.includes("conclude"));
+	for (const name of ["read", "find", "grep", "ls", "pdf", "demo", "visual", "research", "show_image"]) {
+		assert.ok(!tools.includes(name), name);
+	}
+});
+
+test("filtered jobs stay absent before argument preparation even without policy toggles", async () => {
+	const { createProberTools } = await import("../src/agent/tools.ts");
+	const { practiceTools } = await import("../src/agent/tools/practice.ts");
+	await as("alice", () => {
+		const chatId = chatStore.createChat("Filtered jobs", "practice").id;
+		const jobs = { chatId, jobStore, spawn: () => assert.fail("unexpected job") };
+		const probe = createProberTools({ ...jobs, chatStore, deliver: () => {} });
+		const practice = practiceTools({ chatId, chatStore, jobs });
+		for (const tools of [probe, practice]) {
+			assert.ok(!("pdf" in tools) && !("research" in tools));
+			for (const tool of Object.values(tools)) assert.equal(typeof tool.prepareArguments, "function");
+		}
+	});
+});
+
 test("a real Pi quota response is a failed assistant message without a useful Retry", async () => {
 	quotaChat = await as("alice", () => chatStore.createChat("Quota").id);
 	try {

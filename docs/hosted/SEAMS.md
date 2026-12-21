@@ -82,6 +82,8 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 
 ### Hosted student controls
 
+- `src/agent/tools.ts` and `src/agent/tools/practice.ts` include only present job tools before argument preparation. Hosted `jobTools()` is empty, and Practice does not apply the prober’s settings toggles. Keep the final dispatch allowlist in place. `tests/hosted.test.ts` covers both registries and a Practice turn.
+
 - `components/settings/settings-dialog.tsx` limits navigation and deep links to student preferences and links to the gateway account page. `components/settings/appearance-section.tsx` retains graph rendering, hides policy-owned extraction settings and uses browser font fallback copy. `tests/settings-dialog-interaction.test.tsx` covers the hosted dialog.
 - `src/core/keyboard.ts` removes dictation, model and effort shortcuts from the hosted registry shared by Settings, the cheat sheet and keyboard dispatch.
 - `components/stats-bar.tsx` omits dictation and model controls. `components/chat.tsx` omits side dictation and keeps server errors out of desktop setup. `components/setup-cta.tsx` leaves model admission to the gateway.
