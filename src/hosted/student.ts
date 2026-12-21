@@ -9,7 +9,7 @@ import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions
 import { sessionMarkdown } from "../core/session-markdown.ts";
 import { emit } from "../core/events.ts";
 import { chatStore } from "../store/chats.ts";
-import { coursesRequest, emptyCourses } from "./courses.ts";
+import { coursesRequest, readCourses } from "./courses.ts";
 import { access, ids, read, write } from "./db.ts";
 import { stream } from "./maintenance.ts";
 import { metric, policy } from "./policy.ts";
@@ -32,7 +32,7 @@ function* files(): Generator<[string, string]> {
 		for (const id of ids(kind)) yield [kind + "s/" + id + ".json", JSON.stringify(read(kind, id))];
 	}
 	yield ["settings.json", JSON.stringify(read("settings", "0") ?? { version: 1 })];
-	yield ["courses.json", JSON.stringify(read("courses", "0") ?? emptyCourses())];
+	yield ["courses.json", JSON.stringify(readCourses())];
 }
 
 // fflate's pass-through entries let Node backpressure limit buffering to a

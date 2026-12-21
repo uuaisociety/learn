@@ -33,7 +33,7 @@ function courseDir(root: string, r: Ref): string {
 	return path.join(root, "data", r.country, r.owner, "courses", r.code);
 }
 
-export async function readCourse(root: string, r: Ref): Promise<{ record: CourseRecord; files: VersionFile[] } | null> {
+export async function readCourse(root: string, r: Ref): Promise<{ record: CourseRecord; files: VersionFile[]; dir: string } | null> {
 	for (const [dir, name] of [
 		[courseDir(root, r), "course.yaml"],
 		[path.join(root, "data", r.country, r.owner, "programs", r.code), "program.yaml"],
@@ -42,13 +42,13 @@ export async function readCourse(root: string, r: Ref): Promise<{ record: Course
 		if (!(await exists(file))) continue;
 		const record = await readYaml<CourseRecord>(file);
 		const names = await fs.readdir(path.join(dir, "syllabus")).catch(() => [] as string[]);
-		return { record, files: parseVersionFiles(names) };
+		return { record, files: parseVersionFiles(names), dir };
 	}
 	return null;
 }
 
-export async function readSyllabus(root: string, r: Ref, version: VersionFile): Promise<SyllabusRecord> {
-	return readYaml<SyllabusRecord>(path.join(courseDir(root, r), "syllabus", version.file));
+export async function readSyllabus(dir: string, version: VersionFile): Promise<SyllabusRecord> {
+	return readYaml<SyllabusRecord>(path.join(dir, "syllabus", version.file));
 }
 
 export async function readSchool(root: string, r: Ref): Promise<{ record: SchoolRecord; kind: "subject" | "course" } | null> {
@@ -159,7 +159,8 @@ export function atlas(): Promise<Atlas> {
 
 /** Without waiting: the loaded atlas, whether it is loading, and the last error. */
 export function atlasStatus(): { atlas: Atlas | null; loading: boolean; error: string | null } {
-	const entry = shared.__uuaisAtlas;
-	if (!process.env.UUAIS_ATLAS_DIR?.trim()) return { atlas: null, loading: false, error: UNAVAILABLE };
+	const root = process.env.UUAIS_ATLAS_DIR?.trim();
+	if (!root || !path.isAbsolute(root)) return { atlas: null, loading: false, error: UNAVAILABLE };
+	const entry = shared.__uuaisAtlas?.root === root ? shared.__uuaisAtlas : undefined;
 	return { atlas: entry?.done ?? null, loading: !!entry && !entry.done && !entry.error, error: entry?.error ?? null };
 }
