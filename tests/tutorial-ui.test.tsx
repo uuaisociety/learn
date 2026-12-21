@@ -200,7 +200,7 @@ test("drives every step on the real components, with no AI call and no student w
 		// 9. Countdown, Keep and Export, on the session's own controls.
 		await t.next();
 		await t.at("keep");
-		await t.until("the countdown", () => t.doc.querySelector('[data-testid="session-countdown"]')?.textContent === "Deletes in 5 days");
+		await t.until("the countdown", () => t.doc.querySelector('[data-testid="session-countdown"] span')?.textContent === "Deletes in 5 days");
 		await t.click(t.doc.querySelector<HTMLElement>('[data-testid="session-pin"]')!);
 		await t.until("kept", () => t.doc.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "true");
 		assert.equal(t.doc.querySelector('[data-testid="session-countdown"]'), null);

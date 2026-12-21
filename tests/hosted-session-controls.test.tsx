@@ -98,7 +98,7 @@ it("counts down from day 23, keeps and unkeeps through the pin route, and export
 	// Day 25: five days left.
 	await activity(id, Date.now() - 25 * DAY);
 	view = await mount(<HostedSessionControls chatId={id} />);
-	await until("the countdown", () => view.host.querySelector('[data-testid="session-countdown"]')?.textContent === "Deletes in 5 days");
+	await until("the countdown", () => view.host.querySelector('[data-testid="session-countdown"] span')?.textContent === "Deletes in 5 days");
 
 	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!.click(); });
 	await until("kept", () => view.host.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "true");
@@ -109,7 +109,7 @@ it("counts down from day 23, keeps and unkeeps through the pin route, and export
 
 	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-pin"]')!.click(); });
 	await until("unkept", () => view.host.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "false");
-	assert.equal(view.host.querySelector('[data-testid="session-countdown"]')?.textContent, "Deletes in 5 days");
+	assert.equal(view.host.querySelector('[data-testid="session-countdown"] span')?.textContent, "Deletes in 5 days");
 
 	await act(async () => { view.host.querySelector<HTMLElement>('[data-testid="session-export"]')!.click(); });
 	assert.deepEqual(downloads, [`/api/chats/${id}/markdown`]);

@@ -275,7 +275,7 @@ function CoachCard({ step, done, handover, onBack, onNext, onSkip }: {
 		// Phones: under the top bar. Tablets: top right. Wide screens, where the sidebar
 		// is open: over its lower part, clear of the lesson, the dock and side questions.
 		className={cn("fixed z-40 flex flex-col gap-2 rounded-xl border bg-card p-4 text-card-foreground shadow-lg",
-			"top-[4.25rem] right-2 left-2 sm:left-auto sm:right-4 sm:w-[22rem]",
+			"top-[4.25rem] left-2 w-[calc(100vw-1rem)] sm:left-auto sm:right-4 sm:w-[22rem]",
 			"lg:top-auto lg:right-auto lg:bottom-4 lg:left-3 lg:w-[16.75rem]")}>
 		<p className="m-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 			Tour · step {step + 1} of {TOUR_STEPS.length}

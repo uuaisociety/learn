@@ -115,20 +115,22 @@ export function HostedSessionControls({ chatId }: { chatId: string }) {
 	return <div data-testid="session-keep" className="flex shrink-0 items-center gap-1.5">
 		{days !== null && <span data-testid="session-countdown" className="flex shrink-0 items-center gap-1 text-xs font-medium uppercase tracking-wide text-warning">
 			<TimerIcon className="size-3.5" aria-hidden />
-			{countdownText(days)}
+			{/* Phones: just "5 days"; the full words stay for screen readers. */}
+			<span className="max-sm:sr-only">{countdownText(days)}</span>
+			<span aria-hidden="true" className="sm:hidden">{days <= 0 ? "Today" : days === 1 ? "1 day" : `${days} days`}</span>
 		</span>}
 		<Hint label={keep.pinned ? "Kept: this session won't be deleted. Click to stop keeping it" : "Keep this session, so it isn't deleted after a while without activity"} side="bottom">
 			<button type="button" data-testid="session-pin" aria-pressed={keep.pinned} disabled={busy} onClick={() => void toggle()}
 				className={cn(CHIP, keep.pinned ? "border-border bg-accent text-foreground" : "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
 				<PinIcon className={cn("size-3.5", keep.pinned && "text-primary")} aria-hidden />
-				{keep.pinned ? "Kept" : "Keep"}
+				<span className="max-sm:sr-only">{keep.pinned ? "Kept" : "Keep"}</span>
 			</button>
 		</Hint>
 		<Hint label="Export this session as Markdown" side="bottom">
 			<button type="button" data-testid="session-export" onClick={() => source.exportSession(chatId)}
 				className={cn(CHIP, "border-border/80 text-muted-foreground hover:border-border hover:text-foreground")}>
 				<DownloadIcon className="size-3.5" aria-hidden />
-				Export
+				<span className="max-sm:sr-only">Export</span>
 			</button>
 		</Hint>
 		<span role="status" className="sr-only">{notice}</span>
