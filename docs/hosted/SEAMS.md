@@ -8,8 +8,12 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 | `app/page.tsx` | 8 / 1 | Redirect the Setup hand-over (`?setup=course`, `?setup=tutorial&course=choose`) to the Course selector. |
 | `app/api/activity/abort/route.ts` | 5 / 1 | Check ownership before job, extraction or turn cancellation and refuse plugin-worker cancellation. |
 | `app/api/jobs/route.ts` | 2 / 1 | Return 404 for a chat outside the current account. |
+| `app/globals.css` | 7 / 5 | Move the radius ladder into the runtime `@theme`, so the UUAIS skin can set its corner scale (desktop values unchanged). |
+| `app/layout.tsx` | 12 / 2 | Load the UUAIS skin, mark `<html>` with `uuais`, pick UUAIS Paper or Ink from the `uuais-scheme` cookie, mount the scheme sync. |
 | `instrumentation.ts` | 1 / 0 | Skip desktop plugin and connection bootstrap. |
 | `components/sidebar.tsx` | 12 / 1 | Add the hosted-only Course selector entry next to Teaching and Practice. |
+| `components/lh-mark.tsx` | 3 / 0 | Show the UU AI Society mark instead of the LearnHarness mark. |
+| `components/settings/appearance.tsx` | 4 / 2 | Without a chosen theme, use the theme the layout resolved (hosted: by color scheme). |
 | `next.config.ts` | 14 / 4 | Select the hosted TS project, avoid standalone output and keep Node-only coverage code out of the browser barrel. Expose `LH_HOSTED` to client components for hosted-only entries. |
 | `package-lock.json` | 1 / 0 | The root entry lists `js-yaml` (no resolved package changes). |
 | `package.json` | 3 / 0 | Add hosted build and custom-server commands without changing existing scripts. Declare `js-yaml`, already installed through `electron-updater`, for the course-atlas reader. |
@@ -26,6 +30,8 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 | `src/agent/worker-request-admission.ts` | 19 / 4 | Record waiter ownership, bind ALS at queueing and skip students already using two permits. |
 | `src/core/events.ts` | 9 / 0 | Bind each subscriber to its emitting tenant without adding an identifier to the wire. |
 | `src/core/graph.ts` | 2 / 0 | Label a retained graph contribution after the chat expires. |
+| `src/core/settings.ts` | 5 / 3 | Hosted appearance defaults: sans titles, a 46rem transcript, 600-weight headings. |
+| `src/core/themes.ts` | 6 / 2 | List UUAIS Paper and Ink first in hosted builds. |
 | `src/server/chat-handler.ts` | 16 / 4 | Resolve an uploaded attachment, sign the correct model role, replace plugin contributions with the native Course selector's, start safety classification and pass session identity to turns. |
 | `src/server/compaction.ts` | 4 / 2 | Keep compaction in-flight state and detached keys per student. |
 | `src/server/desktop-access.ts` | 1 / 0 | Close the exceptional streamed plugin endpoint that bypasses Next proxy matching. |
@@ -41,6 +47,7 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 | `src/server/side-chat.ts` | 26 / 22 | Resolve side runs and settlement failures per student, hold a detached key and select the side role. |
 | `src/server/stores.ts` | 2 / 2 | Set hosted worker capacity and skip custom provider boot. |
 | `src/server/submission-images.ts` | 7 / 1 | Normalize inline images under the hosted upload policy before persistence. |
+| `src/server/theme-boot.ts` | 4 / 3 | Accept the theme for a record without one. |
 | `src/server/turn-liveness.ts` | 8 / 6 | Use per-user liveness and preparation owner maps, resolved at each call. |
 | `src/server/turn-runs.ts` | 3 / 0 | Scope stream handles and failure notices by uid. |
 | `src/store/auth.ts` | 2 / 0 | Return an empty local key map and refuse credential writes. |
@@ -70,7 +77,7 @@ The UI lives in `components/hosted/`, not `src/hosted/ui/`: the import law (`esl
 
 ## New files
 
-The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The native Course selector lives in `src/hosted/{atlas,courses}.ts`, `lib/hosted-courses.ts`, `components/course-selector.tsx` and `app/courses/page.tsx`; it imports the plugin's pure `atlas.ts`, `instructions.ts` and types, so plugin changes to those files reach hosted mode. The hosted build uses `tsconfig.hosted.json`. The executable checks are `tests/hosted.test.ts`, `tests/hosted-courses.test.ts`, `tests/course-selector-ui.test.tsx` and `scripts/smoke-hosted.mjs`.
+The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The native Course selector lives in `src/hosted/{atlas,courses}.ts`, `lib/hosted-courses.ts`, `components/course-selector.tsx` and `app/courses/page.tsx`; it imports the plugin's pure `atlas.ts`, `instructions.ts` and types, so plugin changes to those files reach hosted mode. The UUAIS look lives in `app/uuais.css` (scoped to `html.uuais`), `app/fonts/uuais/` (Instrument Sans and Martian Mono, SIL OFL), `src/core/uuais-themes.ts` (the UUAIS Paper and Ink themes, the same tokens as the gateway's `web/src/uuais-tokens.css`) and `components/hosted/{uuais-mark,uuais-scheme}.tsx`; `tests/uuais-themes.test.ts` checks hosted and desktop defaults and AA contrast. The hosted build uses `tsconfig.hosted.json`. The executable checks are `tests/hosted.test.ts`, `tests/hosted-courses.test.ts`, `tests/course-selector-ui.test.tsx` and `scripts/smoke-hosted.mjs`.
 
 ## Review on every upstream merge
 

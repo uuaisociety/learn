@@ -9,7 +9,10 @@
  * Replaces the "LH" wordmark text in the sidebar band (also the traffic-light
  * gutter's resident in the merged desktop chrome).
  */
+import { UuaisMark } from "@/components/hosted/uuais-mark";
+
 export function LhMark({ className = "" }: { className?: string }) {
+	if (process.env.LH_HOSTED === "1") return <UuaisMark className={className} />;
 	return (
 		<svg
 			viewBox="0 0 806 806"

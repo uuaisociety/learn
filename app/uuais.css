@@ -1,0 +1,252 @@
+/*
+ * UUAIS hosted skin: uuais.com's "Frosted Society Notebook" (uuais/DESIGN.md)
+ * over LearnHarness. Every rule is scoped to html.uuais, which only hosted
+ * builds set (app/layout.tsx), so desktop builds keep upstream's look.
+ *
+ * Colors come from the active theme (UUAIS Paper / UUAIS Ink by default,
+ * src/core/uuais-themes.ts); this file adds what a 12-color theme cannot
+ * carry: the fonts, the tight corner scale, hairlines, glass surfaces, the
+ * notebook backdrop and the motion curve. Derived values mix the theme's own
+ * variables, so a student's color overrides and other themes still apply.
+ *
+ * Keep this file selector-light: it restyles upstream markup that changes
+ * often. Prefer tokens and data attributes over component classes.
+ */
+
+/* Instrument Sans and Martian Mono, self-hosted (SIL OFL 1.1; licences in
+   app/fonts/uuais/). Latin, Latin Extended-A, Greek and math punctuation. */
+@font-face {
+	font-family: "UUAIS Instrument Sans";
+	src: url("./fonts/uuais/InstrumentSans-Variable.woff2") format("woff2");
+	font-weight: 400 700;
+	font-style: normal;
+	font-display: swap;
+}
+@font-face {
+	font-family: "UUAIS Instrument Sans";
+	src: url("./fonts/uuais/InstrumentSans-Italic-Variable.woff2") format("woff2");
+	font-weight: 400 700;
+	font-style: italic;
+	font-display: swap;
+}
+@font-face {
+	font-family: "UUAIS Martian Mono";
+	src: url("./fonts/uuais/MartianMono-Variable.woff2") format("woff2");
+	font-weight: 100 800;
+	font-style: normal;
+	font-display: swap;
+}
+
+html.uuais {
+	--uuais-sans: "UUAIS Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+	--uuais-mono: "UUAIS Martian Mono", ui-monospace, SFMono-Regular, monospace;
+	--ease-ios: cubic-bezier(0.32, 0.72, 0, 1);
+
+	/* Chrome, prose and titles share one family; the scale does the work.
+	   Appearance → Reading font still wins (it is set inline on <html>). */
+	--font-ui: var(--uuais-sans);
+	--font-mono: var(--uuais-mono);
+	--default-mono-font-family: var(--uuais-mono);
+	--font-prose: var(--uuais-sans);
+
+	/* The near-square corner scale: 3 / 4 / 6 / 8 / 12px. */
+	--radius: 6px;
+	--radius-sm: 3px;
+	--radius-md: 4px;
+	--radius-lg: 6px;
+	--radius-xl: 8px;
+	--radius-2xl: 12px;
+
+	--default-transition-timing-function: var(--ease-ios);
+	--default-transition-duration: 180ms;
+
+	/* Teaching prose: 16px on a 1.6 line, the uuais body rhythm. */
+	--lh-prose-leading: 1.6;
+	font-feature-settings: "kern", "calt";
+	text-rendering: optimizeLegibility;
+}
+
+/* Derived surfaces. Set on body so they override the theme's inline <html>
+   values for everything on the page, while still reading those values. */
+html.uuais body {
+	/* Hover and pressed fills: a whisper of ink over the card, not a gray step. */
+	--accent: color-mix(in oklab, var(--foreground) 5.5%, var(--card));
+	/* Form-field boundaries keep 3:1 against the page (WCAG 1.4.11). */
+	--input: color-mix(in oklab, var(--foreground) 42%, var(--background));
+	/* Glass: translucent card fill, a specular top edge, a soft lifted shadow. */
+	--uuais-glass: color-mix(in oklab, var(--card) 72%, transparent);
+	--uuais-glass-strong: color-mix(in oklab, var(--card) 86%, transparent);
+	--uuais-glass-filter: blur(24px) saturate(180%);
+	--uuais-specular: color-mix(in oklab, white 70%, transparent);
+	--uuais-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 5%, transparent),
+		0 12px 32px -8px color-mix(in oklab, var(--foreground) 12%, transparent);
+	--uuais-shadow-pop: 0 2px 4px color-mix(in oklab, var(--foreground) 8%, transparent),
+		0 24px 56px -12px color-mix(in oklab, var(--foreground) 22%, transparent);
+	/* The notebook: a 24px dot grid and a fine paper grain (gateway pages share it). */
+	--uuais-dot: color-mix(in oklab, var(--foreground) 7%, transparent);
+	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	/* Quieter transcript registers, mixed from opaque inks for AA on paper. */
+	--lh-transcript-heading: color-mix(in oklab, var(--foreground) 78%, var(--background));
+	--lh-transcript-quiet: color-mix(in oklab, var(--foreground) 70%, var(--background));
+}
+html.uuais.dark body {
+	--accent: color-mix(in oklab, var(--foreground) 7%, var(--card));
+	--input: color-mix(in oklab, var(--foreground) 38%, var(--background));
+	--uuais-glass: color-mix(in oklab, var(--card) 70%, transparent);
+	--uuais-glass-strong: color-mix(in oklab, var(--card) 88%, transparent);
+	--uuais-specular: color-mix(in oklab, white 10%, transparent);
+	--uuais-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.45);
+	--uuais-shadow-pop: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 56px -12px rgb(0 0 0 / 0.6);
+	--uuais-dot: color-mix(in oklab, var(--foreground) 6%, transparent);
+	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ── Type ───────────────────────────────────────────────────────────── */
+
+/* Upstream's chrome is set in mono (font-ui); here it is the sans, and mono
+   is kept for what is data: code, and the small uppercase labels. */
+html.uuais .font-ui { font-family: var(--uuais-sans); }
+html.uuais .font-mono { font-family: var(--uuais-mono); }
+html.uuais .lh-composer-fit { font-family: var(--uuais-sans); }
+
+/* The Data-versus-Prose rule: tracked uppercase labels are mono labels. */
+html.uuais .uppercase:is(.tracking-wide, .tracking-wider, .tracking-widest) {
+	font-family: var(--uuais-mono);
+	font-weight: 450;
+	font-size: 10.5px;
+	letter-spacing: 0.1em;
+}
+
+/* Titles: Instrument Sans semibold, set tight (uuais "title" and "headline"). */
+html.uuais .font-title {
+	font-weight: 600;
+	letter-spacing: -0.028em;
+}
+
+/* Top-bar titles step down on phones, where 32px leaves room for two words. */
+@media (max-width: 47.99rem) {
+	html.uuais header .font-title.text-3xl { font-size: 24px; }
+}
+
+/* Teaching prose headings: tight, balanced (weight: Appearance, 600 hosted). */
+html.uuais .lh-prose :where(h1, h2, h3, h4, h5, h6, [data-lh-md-heading]) {
+	letter-spacing: -0.022em;
+	text-wrap: balance;
+}
+html.uuais .lh-prose :where([data-streamdown="heading-1"], [data-streamdown="heading-2"]) { letter-spacing: -0.028em; }
+
+/* Long reading: keep a comfortable measure inside the full-width column. */
+html.uuais .lh-prose { text-wrap: pretty; }
+html.uuais .lh-prose :where(strong, b) { font-weight: 600; }
+
+/* KaTeX: Computer Modern sits large beside a sans with a modest x-height.
+   1.12em matches its x-height to Instrument Sans so inline maths reads as
+   part of the sentence; display maths keeps the same size. */
+html.uuais .lh-prose .katex { font-size: 1.12em; }
+
+/* Quotes: a 1px hairline, never a thick side-tab (uuais Don'ts). */
+html.uuais :is(blockquote[data-streamdown="blockquote"], .lh-prose.cm-content [data-lh-md-quote]) {
+	border-left-width: 1px;
+	border-left-color: color-mix(in oklab, var(--foreground) 28%, transparent);
+	font-style: italic;
+}
+
+/* Code: the mono at a slightly smaller size (Martian Mono runs wide). */
+html.uuais code[data-streamdown="inline-code"] { font-size: 0.8125em; }
+html.uuais [data-streamdown="code-block"] pre,
+html.uuais [data-streamdown="code-block"] code { font-size: 12px; line-height: 1.7; }
+html.uuais [data-streamdown="inline-code"],
+html.uuais [data-streamdown="code-block"],
+html.uuais [data-lh-md-code],
+html.uuais .lh-tool-payload { --lh-md-code-radius: 6px; }
+html.uuais :is([data-streamdown="inline-code"]) { border-radius: 3px; }
+
+/* Tables: tabular numerals, hairline rules. */
+html.uuais [data-streamdown="table"] { font-variant-numeric: tabular-nums; }
+
+/* ── Brand ──────────────────────────────────────────────────────────── */
+
+/* The UUAIS mark replaces upstream's square mark: let its link fit the name. */
+html.uuais a:has(> [data-uuais-mark]) { width: auto; padding-inline: 6px 10px; }
+html.uuais .uuais-mark { display: inline-flex; align-items: center; gap: 9px; }
+html.uuais .uuais-mark svg { width: 20px; height: 20px; flex: none; fill: #d52726; }
+html.uuais.dark .uuais-mark svg { fill: #f0423a; }
+html.uuais .uuais-mark-name {
+	font: 600 15px/1 var(--uuais-sans);
+	letter-spacing: -0.03em;
+	color: var(--foreground);
+}
+
+/* ── Browser surfaces ───────────────────────────────────────────────── */
+
+html.uuais ::selection { background: color-mix(in oklab, var(--lh-accent) 22%, transparent); }
+html.uuais :is(input, textarea, [contenteditable]) { caret-color: var(--lh-accent); }
+html.uuais :is(input[type="checkbox"], input[type="radio"], input[type="range"], progress) { accent-color: var(--lh-accent); }
+html.uuais a:where(:not([class])) { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+html.uuais * { scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent; }
+html.uuais ::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--foreground) 18%, transparent); border-radius: 3px; }
+
+/* Keyboard focus is always visible (WCAG 2.4.7): upstream removes outlines
+   app-wide, so hosted builds restore a Society Red ring wherever a control
+   does not draw its own focus-visible ring. Text fields show their caret;
+   tabindex="-1" targets (dialog titles, roving menu items) are moved to by
+   script and carry their own highlight. */
+html.uuais :focus-visible:not([class*="focus-visible:ring"]):not(textarea, [contenteditable], .cm-content, [tabindex="-1"]) {
+	outline: 2px solid color-mix(in oklab, var(--lh-accent) 75%, transparent);
+	outline-offset: 2px;
+}
+
+/* ── Surfaces ───────────────────────────────────────────────────────── */
+
+/* The page is paper with a fine grain. The knowledge graph sits on the
+   notebook's 24px dot grid; reading surfaces never do. */
+html.uuais body {
+	background-color: var(--background);
+	background-image: var(--uuais-grain);
+	background-size: 160px 160px;
+}
+html.uuais main:has(> * canvas, > canvas) {
+	background-image: radial-gradient(circle at 1px 1px, var(--uuais-dot) 1px, transparent 1.25px);
+	background-size: 24px 24px;
+}
+
+/* Floating surfaces are frosted glass: menus, popovers, tooltips, dialogs. */
+html.uuais :is([data-lh-menu-options], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper] > [data-slot], [role="dialog"]:not([data-lh-plain])) {
+	background-color: var(--uuais-glass-strong);
+	-webkit-backdrop-filter: var(--uuais-glass-filter);
+	backdrop-filter: var(--uuais-glass-filter);
+	box-shadow: inset 0 1px 0 var(--uuais-specular), var(--uuais-shadow-pop);
+}
+
+/* Phones and narrow windows: the open sidebar floats over the page as a
+   frosted sheet instead of squeezing the lesson into a sliver. */
+@media (max-width: 47.99rem) {
+	html.uuais aside[aria-hidden="false"]:not([data-right-panel]) {
+		position: fixed;
+		inset-block: 0;
+		left: 0;
+		z-index: 40;
+		box-shadow: var(--uuais-shadow-pop);
+	}
+	html.uuais aside[aria-hidden="false"]:not([data-right-panel]) > div {
+		background-color: color-mix(in oklab, var(--card) 92%, transparent);
+		-webkit-backdrop-filter: var(--uuais-glass-filter);
+		backdrop-filter: var(--uuais-glass-filter);
+	}
+}
+
+/* ── Motion ─────────────────────────────────────────────────────────── */
+
+/* Upstream's understated enters, on the iOS curve. */
+html.uuais :is(.dock-variant, .settings-dialog-pop, .lh-card-enter, .graph-chrome-fade-in) {
+	animation-timing-function: var(--ease-ios);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	html.uuais *,
+	html.uuais *::before,
+	html.uuais *::after {
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}

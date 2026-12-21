@@ -39,6 +39,7 @@ import { isSearchEngineId, type SearchEngineId } from "./search.ts";
 import { isDictationLanguage, isDictationEngineId, isGroqDictationModel, type DictationEngineId, type DictationLanguage, type GroqDictationModel } from "./dictation.ts";
 import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
+import { isHostedBuild } from "./uuais-themes.ts";
 import type { KeyAction } from "./keyboard.ts";
 
 /** The schema version this code understands. Bump ONLY for breaking shape
@@ -620,11 +621,12 @@ export const FACTORY_SETTINGS: FactorySettings = {
 		fontFamily: null, // Source Sans 3
 		proseFontSize: 16,
 		codeLigatures: false,
-		sessionNameSerif: true,
+		// UUAIS hosted builds: sans titles, a reading measure and semibold headings (uuais.com).
+		sessionNameSerif: !isHostedBuild(),
 		compactSessionList: false,
-		transcriptMaxWidth: null, // Full
+		transcriptMaxWidth: isHostedBuild() ? 46 : null, // Full
 		adaptiveQuestions: true,
-		mdRendering: { headingWeight: 900, boldColor: null, italicColor: null },
+		mdRendering: { headingWeight: isHostedBuild() ? 600 : 900, boldColor: null, italicColor: null },
 		expandByDefault: Object.fromEntries(
 			DISCLOSURE_KINDS.map((kind) => [kind, DISCLOSURES[kind].expandByDefault]),
 		) as Record<DisclosureKind, boolean>,
