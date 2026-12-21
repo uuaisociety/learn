@@ -1,5 +1,7 @@
 # UUAIS Learning System: CI and images for the hosted fork. Upstream's own workflows
-# (release, notify-website, discord-progress) are disabled in this repo's Actions settings.
+# (ci, release, notify-website, discord-progress) are disabled in this repo's Actions settings and are left
+# untouched, so the weekly upstream merge stays conflict-free. Every action used here is pinned to a full
+# commit SHA with its version in a comment (plan §13.9); Dependabot (github-actions) keeps the pins current.
 name: UUAIS hosted
 
 on:
@@ -10,12 +12,46 @@ on:
 
 permissions: { contents: read }
 
+concurrency:
+  group: uuais-hosted-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  # Plan §7: the app repo is public, so the private plan, eval and ops files must never land here.
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - run: bash .github/scripts/public-repo-guard.sh
+
+  # Dependency advisories. Blocking on pull requests and pushes. On the weekly schedule it only warns, so a
+  # newly published advisory cannot stop the weekly image rebuild that may be the very fix for it.
+  # It is deliberately not a dependency of the `image` job: a push that fixes an advisory must still ship.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: 24 }
+      - id: audit
+        run: npm audit --audit-level=high
+        continue-on-error: ${{ github.event_name == 'schedule' }}
+      - if: steps.audit.outcome == 'failure'
+        run: |
+          echo "::warning title=npm audit::high or critical advisories found (non-blocking on the weekly schedule)"
+          echo "npm audit found high or critical advisories; run it locally for details." >> "$GITHUB_STEP_SUMMARY"
+
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4            # pin to a commit SHA before going live (plan §13.9)
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with: { node-version: 24, cache: npm }
       - run: npm ci
       - run: npm run plugins:setup
@@ -31,31 +67,60 @@ jobs:
           NODE_ENV=test npx tsx --test tests/hosted-*.test.ts
       - run: npm --prefix plugins/course-selector test
 
+  # Build, push by commit SHA, then sign (cosign keyless, GitHub OIDC) and attach an SPDX SBOM attestation.
+  # `main` is a moving tag that only marks "newest" for the staging deploy script; the SHA tag is the identity.
   image:
-    needs: test
-    if: github.event_name != 'pull_request'
+    needs: [test, guard]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions: { contents: read, packages: write, id-token: write }
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - id: img
+        # GHCR names must be lowercase.
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/learn-app" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           file: Dockerfile.hosted
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/learn-app:${{ github.sha }}
+          tags: |
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
+            ${{ steps.img.outputs.name }}:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           provenance: true
           sbom: true
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+      - name: Sign the image (keyless)
+        env: { REF: "${{ steps.img.outputs.name }}@${{ steps.build.outputs.digest }}" }
+        run: cosign sign --yes "$REF"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          image: registry:${{ steps.img.outputs.name }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attach the SBOM as a signed attestation
+        env: { REF: "${{ steps.img.outputs.name }}@${{ steps.build.outputs.digest }}" }
+        run: cosign attest --yes --type spdxjson --predicate sbom.spdx.json "$REF"
 
   upstream-sync:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    permissions: { contents: write, pull-requests: write }
+    timeout-minutes: 15
+    permissions: { contents: write, pull-requests: write, issues: write }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        # Credentials stay persisted here on purpose: the job pushes the upstream-sync branch.
         with: { fetch-depth: 0 }
       - name: Merge upstream into upstream-sync and open a PR (a person reviews hosted seams, then merges)
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }

@@ -1,0 +1,26 @@
+# Plan §13.9: Dependabot for npm, GitHub Actions (keeps the SHA pins current) and Docker base images.
+# Weekly, on Tuesday, so it does not collide with the Monday upstream-sync PR. Minor and patch updates are
+# grouped to keep the PR count low; security updates still arrive as their own PRs.
+# Scope: the root package and the Course selector plugin, the only plugin the hosted build ships and tests.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: tuesday, time: "05:00", timezone: Europe/Stockholm }
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch: { update-types: [minor, patch] }
+  - package-ecosystem: npm
+    directory: /plugins/course-selector
+    schedule: { interval: weekly, day: tuesday, time: "05:00", timezone: Europe/Stockholm }
+    open-pull-requests-limit: 3
+    groups:
+      npm-minor-patch: { update-types: [minor, patch] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: tuesday, time: "05:00", timezone: Europe/Stockholm }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: tuesday, time: "05:00", timezone: Europe/Stockholm }
