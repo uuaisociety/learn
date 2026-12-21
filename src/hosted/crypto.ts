@@ -7,6 +7,8 @@ export function seal(key: Buffer, aad: string, bytes: Buffer) {
 	return Buffer.concat([Buffer.of(1), nonce, cipher.update(bytes), cipher.final(), cipher.getAuthTag()]);
 }
 
+export class AuthenticationError extends Error {}
+
 export function open(key: Buffer, aad: string, blob: Uint8Array) {
 	if (blob[0] !== 1 || blob.length < 29) throw new Error("Invalid sealed value");
 	const cipher = createDecipheriv("aes-256-gcm", key, blob.subarray(1, 13));
@@ -14,5 +16,5 @@ export function open(key: Buffer, aad: string, blob: Uint8Array) {
 	cipher.setAuthTag(blob.subarray(-16));
 	const clear = cipher.update(blob.subarray(13, -16));
 	try { cipher.final(); return clear; }
-	catch (error) { clear.fill(0); throw error; }
+	catch { clear.fill(0); throw new AuthenticationError("Invalid authentication tag"); }
 }

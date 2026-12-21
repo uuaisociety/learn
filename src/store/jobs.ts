@@ -95,7 +95,7 @@ function updateJob(id: string, patch: JobPatch): JobRecord | null {
 
 /** All jobs for a chat, newest activity first. */
 function listJobs(chatId: string): JobRecord[] {
-	if (hosted()) return ids("job", chatId).map(id => getJob(id)!).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt));
+	if (hosted()) return access(() => ids("job", chatId).map(id => getJob(id)!).sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)));
 	try {
 		fs.mkdirSync(JOBS_DIR, { recursive: true });
 		return fs

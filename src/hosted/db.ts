@@ -4,7 +4,7 @@ import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { validUid } from "./auth.ts";
 import { open, seal } from "./crypto.ts";
-import { unlocked } from "./tenant.ts";
+import { tenant, unlocked } from "./tenant.ts";
 
 export function directory(kind: "users" | "tmp") {
 	const root = process.env.UUAIS_DATA_DIR;
@@ -72,14 +72,23 @@ function keyFor(db: DatabaseSync, kind: KeyKind, id: string, create: boolean) {
 	} catch (error) { key.fill(0); throw error; }
 }
 
+// Reuse a transaction only for nested synchronous calls in the very same
+// request scope. Neither a database nor an unwrapped DEK survives a yield.
+const openTransactions = new WeakMap<object, DatabaseSync>();
+
 // Verify the account key before allowing a new record family to be created.
 // A wrong unlock must not create parallel key domains in an existing DB.
 export function access<T>(run: (db: DatabaseSync) => T): T {
-	const db = connect(unlocked().uid);
+	const { uid } = unlocked();
+	const scope = tenant.getStore()!;
+	const active = openTransactions.get(scope);
+	if (active) return run(active);
+	const db = connect(uid);
 	try {
 		return transaction(db, () => {
 			keyFor(db, "misc", "0", true).fill(0);
-			return run(db);
+			openTransactions.set(scope, db);
+			try { return run(db); } finally { openTransactions.delete(scope); }
 		});
 	} finally { db.close(); }
 }
@@ -110,7 +119,10 @@ export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions
 			database.prepare(`INSERT INTO records(id,kind,key_kind,key_id,content,size_bytes,updated_at,last_activity_at)
 				VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
 				content=excluded.content, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at,
-				last_activity_at=excluded.last_activity_at`).run(recordId, kind, family, keyId, content, clear.length, Date.now(), opts.activity ?? Date.now());
+				last_activity_at=max(records.last_activity_at,excluded.last_activity_at)`).run(recordId, kind, family, keyId, content, clear.length, Date.now(), opts.activity ?? Date.now());
+			if (kind === "upload") {
+				database.prepare("UPDATE records SET last_activity_at=? WHERE kind='chat' AND key_id=?").run(Date.now(), keyId);
+			}
 		} finally { clear.fill(0); }
 	} finally { key.fill(0); }
 }

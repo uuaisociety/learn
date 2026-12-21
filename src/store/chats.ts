@@ -1,5 +1,5 @@
 import { hosted } from "../hosted/auth.ts";
-import { ids, read, write } from "../hosted/db.ts";
+import { access, ids, read, write } from "../hosted/db.ts";
 import { sessionInfo, removeSession } from "../hosted/stores.ts";
 import { currentUid } from "../hosted/tenant.ts";
 import { metric } from "../hosted/policy.ts";
@@ -70,9 +70,9 @@ function publicChat(record: StoredChatWithSideResume): StoredChatRecord {
 }
 // Ordinary saves keep the Windows in-place fallback even if they carry a
 // resume reference forward. Native input, settlement and reference barriers do not.
-function writeChat(record: StoredChatWithSideResume, requireAtomic = false, create = false): void {
+function writeChat(record: StoredChatWithSideResume, requireAtomic = false, create = false, activity?: number): void {
 	if (hosted()) return write("chat", record.id, { ...record, version: CURRENT_CHAT_VERSION },
-		{ create, activity: Date.parse(record.updatedAt) });
+		{ create, activity: activity ?? Date.parse(record.updatedAt) });
 	writeFileAtomicSync(chatFile(record.id), JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t"), { allowInPlaceFallback: !requireAtomic });
 }
 
@@ -408,7 +408,8 @@ function updateSideChats(id: string, update: (threads: SideChatThread[]) => Side
 	});
 	if (stored.length > 0) record.sideChats = stored;
 	else delete record.sideChats;
-	writeChat(record, options?.nativeSettlement === true);
+	// A side exchange extends hosted retention without reordering the sidebar.
+	writeChat(record, options?.nativeSettlement === true, false, hosted() ? Date.now() : undefined);
 	return next;
 }
 
@@ -433,7 +434,7 @@ function saveSideAntigravityResume(id: string, thread: SideChatThread, expected:
 export const chatStore: ChatStore = {
 	createChat,
 	getChat,
-	listChats,
+	listChats: hosted() ? project => access(() => listChats(project)) : listChats,
 	saveAntigravityResume,
 	saveMessages,
 	saveImageSnapshot,
