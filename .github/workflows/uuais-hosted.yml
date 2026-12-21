@@ -60,7 +60,7 @@ jobs:
       - name: Merge upstream into upstream-sync and open a PR (a person reviews hosted seams, then merges)
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
-          git config user.name "uuais-learn-bot" && git config user.email "it@uuais.com"
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/amosblomqvist/learnharness.git
           git fetch upstream main
           git checkout -B upstream-sync origin/main
