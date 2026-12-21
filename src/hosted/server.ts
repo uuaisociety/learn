@@ -4,13 +4,15 @@ import { atlas } from "./atlas.ts";
 import { checkSecrets, hosted } from "./auth.ts";
 import { directory, evictIdle } from "./db.ts";
 import { guarded } from "./entry.ts";
-import { expire, sweepTemporary } from "./maintenance.ts";
+import { checkVolume, expire, sweepTemporary } from "./maintenance.ts";
+import { storageQuota } from "./quota.ts";
 import { drain, drainTimeout } from "./shutdown.ts";
 import { gateway, refreshPolicy } from "./policy.ts";
 
 if (!hosted()) throw new Error("Hosted entry requires UUAIS_HOSTED=1");
 // Refuse a partial deployment before accepting traffic or creating user databases.
 checkSecrets();
+storageQuota();
 gateway();
 directory("users");
 directory("tmp");
@@ -23,6 +25,7 @@ const poll = () => refreshPolicy().catch(() => console.warn("Hosted policy unava
 await poll();
 const polling = setInterval(poll, 60_000).unref();
 function maintenance() {
+	try { checkVolume(); } catch { console.warn("Hosted volume check failed"); }
 	try { sweepTemporary(); expire(); } catch { console.warn("Hosted maintenance failed"); }
 }
 maintenance();

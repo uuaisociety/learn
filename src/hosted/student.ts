@@ -11,7 +11,7 @@ import { emit } from "../core/events.ts";
 import { chatStore } from "../store/chats.ts";
 import { coursesRequest, readCourses } from "./courses.ts";
 import { access, ids, read, snapshot, write } from "./db.ts";
-import { storageFailure } from "./errors.ts";
+import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
 import { metric, policy } from "./policy.ts";
 import { sessionInfo } from "./stores.ts";
@@ -75,6 +75,7 @@ async function upload(request: Request, chatId: string) {
 		const id = randomUUID();
 		const info = { id, chatId, name: file.name, untrusted: true };
 		let result;
+		let image: Awaited<ReturnType<typeof hostedImage>> | undefined;
 		if (file.type === "application/pdf") {
 			const pdf = await convertPdf(bytes, Math.min(300, limits.maxPdfPages), { signal });
 			if (pdf.kind === "too-long") return failure(413);
@@ -84,9 +85,7 @@ async function upload(request: Request, chatId: string) {
 			result = { ...info, markdown };
 		} else if (file.type.startsWith("image/")) {
 			if (file.size > MAX_LEARNER_IMAGE_BYTES) return failure(413);
-			const image = await hostedImage(bytes, signal);
-			if (!sessionInfo(chatId)) return failure(404);
-			chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
+			image = await hostedImage(bytes, signal);
 			result = { ...info, snapshotId: image.snapshotId };
 		} else if (["text/plain", "text/markdown"].includes(file.type)) {
 			const markdown = new TextDecoder("utf8", { fatal: true }).decode(bytes).replaceAll("\r\n", "\n");
@@ -94,10 +93,14 @@ async function upload(request: Request, chatId: string) {
 			result = { ...info, markdown };
 		} else return failure(415);
 		if (!sessionInfo(chatId)) return failure(404);
-		write("upload", id, result, { chatId });
+		access(() => {
+			if (image) chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
+			write("upload", id, result, { chatId });
+		});
 		metric("upload_parsed", currentUid(), chatId);
 		return Response.json(result, { status: 201 });
 	} catch (error) {
+		if (error instanceof StorageQuotaExceeded) return quotaResponse();
 		if (storageFailure(error)) throw error;
 		return failure(error instanceof FormBodyLimitError ? 413 : 400);
 	} finally { if (bytes?.byteLength) bytes.fill(0); }

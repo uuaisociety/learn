@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync, statfsSync, statSync } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { backup } from "node:sqlite";
@@ -47,21 +47,35 @@ export function expire(now = Date.now()) {
 	return count;
 }
 
+function volumeUsage() {
+	const { blocks, bsize, bavail } = statfsSync(directory("users"));
+	return { totalBytes: blocks * bsize, availableBytes: bavail * bsize };
+}
+
+export function checkVolume(volume = volumeUsage()) {
+	if (volume.totalBytes && volume.availableBytes <= volume.totalBytes * 0.2)
+		console.warn("Hosted data volume at least 80% full", volume);
+}
+
 function stats() {
 	const files = users();
 	const sessions = { active: 0, expiring: 0, pinned: 0 };
-	let totalBytes = 0;
+	let totalBytes = 0, maxBytes = 0;
 	const cutoff = Date.now() - ((policy()?.sessions.expireDays ?? Infinity) - 7) * DAY;
 	for (const uid of files) {
 		const filename = dbPath(uid);
-		for (const suffix of ["", "-wal", "-shm"]) if (existsSync(filename + suffix)) totalBytes += statSync(filename + suffix).size;
+		let bytes = 0;
+		for (const suffix of ["", "-wal", "-shm", "-journal"]) bytes += statSync(filename + suffix, { throwIfNoEntry: false })?.size ?? 0;
+		totalBytes += bytes;
+		maxBytes = Math.max(maxBytes, bytes);
 		const db = connect(uid);
 		try {
 			for (const row of db.prepare("SELECT last_activity_at,pinned FROM records WHERE kind='chat'").all())
 				sessions[row.pinned ? "pinned" : Number(row.last_activity_at) <= cutoff ? "expiring" : "active"]++;
 		} finally { db.close(); }
 	}
-	return { dbCount: files.length, totalBytes, sessions };
+	return { dbCount: files.length, totalBytes, sessions, volume: volumeUsage(),
+		perStudent: { maxBytes, meanBytes: files.length ? Math.round(totalBytes / files.length) : 0 } };
 }
 
 // POSIX ustar, with a POSIX extended path for Firebase ids over 91 bytes.

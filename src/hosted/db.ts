@@ -1,3 +1,4 @@
+import { checkQuota, derivedBytes } from "./quota.ts";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -237,6 +238,9 @@ export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions
 	const recordId = kind + ":" + id;
 	const family = keyKind(kind);
 	const keyId = kind === "chat" ? id : opts.chatId ?? "0";
+	const saveSize = kind === "upload" || kind === "chat"
+		? checkQuota(database, recordId, derivedBytes(kind, value), (type, key) => read(type, key, database))
+		: undefined;
 	const key = keyFor(database, family, keyId, family !== "session" || (kind === "chat" && !!opts.create));
 	try {
 		const clear = Buffer.from(JSON.stringify(value));
@@ -246,6 +250,7 @@ export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions
 				VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
 				content=excluded.content, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at,
 				last_activity_at=max(records.last_activity_at,excluded.last_activity_at)`).run(recordId, kind, family, keyId, content, clear.length, Date.now(), opts.activity ?? Date.now());
+			saveSize?.();
 			if (kind === "upload") {
 				database.prepare("UPDATE records SET last_activity_at=? WHERE kind='chat' AND key_id=?").run(Date.now(), keyId);
 			}

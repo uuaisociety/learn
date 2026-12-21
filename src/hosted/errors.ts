@@ -39,9 +39,19 @@ export function reportFailure(path: string, info: ReturnType<typeof failureInfo>
 		: { code: "uuais_internal", message: "Something went wrong. Please try again." };
 }
 
+export class StorageQuotaExceeded extends Error {}
+
+export function quotaResponse() {
+	return Response.json({ error: {
+		code: "uuais_quota_storage", message: "Your upload storage is full. Delete sessions with attachments to free space.",
+	} }, { status: 413 });
+}
+
 // Next's compression middleware can commit a bare 500 before the Node
 // entry's end hook runs. Return a complete response while we have the cause.
 export function hostedStorageResponse(path: "/api/chat" | "/api/chats", error: unknown) {
-	if (process.env.UUAIS_HOSTED !== "1" || !storageFailure(error)) return;
+	if (process.env.UUAIS_HOSTED !== "1") return;
+	if (error instanceof StorageQuotaExceeded) return quotaResponse();
+	if (!storageFailure(error)) return;
 	return Response.json({ error: reportFailure(path, failureInfo(error)) }, { status: 500 });
 }
