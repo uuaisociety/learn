@@ -27,6 +27,11 @@ function mac(input: string, caller: "GATEWAY" | "APP") {
 	} finally { key.fill(0); }
 }
 
+export function checkSecrets() {
+	mac("", "GATEWAY").fill(0);
+	mac("", "APP").fill(0);
+}
+
 export function signApp(fields: Record<string, unknown>, ttl = 60) {
 	const iat = Math.floor(Date.now() / 1000);
 	const message = "v1." + Buffer.from(JSON.stringify({ ...fields, iat, exp: iat + ttl })).toString("base64url");

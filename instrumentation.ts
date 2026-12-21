@@ -1,6 +1,7 @@
 /** Plugins use the documented per-server initialization hook. A plugin failure
  * must not prevent access to existing learning data or teaching/practice. */
 export async function register() {
+	if (process.env.UUAIS_HOSTED === "1") return; // The hosted server owns policy polling and maintenance.
 	if (process.env.NEXT_RUNTIME === "nodejs") {
 		// Node's 250 ms per-address default abandons slow IPv4 connects on DNS64 networks with no IPv6 route.
 		(await import("node:net")).setDefaultAutoSelectFamilyAttemptTimeout(2000);

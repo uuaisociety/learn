@@ -1,3 +1,5 @@
+import { identity } from "./src/hosted/auth.ts";
+import { allowedApi } from "./src/hosted/routes.ts";
 import { NextResponse, type NextRequest } from "next/server";
 import { apiRequestRefusal } from "./src/server/desktop-access.ts";
 
@@ -6,6 +8,12 @@ import { apiRequestRefusal } from "./src/server/desktop-access.ts";
  * inside its handler, avoiding Next's silently truncated Proxy body clone.
  * No public callback or worker bypass: legitimate self-HTTP still needs the capability. */
 export function proxy(request: NextRequest) {
+	// Hosted traffic has already passed the Node entry's path and key gates.
+	if (process.env.UUAIS_HOSTED === "1") {
+		if (!identity(request.headers.get("x-uuais-identity"))) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+		if (!allowedApi(request.nextUrl.pathname, request.method)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+		return NextResponse.next();
+	}
 	const refusal = apiRequestRefusal(request);
 	if (refusal) {
 		return NextResponse.json(
