@@ -85,12 +85,21 @@ try {
 	const script = page.match(/src="(\/_next\/static\/[^"]+\.js)"/);
 	assert.ok(script);
 	await request(script[1], "a");
+	await request("/settings", "a");
+	for (const url of ["/api/activity", "/api/models", "/api/graph", "/api/graph/status", "/api/graph/render-settings"])
+		await request(url, "a");
 	const settings = await (await request("/api/settings", "a")).json();
 	assert.equal(settings.settings.models.strong.model.provider, "uuais");
 	const a = await (await request("/api/chats", "a", { title: "production smoke" })).json();
 	assert.ok(a.id);
 	const path = "/api/chats/" + a.id;
 	await request(path, "b", null, 404);
+	await request("/api/jobs?chatId=" + a.id, "b", null, 404);
+	await request("/api/activity/abort", "b", { kind: "turn", id: a.id }, 404);
+	await request("/api/graph/coverage/extract", "b", { chatId: a.id }, 404);
+	await request("/api/plugins", "a", null, 403);
+	await request("/api/keys", "a", null, 403);
+	await request("/api/settings/agent", "a", null, 403);
 	await request(path, "a");
 	const pageA = await (await request("/chat/" + a.id, "a")).text();
 	assert.ok(pageA.includes("production smoke"));
@@ -108,6 +117,31 @@ try {
 			assert.ok(Date.parse(chats[0].expiresAt) > Date.now());
 		}
 	}));
+	const form = new FormData();
+	form.set("file", new File(["Example attachment"], "source.txt", { type: "text/plain" }));
+	const url = "/api/hosted/sessions/" + a.id + "/uploads";
+	const upload = await fetch(base + url, { method: "POST", body: form, headers: auth("a"), signal: AbortSignal.timeout(30_000) });
+	assert.equal(upload.status, 201);
+	const entry = await upload.json();
+	await request(url + "/" + entry.id, "b", null, 404);
+	// A quiet notification stream can take one heartbeat before headers flush.
+	const events = await fetch(base + "/api/events", { headers: auth("b"), signal: AbortSignal.timeout(90_000) });
+	assert.equal(events.status, 200);
+	const reader = events.body.getReader();
+	await request("/api/chat", "a", { chatId: a.id, input: { type: "text", text: "test question two", uploadId: entry.id } });
+	await (await request(path + "/stream", "a")).text();
+	const after = await (await request(path, "a")).text();
+	assert.ok(after.includes("Example attachment"));
+	await request("/api/chats", "b", { title: "second student" });
+	let received = "";
+	try {
+		while (!received.includes("event: chats-changed")) {
+			const frame = await reader.read();
+			assert.ok(!frame.done);
+			received += new TextDecoder().decode(frame.value);
+		}
+		assert.ok(!received.includes(a.id) && !received.includes("turn-started") && !received.includes("turn-settled"));
+	} finally { await reader.cancel(); }
 	const zip = await request("/api/hosted/export", "a");
 	assert.ok(unzipSync(new Uint8Array(await zip.arrayBuffer()))["sessions/" + a.id + ".json"]);
 	assert.ok(!existsSync(resolve(root, "legacy")) && !existsSync(resolve(root, "auth.json")));
