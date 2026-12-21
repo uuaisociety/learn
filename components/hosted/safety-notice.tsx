@@ -1,6 +1,6 @@
-import type { ServerEvents } from "@/src/core";
+import type { HostedNotice } from "@/lib/hosted-notice";
 
-export function SafetyNotice({ action }: Pick<ServerEvents["hosted-notice"], "action">) {
+export function SafetyNotice({ action }: Pick<HostedNotice, "action">) {
 	if (action === "support_card") return (
 		<aside role="status" className="space-y-2 rounded-xl border bg-card p-4 text-sm text-card-foreground">
 			<p className="font-medium">You don’t have to handle this alone.</p>

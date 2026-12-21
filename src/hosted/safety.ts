@@ -1,14 +1,25 @@
-import { emit, type ServerEvents } from "../core/events.ts";
+import type { HostedNotice as Notice } from "../../lib/hosted-notice.ts";
 import { tenantState } from "./tenant.ts";
 import { policy } from "./policy.ts";
 
-type Notice = ServerEvents["hosted-notice"];
 type Pending = { instructions: Set<string>; notices: Notice[] };
 
 // Only transient display and next-turn state. Never write classifications,
 // excerpts, or actions to a student record, log or analytics stream.
 function pending() {
 	return tenantState("safety", () => new Map<string, Pending>());
+}
+
+// Keep student notices off the public plugin bus. Capture the tenant's set
+// at subscription time so cancellation needs no active request context.
+function listeners() {
+	return tenantState("safetyListeners", () => new Set<(notice: Notice) => void>());
+}
+
+export function subscribeNotices(listener: (notice: Notice) => void) {
+	const set = listeners();
+	set.add(listener);
+	return () => set.delete(listener);
 }
 
 const instructions = {
@@ -32,7 +43,7 @@ export function beginClassification(chatId: string, messageId: string) {
 		if (action === "support_card" || action === "remind_terms" || action === "rate_limit") {
 			const notice: Notice = { chatId, messageId, action };
 			turn.notices.push(notice);
-			emit("hosted-notice", notice);
+			for (const listener of listeners()) listener(notice);
 		}
 		if (turn.notices.length || turn.instructions.size) entries.set(chatId, turn);
 	};

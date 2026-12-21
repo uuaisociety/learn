@@ -435,6 +435,38 @@ test("policy and response must both be on, notices stay tenant-scoped and instru
 	}
 });
 
+test("private notices reach only the student's live and reconnected SSE streams", async () => {
+	const { beginClassification, takeInstruction } = await import("../src/hosted/safety.ts");
+	const events = (uid: User) => as(uid, () => eventsResponse().body!.getReader());
+	const live = await events("alice");
+	const other = await events("bob");
+	const bus: string[] = [];
+	const off = await as("alice", () => subscribe(event => bus.push(event.type)));
+	doc.models.safety.mode = "on";
+	try {
+		await refreshPolicy();
+		await as("alice", () => beginClassification("lesson", "question")({ mode: "on", action: "support_card" }));
+		const replay = await events("alice");
+		try {
+			// A following ordinary frame makes missing or misrouted notices fail immediately.
+			for (const uid of ["alice", "bob"] as const) await as(uid, () => emit("jobs-changed", {}));
+			for (const reader of [live, replay]) {
+				assert.equal(new TextDecoder().decode((await reader.read()).value),
+					'event: hosted-notice\ndata: {"chatId":"lesson","messageId":"question","action":"support_card"}\n\n');
+			}
+			assert.match(new TextDecoder().decode((await other.read()).value), /jobs-changed/);
+			assert.deepEqual(bus, ["jobs-changed"]);
+		} finally { await replay.cancel(); }
+	} finally {
+		off();
+		await live.cancel();
+		await other.cancel();
+		await as("alice", () => takeInstruction("lesson"));
+		doc.models.safety.mode = "shadow";
+		await refreshPolicy();
+	}
+});
+
 test("a late crisis response still reaches its question after a quick follow-up", async () => {
 	const { beginClassification, currentNotices, takeInstruction } = await import("../src/hosted/safety.ts");
 	doc.models.safety.mode = "on";

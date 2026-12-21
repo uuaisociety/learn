@@ -1,4 +1,5 @@
-import { currentNotices } from "../hosted/safety.ts";
+import type { HostedNotice } from "../../lib/hosted-notice.ts";
+import { currentNotices, subscribeNotices } from "../hosted/safety.ts";
 /**
  * THE NOTIFICATION CHANNEL (push-architecture slice 1): GET /api/events is
  * an SSE response over the core event bus — one connection per open
@@ -36,11 +37,13 @@ export function eventsResponse(): Response {
 			let closed = false;
 			let heartbeat: ReturnType<typeof setInterval> | undefined;
 			let unsubscribe: (() => void) | undefined;
+			let unsubscribeNotices: (() => void) | undefined;
 
 			const stop = () => {
 				if (closed) return;
 				closed = true;
 				unsubscribe?.();
+				unsubscribeNotices?.();
 				if (heartbeat) clearInterval(heartbeat);
 			};
 			// Enqueue is the ONLY place the socket can reject us (the reader
@@ -63,7 +66,10 @@ export function eventsResponse(): Response {
 				frame(`event: ${type}\ndata: ${JSON.stringify(payload)}\n\n`);
 			});
 			if (process.env.UUAIS_HOSTED === "1") {
-				for (const notice of currentNotices()) frame(`event: hosted-notice\ndata: ${JSON.stringify(notice)}\n\n`);
+				const sendNotice = (notice: HostedNotice) =>
+					frame(`event: hosted-notice\ndata: ${JSON.stringify(notice)}\n\n`);
+				unsubscribeNotices = subscribeNotices(sendNotice);
+				currentNotices().forEach(sendNotice);
 			}
 			heartbeat = setInterval(() => frame(": ping\n\n"), 25_000);
 

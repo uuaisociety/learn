@@ -1,7 +1,7 @@
 "use client";
 
 import { SafetyNotice } from "./hosted/safety-notice";
-import type { ServerEvents } from "@/src/core";
+import type { HostedNotice } from "@/lib/hosted-notice";
 import { registerDraft } from "./hosted/session-access";
 
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
@@ -1872,7 +1872,7 @@ export function Chat({
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
 	const canonicalSourceIds = useMemo(() => new Set(canonicalMessages.map(message => message.id)), [canonicalMessages]);
-	const [notices, setNotices] = useState<Record<string, ServerEvents["hosted-notice"]["action"]>>({});
+	const [notices, setNotices] = useState<Record<string, HostedNotice["action"]>>({});
 	useServerEvent("hosted-notice", event => {
 		if (HOSTED && event.chatId === chatId) setNotices(current => ({ ...current, [event.messageId]: event.action }));
 	});

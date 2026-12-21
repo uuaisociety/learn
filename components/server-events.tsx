@@ -26,7 +26,10 @@
  */
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { probeSession } from "./hosted/session-access";
-import { SERVER_EVENT_TYPES, type ServerEventType, type ServerEvents } from "@/src/core";
+import { SERVER_EVENT_TYPES, type ServerEvents } from "@/src/core";
+import type { HostedNotice } from "@/lib/hosted-notice";
+
+type Notifications = ServerEvents & { "hosted-notice": HostedNotice };
 
 /** The minimal source surface the provider consumes — EventSource behind
  *  this in production, fakes in tests. */
@@ -58,7 +61,7 @@ export function createNotifyHub() {
 	const byType = new Map<string, Set<(data: never) => void>>();
 	const resyncs = new Set<() => void>();
 	return {
-		subscribe<K extends ServerEventType>(type: K, cb: (payload: ServerEvents[K]) => void) {
+		subscribe<K extends keyof Notifications>(type: K, cb: (payload: Notifications[K]) => void) {
 			const set = byType.get(type) ?? new Set<(data: never) => void>();
 			byType.set(type, set);
 			const slot = cb as unknown as (data: never) => void;
@@ -110,6 +113,7 @@ export function createNotifyHub() {
  *  out so the wiring is testable without React. Returns the disconnect. */
 export function wireSource(source: NotifySource, hub: ReturnType<typeof createNotifyHub>): () => void {
 	for (const name of SERVER_EVENT_TYPES) source.onEvent(name, (raw) => hub.dispatch(name, raw));
+	if (process.env.LH_HOSTED === "1") source.onEvent("hosted-notice", raw => hub.dispatch("hosted-notice", raw));
 	source.onOpen(() => hub.fireOpen());
 	return () => source.close();
 }
@@ -131,7 +135,7 @@ export function ServerEventsProvider({ children, connect }: { children: ReactNod
  *  is a latest-ref: pass inline closures freely — the freshest render's
  *  closure runs, so state captured at the last completed render is safe to
  *  read (the provider re-stores it every render). */
-export function useServerEvent<K extends ServerEventType>(type: K, cb: (payload: ServerEvents[K]) => void): void {
+export function useServerEvent<K extends keyof Notifications>(type: K, cb: (payload: Notifications[K]) => void): void {
 	const hub = useContext(EventsContext);
 	if (!hub) throw new Error("useServerEvent requires <ServerEventsProvider>");
 	const cbRef = useRef(cb);
