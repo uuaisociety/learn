@@ -22,6 +22,9 @@ The hosted build uses Webpack and a dedicated TypeScript project. The entry poin
 | `UUAIS_GATEWAY_INTERNAL_URL` | Private HTTP(S) origin, for example `http://gateway:8787`. No credentials, path, query or fragment. |
 | `UUAIS_DATA_DIR` | Absolute private local directory on a case-sensitive filesystem with SQLite locking. Only the app account should be able to modify it. |
 | `UUAIS_BACKUP_TOKEN` | Independent random bearer credential for the backup client. Omitting it disables backup access. |
+| `UUAIS_UPLOAD_QUOTA_BYTES` | Optional positive integer per student. Defaults to 209715200 bytes (200 MiB). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional OTLP/HTTP JSON base URL. Omit to disable traces and metrics. |
+| `UUAIS_ERROR_DSN` | Optional generic JSON webhook URL. Omit to disable error reporting. |
 | `HOST`, `PORT` | Defaults are `0.0.0.0` and `3000`. Use a private network or bind to loopback. |
 | `UUAIS_ATLAS_DIR` | Absolute read-only folder containing the course-atlas `data/` tree (`/opt/atlas` in `Dockerfile.hosted`). Without it the Course selector reports that the course data is unavailable. |
 
@@ -43,13 +46,25 @@ The record ID includes the kind, for example `chat:chat_...`. Content AAD is `ui
 
 Every five minutes and at startup, maintenance removes expired unpinned sessions and stale temporary files. Removing a wrapped session DEK cascades to its records in one transaction. Graph information is retained. The app cannot revoke older backups that contain a wrapped DEK. Limit snapshot retention and enforce erasure rules on restore.
 
+The upload quota counts UTF-8 bytes of derived Markdown and stored base64 image data in snapshots and inline submissions. The same image stored both as a snapshot and in a message uses space in both records. Raw bytes, ordinary chat text and SQLite overhead do not count against this limit. The first attachment write indexes existing encrypted records under the student's key. Admission and storage share a transaction. Deleting or expiring a session releases its quota. A refused write returns HTTP 413 with `error.code` set to `uuais_quota_storage`.
+
+The app checks the data volume at startup and every five minutes. It warns when at most 20% is available. The signed stats response includes total database and sidecar bytes, the mean and maximum per student, and volume capacity and available bytes. There are no student identifiers or individual rows.
+
+## Optional monitoring
+
+Both destinations are off by default. Use private HTTP(S) endpoints without URL credentials, query strings or fragments. Under the gateway-only egress policy, arrange a private relay on the gateway before enabling either destination. The app does not follow redirects or forward request headers. Keep retention to 30 days.
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` receives [OTLP/HTTP JSON](https://opentelemetry.io/docs/specs/otlp/) on `/v1/traces` and `/v1/metrics`. Independent spans use random trace and span IDs. Attributes contain only allowlisted route groups, status codes and token counts. Delta metrics report request counts and elapsed time, plus model input (including cached tokens) and output counts.
+- `UUAIS_ERROR_DSN` receives a JSON POST such as `{"errors":[{"route":"/api/chats","status":500,"durationMs":42}]}` for 5xx responses and inference transport failures (status 0). This is a generic webhook. No exception strings, stacks, headers, student IDs, model names or content are collected.
+- The lazy exporter uses Node built-ins and adds no dependencies (about 6 KiB of TypeScript source). Delivery is best effort. Batches hold up to 512 samples, flush every five seconds and at graceful shutdown, and time out after two seconds. Excess samples and failed deliveries are dropped.
+
 ## Course selector
 
 The desktop Course selector plugin cannot run in hosted mode, so hosted builds have a native port of it (`src/hosted/{atlas,courses}.ts`, `components/course-selector.tsx`, the `/courses` page and a sidebar entry). It imports the plugin's pure `atlas.ts` and `instructions.ts`, so syllabus handling and tutor wording stay the plugin's.
 
 - **Shared data.** At startup the app indexes `UUAIS_ATLAS_DIR` once per process, in memory. Nothing derived from it is written to disk or to a student's database.
 - **Per-student data.** Chosen courses, outcome progress, session-to-syllabus links and the syllabus language live in one sealed record, `courses:0`, under `DEK_courses`. It is exported as `courses.json` and erased with the account.
-- **Tutor.** Main session turns get the plugin's prober, teacher and practice instructions and its four `atlas_*` tools. The instruction text and the tool schemas are the same for every student. The student's courses are appended at the very end of the system prompt, so everything before them stays byte-identical across students (plan §4.6).
+- **Tutor.** Main session turns get the plugin's prober, teacher and practice instructions and its four `atlas_*` tools. The instruction text and the tool schemas are the same for every student. After the byte-identical shared prefix come the student's courses, standing wellbeing and hosted file-access guidance, then any one-turn safety instruction (plan §4.6). Side answers also receive the standing guidance.
 - **Setup.** `/?setup=course` redirects to `/courses`; `/?setup=tutorial` and `/?setup=tutorial&course=choose` redirect to the tutorial (below).
 - **Privacy.** The page keeps the current course and search text in memory, not in the URL or browser storage. Starting a lesson uses the app's ordinary opening-message hand-over, which briefly stores the opening message in `sessionStorage` like any other new session.
 
@@ -75,9 +90,9 @@ The session top bar shows **Keep** (the pin route) and **Export** (the existing 
 | `POST /api/chat` | For a hosted attachment, send `{"chatId":"…","input":{"type":"text","text":"Explain this","uploadId":"…"}}`. Supply one upload per turn. The server resolves it in the current chat, labels untrusted text and uses processed image bytes. |
 | `GET /api/hosted/courses/state` | The Course selector state: language, enrolments, outcome marks, data counts and institutions. |
 | `POST /api/hosted/courses/:operation` | JSON body of at most 4 KiB. Operations: `search`, `course`, `school`, `enrol`, `unenrol`, `mark`, `linkSession` (own sessions only) and `settings` (`{"lang":"sv"|"en"}`). Changes return the new state and notify the student's open pages. Invalid input returns 400 with a message. |
-| `GET /api/hosted/export` | Streams a plaintext ZIP with session JSON and Markdown, graph, settings, courses, derived uploads, themes and a README. Protect the downloaded archive. |
+| `GET /api/hosted/export` | Streams a plaintext ZIP with session JSON and Markdown, graph, settings, courses, derived uploads, themes, a README and a desktop restore folder. Protect the downloaded archive. |
 | `GET /internal/health` | Signed health response with app version. |
-| `GET /internal/stats` | Signed aggregate `dbCount`, `totalBytes` and `sessions` counts for `active`, `expiring` within seven days and `pinned`. |
+| `GET /internal/stats` | Signed aggregate `dbCount`, `totalBytes`, `perStudent.{meanBytes,maxBytes}`, `volume.{totalBytes,availableBytes}` and `sessions` counts for `active`, `expiring` within seven days and `pinned`. |
 | `POST /internal/users/:uid/erase` | Signed idempotent delete of the database, sidecars and tenant temporary files. Returns 204. Revoke the gateway session first. |
 | `GET /internal/backup` | Separate bearer token. Streams a tar of SQLite online snapshots named `users/<uid>.db`. No student keys are required. |
 
