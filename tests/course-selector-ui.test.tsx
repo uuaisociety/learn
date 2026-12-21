@@ -87,7 +87,7 @@ async function change(target: HTMLInputElement | HTMLSelectElement, value: strin
 	});
 }
 
-it("searches, adds a course, marks an outcome, starts a linked lesson and switches language", async () => {
+it("searches, adds a course, marks an outcome, starts a linked lesson, in English only", async () => {
 	await atlas();
 	const pushed: string[] = [];
 	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push(href: string) { pushed.push(href); }, replace() {}, async prefetch() {} };
@@ -104,7 +104,7 @@ it("searches, adds a course, marks an outcome, starts a linked lesson and switch
 	await until("the source line", () => text().includes("Official syllabi from course-atlas: 3 courses at 1 institution, 3 school syllabi."));
 	assert.match(text(), /My courses/);
 	assert.match(text(), /Search for a course you take and choose Add to my courses\./);
-	assert.match(text(), /Course data: course-atlas, CC BY-SA 4\.0; source: Uppsala University syllabi\./);
+	assert.match(text(), /Course data: course-atlas, CC BY-SA 4\.0; source: UU syllabi\./);
 
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "envariabel");
 	await until("a search hit", () => /1MA013 · /.test(text()));
@@ -142,9 +142,9 @@ it("searches, adds a course, marks an outcome, starts a linked lesson and switch
 	assert.equal(link?.ref, "se/uu/1MA013");
 	assert.equal(link?.term, term);
 
-	await change(document.querySelector<HTMLSelectElement>('select[aria-label="Language"]')!, "sv", "change");
-	await until("Swedish pages", () => text().includes("Ta bort från mina kurser"));
-	assert.equal(await as(() => readCourses().lang), "sv");
+	// English only (owner, 2026-12-21): no language switch, and the attribution names the university as UU.
+	assert.equal(document.querySelector('select[aria-label="Language"]'), null);
+	assert.ok(!text().includes("Uppsala University"));
 	await act(async () => { reactRoot.unmount(); });
 	host.remove();
 });

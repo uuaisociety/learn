@@ -1,11 +1,11 @@
 # Course selector
 
-Built-in plugin of the UUAIS Learning System. It lets students choose the Uppsala University course they are studying, using the open [course-atlas](https://github.com/All-Light/course-atlas) data: syllabi, entry requirements and learning outcomes. Lessons then teach toward the course's learning outcomes.
+Built-in plugin of the UUAIS Learning System. It lets students choose the UU course they are studying, using the open [course-atlas](https://github.com/All-Light/course-atlas) data: syllabi, entry requirements and learning outcomes. Lessons then teach toward the course's learning outcomes.
 
 It is a fork of the **Course Atlas** plugin (same author, AGPL-3.0). The upstream documentation follows below. The fork changes three things:
 - **Hosted mode** (`UUAIS_ATLAS_DIR` set): the data is read from the folder baked into the server image. The source settings are ignored and nothing is downloaded.
 - **Shared index:** the snapshot and search index are built once per process and shared by every student. Nothing derived from public data is written into students' encrypted stores. Each student's chosen courses and outcome progress stay in their own encrypted store.
-- **Renamed:** user-facing name "Course selector" (Swedish "Kursväljaren"). Course data attribution: "course-atlas, CC BY-SA 4.0; source: Uppsala University syllabi".
+- **Renamed:** user-facing name "Course selector" (Swedish "Kursväljaren"). Course data attribution: "course-atlas, CC BY-SA 4.0; source: UU syllabi".
 
 ---
 

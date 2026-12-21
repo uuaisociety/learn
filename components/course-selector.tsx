@@ -135,7 +135,9 @@ export function CourseSelectorScreen() {
 		return () => clearTimeout(timer);
 	}, [state, refresh]);
 
-	const lang: Lang = state?.lang ?? "en";
+	// English only (owner, 2026-12-21). Syllabi with no English translation still show their Swedish
+	// original, with a note saying so.
+	const lang = "en" as Lang;
 	const t = useCallback((sv: string, en: string) => (lang === "sv" ? sv : en), [lang]);
 	const update = useCallback(async (operation: string, input?: unknown) => setState(await api<CoursesState>(operation, input)), []);
 
@@ -170,12 +172,6 @@ export function CourseSelectorScreen() {
 			<TopBar>
 				<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">Course selector</h1>
 				<div className="min-w-4 flex-1" aria-hidden="true" />
-				{state && <select aria-label="Language" title={t("Språk på sidorna, i lektionernas första meddelande och för kursplaner som finns på båda språken", "Language of the pages and of the messages that start lessons, and which syllabus to show when one exists in both Swedish and English")}
-					className={cn(SELECT, "h-8 shrink-0 text-xs")} value={lang}
-					onChange={event => void update("settings", { lang: event.target.value }).catch(() => {})}>
-					<option value="en">English</option>
-					<option value="sv">Svenska</option>
-				</select>}
 			</TopBar>
 			<div ref={scroller} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
 				<div className="mx-auto box-border w-full max-w-[54rem] px-6 pt-4 pb-12 max-sm:px-4">
@@ -298,8 +294,8 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 				: hits?.hits && <HitList shell={shell} hits={hits.hits} />
 			: <MyCourses shell={shell} />}
 		<p className={cn(MUTED, "mt-8")}>{t(
-			"Kursdata: course-atlas, CC BY-SA 4.0; källa: Uppsala universitets kursplaner.",
-			"Course data: course-atlas, CC BY-SA 4.0; source: Uppsala University syllabi.",
+			"Kursdata: course-atlas, CC BY-SA 4.0; källa: UU:s kursplaner.",
+			"Course data: course-atlas, CC BY-SA 4.0; source: UU syllabi.",
 		)}</p>
 	</>;
 }

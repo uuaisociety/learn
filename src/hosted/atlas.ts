@@ -80,7 +80,9 @@ export async function buildIndex(root: string, revision: string): Promise<AtlasI
 			const instFile = path.join(data, country, owner, "institution.yaml");
 			if (!(await exists(instFile))) continue;
 			const inst = await readYaml<{ name?: LangMap }>(instFile);
-			index.owners[`${country}/${owner}`] = { name: inst.name ?? { sv: owner }, national: false };
+			// The owner's naming rule: the university is "UU" in everything UUAIS shows (2026-12-21).
+			const name = `${country}/${owner}` === "se/uu" ? { sv: "UU", en: "UU" } : inst.name ?? { sv: owner };
+			index.owners[`${country}/${owner}`] = { name, national: false };
 			for (const [sub, file] of [["courses", "course.yaml"], ["programs", "program.yaml"]] as const) {
 				for (const code of await dirs(path.join(data, country, owner, sub))) {
 					const c = await readYaml<CourseRecord>(path.join(data, country, owner, sub, code, file)).catch(() => null);
