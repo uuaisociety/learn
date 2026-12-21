@@ -27,6 +27,7 @@ import {
 	useContext,
 	useEffect,
 	useId,
+	useMemo,
 	useRef,
 	useState,
 	type ReactElement,
@@ -64,6 +65,17 @@ import { usePlugins } from "@/components/plugins";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
 import { NativeSubscriptionUIProvider } from "./subscription-connections.tsx";
 
+async function readDialogSettings() {
+	try {
+		const response = await fetch("/api/settings");
+		if (!response.ok) return null;
+		const body: { settings: UserSettings | null; fileAccessError?: string } = await response.json();
+		return { settings: body.settings ?? { version: CURRENT_SETTINGS_VERSION }, fileAccessError: body.fileAccessError };
+	} catch {
+		return null;
+	}
+}
+
 /** Owner (2026-09-20): hints earn their place — mechanics-explaining
  *  prose is out; only the keyboard note stays (storage location is a
  *  real question users ask). */
@@ -87,6 +99,8 @@ const DialogContext = createContext<{ open: (section?: string, row?: string) => 
 // open/close lifetime: a delayed response must not roll back a newer ACK.
 interface SettingsWriteOrder {
 	issued: number;
+	themesRequested?: boolean;
+	openRead?: { acknowledged: number; result: ReturnType<typeof readDialogSettings> };
 	acknowledged: number;
 	disclosureSave?: Promise<void>;
 	record?: UserSettings;
@@ -124,12 +138,23 @@ export function SettingsDialogProvider({
 		// Controlled layers may accept closure before React commits it.
 		if (interactions.getLayer(layerId) && interactions.popTo(layerId) !== "closed") return;
 		interactions.invalidateOpening();
+		// Start the hosted read in parallel with rendering the portal. Retargeting
+		// an already-open dialog shares that read and its original save order.
+		if (process.env.LH_HOSTED === "1") {
+			const order = writeOrder.current;
+			order.openRead ??= { acknowledged: order.acknowledged, result: readDialogSettings() };
+		}
 		setNavigationRequest(request => request + 1);
 		setLandOn(section ? section as SectionId : "keys");
 		setLandOnRow(row ?? null);
 		setShow(true);
 	}, [interactions, layerId]);
-	const close = useCallback((): CloseOutcome => { setShow(false); return "closed"; }, []);
+	const dialog = useMemo(() => ({ open }), [open]);
+	const close = useCallback((): CloseOutcome => {
+		writeOrder.current.openRead = undefined;
+		setShow(false);
+		return "closed";
+	}, []);
 	useEffect(() => window.lh?.onOpenSettings?.((section) => open(section)), [open]);
 	useEffect(() => {
 		const onPluginSettings = (event: Event) => {
@@ -139,14 +164,16 @@ export function SettingsDialogProvider({
 		window.addEventListener("lh:open-plugin-settings", onPluginSettings);
 		return () => window.removeEventListener("lh:open-plugin-settings", onPluginSettings);
 	}, [open]);
-	return (
-		<ChatGPTUIProvider><NativeSubscriptionUIProvider><WriteOrderContext.Provider value={writeOrder}><DialogContext.Provider value={{ open }}>
+	const content = (
+		<WriteOrderContext.Provider value={writeOrder}><DialogContext.Provider value={dialog}>
 			{children}
 			{show && (
 				<SettingsDialog onClose={close} initialSection={landOn} initialRow={landOnRow} navigationRequest={navigationRequest} layerId={layerId} />
 			)}
-		</DialogContext.Provider></WriteOrderContext.Provider></NativeSubscriptionUIProvider></ChatGPTUIProvider>
+		</DialogContext.Provider></WriteOrderContext.Provider>
 	);
+	return process.env.LH_HOSTED === "1" ? content
+		: <ChatGPTUIProvider><NativeSubscriptionUIProvider>{content}</NativeSubscriptionUIProvider></ChatGPTUIProvider>;
 }
 
 export function useSettingsDialog() {
@@ -172,7 +199,7 @@ function SettingsDialog({
 	return <SettingsDialogBody onClose={onClose} initialSection={initialSection}
 		initialRow={initialRow} navigationRequest={navigationRequest}
 		renderFrame={frame => <HostDialog open layerId={layerId} ownerId={null}
-			onClose={onClose} frame={frame} aria-label="Settings"
+			onClose={onClose} frame={frame} aria-label="Settings" plainBackdrop={process.env.LH_HOSTED === "1"}
 			backdropProps={{
 				className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80",
 				"data-testid": "settings-backdrop",
@@ -198,7 +225,7 @@ export function SettingsDialogBody({
 	 *  retargets follow it exactly like initialSection below. */
 	initialRow?: string | null;
 }) {
-	const { onAppearanceChange } = useAppearance();
+	const { onAppearanceChange, refreshThemes } = useAppearance();
 	const inheritedWriteOrder = useContext(WriteOrderContext);
 	const standaloneWriteOrder = useRef(newWriteOrder());
 	const writeOrder = inheritedWriteOrder ?? standaloneWriteOrder;
@@ -290,7 +317,13 @@ export function SettingsDialogBody({
 	// A GET started before a newer acknowledged save cannot roll it back.
 	useEffect(() => {
 		const authority = writeOrder.current;
-		const acknowledgedAtRead = authority.acknowledged;
+		// The layout already supplied the active theme. Load the full catalog
+		// only on first use, alongside the record, without delaying the controls.
+		if (hosted && !authority.themesRequested) {
+			authority.themesRequested = true;
+			void refreshThemes();
+		}
+		const acknowledgedAtRead = authority.openRead?.acknowledged ?? authority.acknowledged;
 		let alive = true;
 		const applyLoaded = (loaded: UserSettings | null, fileAccessError: string | null = null) => {
 			if (!alive) return;
@@ -302,16 +335,10 @@ export function SettingsDialogBody({
 			setRecord(unchanged ? loaded : authority.record ?? loaded);
 			setFileAccessError(unchanged ? fileAccessError : authority.fileAccessError ?? null);
 		};
-		fetch("/api/settings")
-			.then((r) =>
-				r.ok ? r.json() : Promise.reject(new Error(`status ${r.status}`)),
-			)
-			.then((body: { settings: UserSettings | null; fileAccessError?: string }) =>
-				applyLoaded(body.settings ?? { version: CURRENT_SETTINGS_VERSION }, body.fileAccessError ?? null),
-			)
-			.catch(() => applyLoaded(null));
+		void (authority.openRead?.result ?? readDialogSettings()).then(body =>
+			applyLoaded(body?.settings ?? null, body?.fileAccessError ?? null));
 		return () => { alive = false; };
-	}, [writeOrder]);
+	}, [hosted, refreshThemes, writeOrder]);
 
 	/** ONE writer for the whole dialog: PUT the whole section, keep the
 	 *  record mirror in sync, surface route errors inline (a 400 is a
@@ -498,8 +525,8 @@ export function SettingsDialogBody({
 							{error}
 						</p>
 					)}
-					{selected === "plugins" || selected === "core-plugins" ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => setActive(`plugin:${pluginId}`)} />
-						: activePlugin ? <PluginSettingsPage key={`${activePlugin.info.id}/${activePlugin.info.revision}`} plugin={activePlugin} />
+					{process.env.LH_HOSTED !== "1" && (selected === "plugins" || selected === "core-plugins") ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => setActive(`plugin:${pluginId}`)} />
+						: process.env.LH_HOSTED !== "1" && activePlugin ? <PluginSettingsPage key={`${activePlugin.info.id}/${activePlugin.info.revision}`} plugin={activePlugin} />
 							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground">Loading plugins…</p>
 								: record === undefined ? (
 						<p className="px-6 py-5 text-xs text-muted-foreground/70">
@@ -524,12 +551,12 @@ export function SettingsDialogBody({
 									/>
 								</SettingsSection>
 							)}
-							{active === "keys" && (
+							{process.env.LH_HOSTED !== "1" && active === "keys" && (
 								<SettingsSection title="Providers" testid="section-keys">
 									<KeysSection initialRow={initialRow ?? undefined} />
 								</SettingsSection>
 							)}
-							{active === "agent" && (
+							{process.env.LH_HOSTED !== "1" && active === "agent" && (
 								<SettingsSection
 									title="Agent"
 									testid="section-agent"

@@ -32,7 +32,8 @@ function read(id: string): Theme | null {
  *  unreadable or invalid files are skipped, never thrown. */
 export const themeStore: ThemeStore = {
 	listThemes(): Theme[] {
-		if (hosted()) return ids("theme").flatMap(id => read(id) ?? []);
+		// Reuse one verified lease and read transaction for the whole catalog.
+		if (hosted()) return access(() => ids("theme").flatMap(id => read(id) ?? []));
 		let names: string[];
 		try {
 			names = fs.readdirSync(THEMES_DIR);

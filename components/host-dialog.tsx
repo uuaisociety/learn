@@ -29,6 +29,8 @@ export interface HostDialogProps {
 	headingRef?: RefObject<HTMLElement | null>;
 	/** Existing visual root: classes, styles, ref and test IDs are retained. */
 	frame?: ReactElement<FrameProps>;
+	/** Opt out of hosted glass on the full-screen boundary. */
+	plainBackdrop?: boolean;
 	backdropProps?: HTMLAttributes<HTMLDivElement> & { "data-testid"?: string };
 	"aria-label"?: string;
 	"aria-labelledby"?: string;
@@ -48,7 +50,7 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null) 
 
 function OpenHostDialog({
 	onClose, layerId, ownerId, openingLease, initialFocusRef, headingRef, returnFocusFallback,
-	frame = <div />, backdropProps = {}, children, ...labels
+	frame = <div />, backdropProps = {}, plainBackdrop, children, ...labels
 }: HostDialogProps) {
 	const controller = useInteractionLayers();
 	const boundaryRef = useRef<HTMLDivElement>(null);
@@ -153,7 +155,7 @@ function OpenHostDialog({
 						aria-labelledby={labels["aria-labelledby"] ?? frame.props["aria-labelledby"]}
 						aria-describedby={labels["aria-describedby"] ?? frame.props["aria-describedby"]}
 						aria-hidden={!layer.active || undefined} inert={!layer.active}
-						data-interaction-layer={layer.id}
+						data-interaction-layer={layer.id} data-lh-plain={plainBackdrop ? "" : undefined}
 						style={{ position: "fixed", inset: 0, zIndex: INTERACTION_LAYER_Z_BASE + layer.order }}>
 						{/* Local stacking contexts keep caller backdrop/frame z-index
 						    classes from covering their owned popup host. Isolation does
