@@ -94,9 +94,10 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	const host = document.createElement("div");
 	document.body.append(host);
 	const reactRoot = createRoot(host);
+	let resync!: () => void;
 	await act(async () => {
 		reactRoot.render(<AppRouterContext.Provider value={router}>
-			<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
+			<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen(cb) { resync = cb; }, onEvent() {} })}>
 				<CourseSelectorScreen />
 			</ServerEventsProvider></InteractionLayersProvider>
 		</AppRouterContext.Provider>);
@@ -113,8 +114,27 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	const total = Number(/Learning outcomes · 0 of (\d+) shown/.exec(text())![1]);
 	assert.ok(total > 0);
 
-	await click(button("Add to my courses"));
-	await until("the enrolment", () => text().includes("Remove from my courses"));
+	// A failed mutation must be visible even when the previous state is still loaded.
+	const request = globalThis.fetch;
+	try {
+		globalThis.fetch = async () => Response.json({ error: "Please try again." }, { status: 503 });
+		await click(button("Add to my courses"));
+		assert.equal(document.querySelector('[role="alert"]')?.textContent, "Please try again.");
+
+		// Hold a reconnect's pre-enrolment state until the new enrolment has rendered.
+		const stale = await request("/api/hosted/courses/state");
+		const pending = Promise.withResolvers<Response>();
+		globalThis.fetch = () => pending.promise;
+		await act(async () => resync());
+		globalThis.fetch = request;
+		await click(button("Add to my courses"));
+		await until("the enrolment", () => text().includes("Remove from my courses"));
+		assert.equal(document.querySelector('[role="alert"]'), null);
+		await act(async () => pending.resolve(stale));
+		assert.ok(button("Remove from my courses"));
+	} finally {
+		globalThis.fetch = request;
+	}
 	const enrolment = await as(() => readCourses().enrolments);
 	assert.deepEqual(enrolment.map(e => e.ref), ["se/uu/1MA013"]);
 

@@ -122,9 +122,20 @@ export function CourseSelectorScreen() {
 	const router = useRouter();
 	const [state, setState] = useState<CoursesState | null>(null);
 	const [stateError, setStateError] = useState<string | null>(null);
-	const refresh = useCallback(() => {
-		api<CoursesState>("state").then(next => { setState(next); setStateError(null); }, error => setStateError(errorText(error)));
+	// Reads and mutations return the same state. A late refresh must not undo a newer change.
+	const sequence = useRef(0);
+	const update = useCallback(async (operation: string, input?: unknown) => {
+		const request = ++sequence.current;
+		try {
+			const next = await api<CoursesState>(operation, input);
+			if (request !== sequence.current) return;
+			setState(next);
+			setStateError(null);
+		} catch (error) {
+			if (request === sequence.current) setStateError(errorText(error));
+		}
 	}, []);
+	const refresh = useCallback(() => { void update("state"); }, [update]);
 	useEffect(refresh, [refresh]);
 	useServerEvent("plugin-message", event => { if (event.pluginId === "course-selector" && event.topic === "changed") refresh(); });
 	useServerResync(refresh);
@@ -139,7 +150,6 @@ export function CourseSelectorScreen() {
 	// original, with a note saying so.
 	const lang = "en" as Lang;
 	const t = useCallback((sv: string, en: string) => (lang === "sv" ? sv : en), [lang]);
-	const update = useCallback(async (operation: string, input?: unknown) => setState(await api<CoursesState>(operation, input)), []);
 
 	const [route, setRoute] = useState<Route>({ page: "home" });
 	const history = useRef<Route[]>([]);
@@ -175,7 +185,7 @@ export function CourseSelectorScreen() {
 			</TopBar>
 			<div ref={scroller} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
 				<div className="mx-auto box-border w-full max-w-[54rem] px-6 pt-4 pb-12 max-sm:px-4">
-					{stateError && !state && <p role="alert" className="text-[0.8125rem] text-destructive">{stateError}</p>}
+					{stateError && <p role="alert" className="text-[0.8125rem] text-destructive">{stateError}</p>}
 					{route.page === "home" && <Home shell={shell} ui={ui} setUi={setUi} />}
 					{route.page === "course" && <CoursePage key={route.ref} shell={shell} refId={route.ref} term={route.term ?? null} back={back ?? (() => go({ page: "home" }))} />}
 					{route.page === "school" && <SchoolPage key={route.ref} shell={shell} refId={route.ref} back={back ?? (() => go({ page: "home" }))} />}
@@ -385,7 +395,7 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	].filter(Boolean);
 	const subject = (focus?: Outcome): Subject => ({ ref: view.ref, term: view.term, code: view.record.code, title, school: false, ...(focus ? { focus } : {}) });
 	const enrolled = shell.state?.progress.enrolments.find(e => e.ref === view.ref);
-	const run = (operation: string, input: unknown) => void shell.update(operation, input).catch(() => {});
+	const run = (operation: string, input: unknown) => void shell.update(operation, input);
 
 	const uncertain = s ? uncertainFields(s).map(f => (lang === "sv" ? (FIELD_SV[f] ?? f) : f)) : [];
 	const outcomes = s?.learning_outcomes ?? [];
