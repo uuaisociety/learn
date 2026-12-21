@@ -15,7 +15,8 @@ const nextConfig: NextConfig = {
 		},
 	} : {}),
 	// Public build metadata only; no new runtime Electron version API.
-	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage },
+	// Hosted builds add LH_UUAIS_UI: the UUAIS surfaces (components/hosted) in browser code.
+	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage, ...(process.env.UUAIS_HOSTED === "1" ? { LH_UUAIS_UI: "1" } : {}) },
 	// Leave multipart headroom above the 25 MiB file allowance. This is a
 	// proxy buffer, not a rejection gate: the import route also bounds reads,
 	// validates actual file bytes and handles incomplete multipart bodies.

@@ -26,6 +26,7 @@ import { PageSurfaceFrame, usePageSurfaceLayer } from "./page-surface-frame";
 import { createDockablePageWidget, PageWidgetPin, useWidgetDocked, type DockablePageWidget } from "./dockable-page-widget";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { NATIVE_PLAN_IDENTITY } from "./session-plan-opening";
+import { usePlanProgressMotion } from "./hosted/plan-progress";
 
 /**
  * PLAN BLOCKS — the plan lives in the chat (wave 4): persisted
@@ -368,8 +369,12 @@ export function PlanDiagram({
 	// Zero-origin plans (the ordinary case) render exactly as before.
 	const ox = viewBoxOverride ? 0 : (layout.originX ?? 0);
 	const oy = viewBoxOverride ? 0 : (layout.originY ?? 0);
+	// UUAIS (hosted only): animate the current node's move between plan nodes.
+	const svgRef = useRef<SVGSVGElement>(null);
+	usePlanProgressMotion(svgRef, useMemo(() => nodes.map((n) => n.id), [nodes]), glowId, !monochrome);
 	return (
 		<svg
+			ref={svgRef}
 			viewBox={viewBoxOverride ?? `${ox - pad} ${oy - pad} ${vbW} ${vbH}`}
 			className={`block ${fill ? "h-full w-full" : `h-auto${naturalSize ? "" : " w-full"}`}${textCap ? " mx-auto" : ""}`}
 			style={{
@@ -446,6 +451,7 @@ export function PlanDiagram({
 				return (
 					<path
 						key={`${e.from}->${e.to}`}
+						data-plan-edge={`${e.from}->${e.to}`}
 						d={edgePathD(pts, target)}
 						className={dim ? "fill-none stroke-border" : "fill-none stroke-line-strong"}
 						strokeWidth={STROKE_W}
@@ -486,6 +492,7 @@ export function PlanDiagram({
 							// background fill no longer dims the glow inside the box,
 							// while edges behind the box still dim under that fill.
 							<rect
+								data-plan-glow=""
 								x={-GLOW_MARGIN}
 								y={-GLOW_MARGIN}
 								width={w + 2 * GLOW_MARGIN}
