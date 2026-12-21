@@ -139,7 +139,7 @@ export interface Atlas {
 // load is not kept, so a later request retries.
 interface Loading { root: string; atlas: Promise<Atlas>; done?: Atlas; error?: string }
 const shared = globalThis as typeof globalThis & { __uuaisAtlas?: Loading };
-const UNAVAILABLE = "The course data is not available.";
+export const UNAVAILABLE = "The course data is not available.";
 
 /** The baked-in atlas, loaded on first use (or at startup through atlas() in server.ts). */
 export function atlas(): Promise<Atlas> {
@@ -153,7 +153,7 @@ export function atlas(): Promise<Atlas> {
 		return { root, index: await buildIndex(root, "hosted") };
 	})() };
 	shared.__uuaisAtlas = entry;
-	entry.atlas.then(done => { entry.done = done; }, (error: Error) => { entry.error = error.message; });
+	entry.atlas.then(done => { entry.done = done; }, () => { entry.error = UNAVAILABLE; });
 	return entry.atlas;
 }
 

@@ -283,6 +283,11 @@ test("atlas status follows its configured root and programme syllabi load beside
 		const other = join(root, "other-atlas");
 		const dir = join(other, "data", "se", "uu", "programs", "TEST");
 		mkdirSync(join(dir, "syllabus"), { recursive: true });
+		process.env.UUAIS_ATLAS_DIR = other;
+		writeFileSync(join(dir, "..", "..", "institution.yaml"), "private diagnostic: [");
+		const failure = await call("bob", "search", { query: "TEST" });
+		assert.equal(failure.body.error, "The course data is not available.");
+		assert.equal(atlasStatus().error, failure.body.error);
 		writeFileSync(join(dir, "..", "..", "institution.yaml"), "name: {en: UU}");
 		writeFileSync(join(dir, "program.yaml"), "code: TEST\nkind: program");
 		writeFileSync(join(dir, "syllabus", "2024-VT.en.yaml"), "lang: en\ntitle: Programme syllabus");

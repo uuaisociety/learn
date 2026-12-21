@@ -18,6 +18,7 @@ import { SessionStarter } from "@/components/start-session";
 import { TopBar } from "@/components/top-bar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { hostedError } from "@/lib/hosted-errors";
 import { cn } from "@/lib/utils";
 import {
 	cycleLabel,
@@ -51,15 +52,22 @@ interface Subject {
 	focus?: Outcome;
 }
 
+class CourseRequestError extends Error {}
+
 async function api<T>(operation: string, input?: unknown, signal?: AbortSignal): Promise<T> {
 	const res = await fetch(`/api/hosted/courses/${operation}`, input === undefined
 		? { cache: "no-store", signal }
 		: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal });
 	const body = await res.json().catch(() => null) as { error?: unknown } | null;
-	if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : "Something went wrong. Try again.");
+	if (!res.ok || body === null) {
+		// Course validation messages are authored by the hosted handler. Other
+		// failures may contain raw proxy or storage diagnostics.
+		throw new CourseRequestError(res.status === 400 && typeof body?.error === "string"
+			? body.error : hostedError(JSON.stringify(body)).message);
+	}
 	return body as T;
 }
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const errorText = (e: unknown) => (e instanceof CourseRequestError ? e.message : hostedError("").message);
 
 export function openingMessage(s: Subject, kind: SessionKind): string {
 	const reference = tag(s.term ? `${s.ref}@${s.term}` : s.ref);
@@ -217,10 +225,10 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
 
 function Loaded<T>({ result, children }: { result: ReturnType<typeof useLoad<T>>; children: (value: T) => ReactNode }) {
 	if (result.error) return <>
-		<p className="my-2 text-[0.8125rem] text-destructive">{result.error}</p>
+		<p role="alert" className="my-2 text-[0.8125rem] text-destructive">{result.error}</p>
 		<Button variant="outline" size="sm" onClick={result.retry}>Try again</Button>
 	</>;
-	if (result.data === undefined) return <p className={cn(MUTED, "py-4")}>Loading…</p>;
+	if (result.data === undefined) return <p role="status" className={cn(MUTED, "py-4")}>Loading…</p>;
 	return <>{children(result.data)}</>;
 }
 
@@ -253,7 +261,7 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 			{!s ? <p className={MUTED}>Loading…</p> : <>
 				{s.source && <p className={MUTED}>{`Official syllabi from ${s.source.label}: ${s.source.counts.courses} courses at ${s.source.counts.institutions} ${s.source.counts.institutions === 1 ? "institution" : "institutions"}, ${s.source.counts.school} school syllabi.`}</p>}
 				{s.loading && <p className={MUTED}>Loading data…</p>}
-				{s.error && <p className={NOTICE}>{s.error}</p>}
+				{s.error && <p role="alert" className={NOTICE}>{s.error}</p>}
 			</>}
 		</div>
 		<div className="my-3 flex flex-wrap gap-2">
@@ -271,7 +279,7 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 			</select>
 		</div>
 		{query.trim()
-			? hits?.error ? <p className="my-2 text-[0.8125rem] text-destructive">{hits.error}</p>
+			? hits?.error ? <p role="alert" className="my-2 text-[0.8125rem] text-destructive">{hits.error}</p>
 				: hits?.hits && <HitList shell={shell} hits={hits.hits} />
 			: <MyCourses shell={shell} />}
 		<p className={cn(MUTED, "mt-8")}>Course data: course-atlas, CC BY-SA 4.0; source: UU syllabi.</p>
@@ -279,7 +287,7 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 }
 
 function HitList({ shell, hits }: { shell: Shell; hits: Hit[] }) {
-	if (!hits.length) return <p className="my-4 max-w-xl leading-normal text-muted-foreground">No matches.</p>;
+	if (!hits.length) return <p role="status" className="my-4 max-w-xl leading-normal text-muted-foreground">No matches.</p>;
 	return <ul className="flex flex-col gap-0.5">
 		{hits.map(h => {
 			const school = h.kind.startsWith("school-");

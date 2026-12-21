@@ -35,7 +35,7 @@ import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import type { CoursesLang as Lang, CoursesState } from "../../lib/hosted-courses.ts";
-import { atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
+import { UNAVAILABLE, atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
 import { access, ids, read, write } from "./db.ts";
 
 /** The sealed per-student record. The plugin keeps the same data in progress.json and settings.json. */
@@ -144,7 +144,7 @@ class CoursesError extends Error {}
 
 async function ready() {
 	try { return await atlas(); }
-	catch (error) { throw new CoursesError((error as Error).message); }
+	catch { throw new CoursesError(UNAVAILABLE); }
 }
 
 async function courseView(r: Ref, lang: Lang, wanted?: string | null): Promise<CourseView> {

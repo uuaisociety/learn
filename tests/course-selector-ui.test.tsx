@@ -117,9 +117,12 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	// A failed mutation must be visible even when the previous state is still loaded.
 	const request = globalThis.fetch;
 	try {
-		globalThis.fetch = async () => Response.json({ error: "Please try again." }, { status: 503 });
+		globalThis.fetch = async () => Response.json({ error: "private proxy detail" }, { status: 503 });
 		await click(button("Add to my courses"));
-		assert.equal(document.querySelector('[role="alert"]')?.textContent, "Please try again.");
+		assert.equal(document.querySelector('[role="alert"]')?.textContent, "Something went wrong. Try again in a moment.");
+		globalThis.fetch = async () => { throw new Error("private network error"); };
+		await click(button("Add to my courses"));
+		assert.doesNotMatch(text(), /private/);
 
 		// Hold a reconnect's pre-enrolment state until the new enrolment has rendered.
 		const stale = await request("/api/hosted/courses/state");
