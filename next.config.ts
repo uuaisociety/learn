@@ -14,9 +14,9 @@ const nextConfig: NextConfig = {
 			return config;
 		},
 	} : {}),
-	// Public build metadata only; no new runtime Electron version API. LH_HOSTED
-	// lets client components show hosted-only entries (the Course selector).
-	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage, LH_HOSTED: process.env.UUAIS_HOSTED === "1" ? "1" : "" },
+	// Public build metadata only; no new runtime Electron version API. Hosted
+	// builds add LH_HOSTED, so client components can show hosted-only entries.
+	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage, ...(process.env.UUAIS_HOSTED === "1" ? { LH_HOSTED: "1" } : {}) },
 	// Leave multipart headroom above the 25 MiB file allowance. This is a
 	// proxy buffer, not a rejection gate: the import route also bounds reads,
 	// validates actual file bytes and handles incomplete multipart bodies.
