@@ -261,7 +261,11 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 		}
 		case "settings":
 			if (i.lang !== "sv" && i.lang !== "en") throw new CoursesError("Unknown language.");
-			if (!update(p => p.lang !== i.lang && ((p.lang = i.lang as Lang), true))) return coursesState();
+			if (!update(p => {
+				if (p.lang === i.lang) return false;
+				p.lang = i.lang as Lang;
+				return true;
+			})) return coursesState();
 			break;
 		default:
 			return undefined;
