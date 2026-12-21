@@ -21,7 +21,7 @@ export function storageFailure(error: unknown) {
 }
 
 // Neither raw paths (including ids) nor exception fields are safe log strings.
-function route(path: string) {
+export function route(path: string) {
 	const match = /^\/(api\/(?:hosted\/(?:sessions|courses|export)|chats|chat|events|models|settings|themes|activity|jobs|graph)|internal\/(?:users|health|stats|backup)|chat|settings|tutorial|courses|_next)(?:\/|$)/.exec(path);
 	return match ? "/" + match[1] : path === "/" ? "/" : "other";
 }
