@@ -79,7 +79,7 @@ export function countdownText(days: number): string {
 	return days <= 0 ? "Deletes today" : days === 1 ? "Deletes in 1 day" : `Deletes in ${days} days`;
 }
 
-const CHIP = "lh-no-drag flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-ring";
+const CHIP = "lh-no-drag flex min-h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium uppercase tracking-wide transition-colors focus-visible:outline-2 focus-visible:outline-ring";
 
 export function HostedSessionControls({ chatId }: { chatId: string }) {
 	const source = useContext(SessionKeepContext);
@@ -103,10 +103,12 @@ export function HostedSessionControls({ chatId }: { chatId: string }) {
 		setNotice("");
 		try {
 			const next = await source.setPinned(chatId, !keep.pinned);
+			// A reconnect read started before this confirmation may still be in flight.
+			reads.current?.abort();
 			setKeep(next);
 			setNotice(next.pinned ? "Kept. This session will not be deleted." : "No longer kept. It will be deleted after a while without activity.");
-		} catch (error) {
-			setNotice(error instanceof Error ? error.message : "The session could not be updated. Try again.");
+		} catch {
+			setNotice("The session could not be updated. Try again.");
 		} finally { setBusy(false); }
 	};
 

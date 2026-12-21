@@ -43,7 +43,7 @@ const { student } = await import("../src/hosted/student.ts");
 const { stores } = await import("../src/server/index.ts");
 const chatsRoute = await import("../app/api/chats/route.ts");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
-const { HostedSessionControls, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
+const { SessionKeepContext, HostedSessionControls, countdownDays, countdownText } = await import("../components/hosted-session-controls.tsx");
 const { UploadContext, HostedUploadButton, HostedUploadStrip, pendingUpload, typedFile } = await import("../components/hosted-upload.tsx");
 
 const key = randomBytes(32);
@@ -166,6 +166,36 @@ it("never displays a raw upload transport exception", async () => {
 		Object.defineProperty(input, "files", { value: [new File(["x"], "notes.md")] });
 		await act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
 		assert.match(text(), /The upload didn't work/);
+		assert.doesNotMatch(text(), /private proxy detail/);
+	} finally { await view.unmount(); }
+});
+
+it("a late pre-pin refresh cannot undo confirmation and failed pins never announce exceptions", async () => {
+	const initial = { pinned: false, expiresAt: null, warnAt: null };
+	const late = Promise.withResolvers<typeof initial>();
+	let refresh!: () => void;
+	let reads = 0;
+	const view = await mount(<ServerEventsProvider connect={() => ({ ...quiet, onOpen(fn) { refresh = fn; } })}>
+		<SessionKeepContext.Provider value={{
+			read: async () => ++reads === 1 ? initial : late.promise,
+			async setPinned(_, pinned) {
+				if (!pinned) throw new Error("private proxy detail");
+				return { ...initial, pinned };
+			},
+			exportSession() {},
+		}}>
+			<HostedSessionControls chatId="late" />
+		</SessionKeepContext.Provider>
+	</ServerEventsProvider>);
+	try {
+		const pin = view.host.querySelector<HTMLButtonElement>('[data-testid="session-pin"]')!;
+		await act(async () => refresh());
+		assert.equal(reads, 2);
+		await act(async () => pin.click());
+		await act(async () => late.resolve(initial));
+		assert.equal(pin.getAttribute("aria-pressed"), "true");
+		await act(async () => pin.click());
+		assert.match(text(), /could not be updated/);
 		assert.doesNotMatch(text(), /private proxy detail/);
 	} finally { await view.unmount(); }
 });
