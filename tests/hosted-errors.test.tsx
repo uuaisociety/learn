@@ -80,8 +80,12 @@ test("a failed API fetch saves a draft before leaving and restores it once for t
 	let target: string | undefined;
 	const location = { href: current.href, pathname: current.pathname, search: current.search, origin: current.origin,
 		replace: (value: string) => { assert.equal(storage.size, 1); target = value; } };
-	const window = Object.assign(new EventTarget(), { location, fetch: async (_url: string) =>
-		new Response("", { status: 423, headers: { "x-uuais-unlock-url": "/gw/unlock?device=1" } }) });
+	const window = Object.assign(new EventTarget(), { location, fetch: async (url: string, init?: RequestInit) => {
+		const headers = new Headers(init?.headers);
+		assert.equal(headers.get("x-lh-page-scope"), url.startsWith("/") ? "alice" : null);
+		if (url.startsWith("/")) assert.equal(headers.get("content-type"), "application/json");
+		return new Response("", { status: 423, headers: { "x-uuais-unlock-url": "/gw/unlock?device=1" } });
+	} });
 	const document = { body: { dataset: { draftScope: "alice" } }, baseURI: current.href };
 	Object.assign(globalThis, { window, document, location, sessionStorage: {
 		setItem: storage.set.bind(storage), getItem: storage.get.bind(storage), removeItem: storage.delete.bind(storage),
@@ -91,7 +95,7 @@ test("a failed API fetch saves a draft before leaving and restores it once for t
 		const off = registerDraft(() => "my question", assert.fail);
 		await window.fetch("https://example.com/api/models");
 		assert.equal(target, undefined);
-		await window.fetch("/api/settings");
+		await window.fetch("/api/settings", { headers: { "content-type": "application/json" } });
 		assert.equal(target, "/gw/unlock?device=1&next=%2Fchat%2Fabc%3Fview%3D1");
 		off?.();
 		document.body.dataset.draftScope = "bob";

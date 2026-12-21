@@ -174,6 +174,16 @@ test("strict gateway headers, time bounds, locked requests and closed route surf
 	}
 });
 
+test("a stale page cannot read or submit a draft under a different student cookie", async () => {
+	const { draftScope } = await import("../src/hosted/draft-scope.ts");
+	const page = { "x-lh-page-scope": await as("alice", draftScope) };
+	for (const method of ["GET", "POST"]) {
+		const request = (user: User) => fetch(origin + "/api/chats", { method, headers: { ...auth(user), ...page } });
+		assert.equal((await request("alice")).status, 200);
+		assert.equal((await request("bob")).status, 401);
+	}
+});
+
 test("only authenticated build assets inherit Next's immutable cache policy", async () => {
 	const headers = auth("alice");
 	for (const path of ["/_next/static/chunks/app/page-12345678.js", "/_next/static/media/abcd1234.woff2?v=1"]) {

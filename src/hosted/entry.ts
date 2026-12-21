@@ -4,6 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { UUAIS_ICON } from "../../lib/uuais-mark.ts";
 import { dataKey, identity, internalAuthorized } from "./auth.ts";
 import { AuthenticationError } from "./crypto.ts";
+import { draftScope } from "./draft-scope.ts";
 import { access } from "./db.ts";
 import { failureInfo, reportFailure } from "./errors.ts";
 import { internal } from "./maintenance.ts";
@@ -99,6 +100,8 @@ export function guarded(handle: NextHandler) {
 			res.once("close", scope.release);
 			res.once("finish", scope.release);
 			await scope.run(async () => {
+				const pageScope = headers.get("x-lh-page-scope");
+				if (pageScope && pageScope !== draftScope()) return refuse(401, "unauthenticated");
 				try { access(() => {}); }
 				catch (error) {
 					scope.release();

@@ -31,13 +31,18 @@ export function redirectForAccess(status: number, header: string | null = null) 
 export function installAccessGuard() {
 	const request = window.fetch;
 	window.fetch = async (input, init) => {
-		const response = await request.call(window, input, init);
-		if (response.status === 401 || response.status === 423) {
-			const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
-			if (url.origin === location.origin && url.pathname.startsWith("/api/")) {
-				redirectForAccess(response.status, response.headers.get("x-uuais-unlock-url"));
-			}
+		const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+		const api = url.origin === location.origin && url.pathname.startsWith("/api/");
+		// Cookies can change in another tab while this document still holds a draft.
+		const scope = api && document.body?.dataset.draftScope;
+		if (scope) {
+			const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+			headers.set("x-lh-page-scope", scope);
+			init = { ...init, headers };
 		}
+		const response = await request.call(window, input, init);
+		if (api && (response.status === 401 || response.status === 423))
+			redirectForAccess(response.status, response.headers.get("x-uuais-unlock-url"));
 		return response;
 	};
 }
