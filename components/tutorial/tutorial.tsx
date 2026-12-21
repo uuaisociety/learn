@@ -176,7 +176,8 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 		const current = TOUR_STEPS[step]!;
 		if (current.id === "finish") return finish();
 		// Pressing Next does the step's task for the student.
-		if (current.id === "side" && !done.has("side")) {
+		// (A question the student already asked, even one still being answered, counts.)
+		if (current.id === "side" && !done.has("side") && !server.sideThreads().length) {
 			server.answerSideQuestion();
 			setTimeout(() => document.querySelector<HTMLElement>(`[data-testid="side-conversation-button"][data-side-segment-id="${TEACHING_ID}"]`)?.click(), 50);
 			markDone("side");

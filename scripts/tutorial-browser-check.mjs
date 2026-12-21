@@ -120,7 +120,7 @@ try {
 		console.log("selection toolbar did not appear; asking through Next");
 		await next();
 	}
-	await page.waitForFunction(() => document.body.textContent?.includes("Scattering is what happens when light hits something very small"), { timeout: 30000 });
+	await page.waitForFunction(() => document.body.textContent?.includes("Your main lesson stays exactly where it was.") && document.body.textContent?.includes("Nice. Press Next"), { timeout: 30000 });
 	await shot("05-side-question");
 
 	await next();
