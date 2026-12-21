@@ -2,89 +2,59 @@
 
 <!-- impeccable:product-schema 1 -->
 
-> **Source of this record:** written 2026-12-21 from the owner's (UUAIS head of IT) explicit brief and decisions in the private plan, without an init interview. The owner asked for an uninterrupted build session. Facts marked *(inferred)* are the agent's reading of that brief and need confirming at the first design review.
-
 ## Platform
 
 web
 
-Desktop browsers first, with responsive phone and tablet layouts. Upstream LearnHarness also ships an Electron desktop app; the hosted product doesn't use it.
+The UUAIS Learning System at [learn.uuais.com](https://learn.uuais.com) is a hosted, multi-tenant fork of LearnHarness. Students use it in a browser on a laptop, tablet or phone.
 
 ## Users
 
-- **Primary:** members of UU AI Society (UUAIS), mostly **UU students** on the Uppsala and Gotland campuses, across all programmes, not only computer science.
-- **What they're doing:** studying a specific UU course, before a seminar, a lab or an exam, or catching up on a concept they missed. They often study late, on laptops, in short to medium sessions.
-- **What they need:** to understand and practise course material. The tutor probes what they know, plans a path to the course's learning outcomes, teaches step by step, checks understanding, and builds a personal knowledge map that carries across sessions.
-- **Secondary:**
-  - **UUAIS admins and superadmins**, who manage the AI model, the budget and usage in the uuais.com admin dashboard. They never see students' content.
-  - **Course-curious members** with no specific course, who want to explore a topic.
+UU AI Society (UUAIS) members use the tutor to prepare for seminars, labs and exams, practise a skill or catch up on a concept. Students can start with a UU course or ask a question without enrolling in one.
+
+Society admins monitor usage and spend. Superadmins manage model policy and allowances. The admin dashboard does not provide a conversation browser. Students can send feedback directly to the society.
 
 ## Product Purpose
 
-The **UUAIS Learning System** at learn.uuais.com gives every UUAIS member a free, private AI tutor that teaches toward their actual UU course: its official learning outcomes and entry requirements, from course-atlas data.
+Give members a private place to practise explaining what they know. The tutor checks prior knowledge, plans a sequence of steps and asks students to predict, recall and explain. The knowledge map connects what they learn across sessions.
 
-**Success means:**
-- Students come back during exam periods.
-- They report understanding, not just answers.
-- Sessions stay within the society's AI budget.
-- No student's data is ever readable by anyone else, including UUAIS.
+Success means students return to study, can explain what they learned and stay within the society's AI budget.
 
 ## Positioning
 
-- **Built on LearnHarness's teaching method,** not a chat box: it measures understanding, plans a dependency graph, teaches one reasoning step at a time, and keeps a persistent knowledge graph.
-- **Tied to real UU courses** through the native Course selector, which reads official syllabi and learning outcomes.
-- **Run by the student society for its members,** free within a weekly allowance.
-- **Private by default.** Each student has an encrypted account key. Their browser stores a device key for automatic unlock. A recovery code restores access on a new device. Students can also add a passkey in Settings.
+Course selector connects lessons to official UU syllabi, entry requirements and learning outcomes. Members study for free within a weekly AI allowance. They can also connect their own OpenRouter key at their own expense.
 
 ## Operating Context
 
-1. **Sign in** with the student's uuais.com account (Firebase: Google, GitHub or email link).
-2. **Setup** follows Welcome → Ground rules → Recovery code → Course → Tutorial. Students accept the study rules, save their recovery code and choose whether to study a course. They can then take a short interactive tour. The rules cover copyrighted uploads, graded work, study use and the risk of incorrect answers.
-3. **Unlock** happens automatically with the browser's device key. If it is unavailable, students use their recovery code or an optional registered passkey.
-4. **Learn:** teaching sessions, practice sessions, side questions, uploads of their own notes and PDFs (deleted once parsed), and the knowledge graph.
-
-**Waiting:** model responses take about 8–15 seconds per turn, so waiting is a real, recurring part of the experience.
-
-**Session lifecycle:** sessions expire after 30 days idle unless pinned; a countdown is visible from day 23. Export is always available.
+1. **Sign in** with a society account. During setup, read the ground rules, save the recovery code, choose whether to add a course and take or skip the tutorial.
+2. **Unlock** automatically with the browser's device key. On a new browser, use the recovery code or a passkey previously added in Settings.
+3. **Study** with a teaching or practice session. Ask side questions, attach permitted material and review the knowledge map. Recall prompts give students something to practise while the tutor responds.
+4. **Keep or export** work from the sidebar. By default, unpinned sessions expire after 30 days of inactivity, with a warning from day 23. Viewing a session does not reset the timer. The knowledge map survives session expiry. Settings → Account downloads an unencrypted ZIP while unlocked.
 
 ## Capabilities and Constraints
 
-- **Inherited from LearnHarness:** prober, teacher and practice agents; quiz, explain and recall questions with confidence; lesson-plan graphs; side questions; the knowledge graph; KaTeX math; session export.
-- **Hosted constraints:**
-  - The tutor model and reasoning effort are chosen by UUAIS superadmins only; students can't change them.
-  - These are off: file tools, demos and visuals, the code runner, dictation, and free plugin installs.
-  - The hosted plugin system is off. Course selector is built into the app.
-- **Budget:** a weekly AI allowance per student. Students may bring their own OpenRouter key.
-- **Language.** The interface and opening messages are in English only. Syllabi without an English translation can appear in the original language.
-- **Upstream compatibility:** the product UI is LearnHarness's UI, restyled. The redesign must stay mergeable with upstream's frequent UI changes, using theme tokens plus a few dedicated hosted components.
-- **Undecided:** the final product name (currently "UUAIS Learning System"), and the exact concepts for the loading screen and the "tutor is thinking" moment. Both are to be approved by the owner in shaping.
+- Students control appearance, graph rendering and keyboard preferences. The gateway sets tutor models and reasoning effort.
+- Course selector is built in. Hosted sessions exclude desktop plugins, local file tools, code execution, dictation, demos and visual generation.
+- Student records are encrypted at rest. The running service processes unlocked content and sends lesson context to AI providers. Uploaded text and processed images can remain in the session.
+- The gateway locks idle sessions after 15 minutes. A saved device key can unlock them again. There is no public-computer mode. On a shared browser, use **Forget this device** and sign out.
 
 ## Brand Commitments
 
-- **The UUAIS identity carries over from uuais.com** (binding, per the owner): see `/home/all-light/Desktop/Projects/uuais/DESIGN.md` and its `PRODUCT.md`.
-- **Name:** UU AI Society, short form UUAIS. Student-run, and affiliated with but not part of UU. Never imply official university endorsement. In copy, name the university only as "UU", never in full (owner, 2026-12-21) *(inferred from uuais PRODUCT.md)*.
-- **Voice:** warm, precise, quietly confident, members first, honest claims only.
-- **Credit:** "Powered by LearnHarness (AGPL-3.0)" with a source link, plus attribution for course data ("course-atlas, CC BY-SA 4.0; source: UU syllabi").
-- **Owner's explicit visual asks:** the current LearnHarness UI is "too basic"; they want **amazing animations, a loading screen, and something interactive while the tutor is thinking**, designed with impeccable as on uuais.
+- Use **UU AI Society** or **UUAIS**. Refer to the university only as **UU**. The society runs the service. Avoid implying university endorsement.
+- Write in plain, warm English. Describe what students can do and what happens to their data. Use it@uuais.com for support and feedback.
+- Credit LearnHarness (AGPL-3.0) with a source link and course-atlas (CC BY-SA 4.0) for UU syllabus data.
 
 ## Evidence on Hand
 
-- **The model eval** (private ops repo): 72 tutor sessions graded blind, plus a TeX-rendering check, a safety-classifier eval and an extraction eval.
-- **Measurements:** the real per-turn latency (about 8–15 s), and the course-atlas data for UU courses.
-- **No user research or testimonials exist yet.** Don't fabricate student quotes, usage numbers or outcomes. The pilot (10–20 board members) is the first real evidence.
+[Hosted checks](docs/hosted/STATUS.md) cover implementation behavior. Treat claims about learning outcomes, usage and satisfaction as goals until students provide evidence.
 
 ## Product Principles
 
-1. **Understanding over answers.** Every surface favours the student thinking (predict, explain, recall) over handing out solutions, especially near graded work.
-2. **Waiting is learning time.** Latency is unavoidable, so the wait should do something useful, not just decorate.
-3. **Private by default, honest about limits.** Say plainly what UUAIS can and can't see. Never overclaim.
-4. **Anchored in the real course.** UU learning outcomes and syllabi give the tutor its direction.
-5. **Calm under exam stress.** The interface should lower anxiety, not add to it *(inferred from the study-late, exam-period context)*.
+1. Ask students to reason through a problem and keep graded work their own.
+2. Connect teaching and practice to the course's learning outcomes.
+3. Keep the next step clear during long waits and make interrupted work recoverable.
+4. Explain the limits of privacy, recovery and retention before students rely on them.
 
 ## Accessibility & Inclusion
 
-- **WCAG 2.2 AA** (owner requirement in the plan): full keyboard use, and screen-reader labels for animated and live states.
-- **Every animation honours `prefers-reduced-motion`.**
-- **English only.**
-- **Shared lab computers:** no special mode; the 15-minute idle lock applies (owner, 2026-12-21).
-- **Students in distress** must be able to find support (Studenthälsan) easily.
+Target WCAG 2.2 AA. Support keyboard navigation, label live states for screen readers and respect `prefers-reduced-motion`. Keep student support easy to find. The hosted interface and lesson starters are English only. Where an English syllabus is missing, show the original with a language note.
