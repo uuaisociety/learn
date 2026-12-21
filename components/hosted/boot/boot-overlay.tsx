@@ -11,7 +11,7 @@ import { studentGraph } from "../student-graph";
  * in idle time, the student's graph is read once to refresh the anonymous map
  * shape for the next unlock.
  */
-export function BootOverlay({ markup, script, opened }: { markup: string; script: string; opened: { en: string; sv: string } }) {
+export function BootOverlay({ markup, script, opened }: { markup: string; script: string; opened: string }) {
 	const [gone, setGone] = useState(false);
 
 	useEffect(() => {
@@ -20,7 +20,7 @@ export function BootOverlay({ markup, script, opened }: { markup: string; script
 		const status = root.querySelector(".uuais-boot-status");
 		if (status) {
 			const line = document.createElement("span");
-			line.textContent = root.getAttribute("data-lang") === "sv" ? opened.sv : opened.en;
+			line.textContent = opened; // English only (owner, 2026-12-21)
 			status.replaceChildren(line);
 		}
 		root.setAttribute("aria-hidden", "true");

@@ -14,7 +14,6 @@ import { BootOverlay } from "./boot-overlay";
 
 const STATUS = {
 	en: { opening: "Opening your notebook…", opened: "Notebook opened" },
-	sv: { opening: "Öppnar din anteckningsbok…", opened: "Anteckningsboken öppnad" },
 };
 
 const MARKUP =
@@ -36,13 +35,12 @@ if(h&&typeof h.t==="number"){var age=(Date.now()-h.t)/1000;if(age>=0&&age<8){ela
 if(handoff){root.classList.add("is-open");root.classList.add("is-done")}else root.classList.add("no-lock");
 var r=paint(root,{elapsed:elapsed,lite:lite});
 root.classList.add("is-play");
-var lang="";try{lang=localStorage.getItem("uuais.lang")||""}catch(e){}
-if(lang!=="sv"&&lang!=="en")lang=(navigator.language||"").toLowerCase().indexOf("sv")===0?"sv":"en";
+var lang="en";
 root.setAttribute("data-lang",lang);
 var s=root.querySelector(".uuais-boot-status span");if(s)s.textContent=${JSON.stringify(Object.fromEntries(Object.entries(STATUS).map(([k, v]) => [k, v.opening])))}[lang];
 if(!lite&&r.total>elapsed)watch((r.total-elapsed)*1000,function(){root.classList.add("is-settled")},false);
 })();`;
 
 export function BootScreen() {
-	return <BootOverlay markup={MARKUP} script={BOOT_SCRIPT} opened={{ en: STATUS.en.opened, sv: STATUS.sv.opened }} />;
+	return <BootOverlay markup={MARKUP} script={BOOT_SCRIPT} opened={STATUS.en.opened} />;
 }
