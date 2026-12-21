@@ -25,6 +25,7 @@ import {
 	hasBody,
 	languageName,
 	moduleLines,
+	parseRef,
 	pick,
 	requirementsText,
 	schoolTitle,
@@ -381,10 +382,16 @@ function CoursePage({ shell, refId, term, back }: { shell: Shell; refId: string;
 	</>;
 }
 
+const courseTitle = (view: CourseView, lang: Lang) => pick(view.record.title, lang) || view.syllabus?.title || view.record.code;
+/** What the Study button on a course page starts a lesson about. */
+function courseSubject(view: CourseView, lang: Lang): Subject {
+	return { ref: view.ref, term: view.term, code: view.record.code, title: courseTitle(view, lang), school: false };
+}
+
 function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const { t, lang } = shell;
 	const s = view.syllabus;
-	const title = pick(view.record.title, lang) || s?.title || view.record.code;
+	const title = courseTitle(view, lang);
 	const facts = [
 		view.record.code,
 		pick(view.ownerName, lang),
@@ -393,7 +400,7 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 		s?.level?.main_fields?.map(f => `${f.field} ${f.progression ?? ""}`.trim()).join(", ") ?? "",
 		s?.grading ? gradingLabel(s.grading) : "",
 	].filter(Boolean);
-	const subject = (focus?: Outcome): Subject => ({ ref: view.ref, term: view.term, code: view.record.code, title, school: false, ...(focus ? { focus } : {}) });
+	const subject = (focus?: Outcome): Subject => ({ ...courseSubject(view, lang), ...(focus ? { focus } : {}) });
 	const enrolled = shell.state?.progress.enrolments.find(e => e.ref === view.ref);
 	const run = (operation: string, input: unknown) => void shell.update(operation, input);
 
@@ -541,7 +548,7 @@ function SchoolBody({ shell, view }: { shell: Shell; view: SchoolView }) {
 /** The plugin's start dialog: the student can edit the opening message, then the
  * session opens and is linked to the syllabus. */
 function StartDialog({ shell, subject, kind, onClose, onStarted }: {
-	shell: Shell; subject: Subject; kind: SessionKind; onClose: () => void; onStarted: (target: string) => void;
+	shell: Pick<Shell, "t" | "lang">; subject: Subject; kind: SessionKind; onClose: () => void; onStarted: (target: string) => void;
 }) {
 	const { t } = shell;
 	const sv = shell.lang === "sv";
@@ -588,4 +595,37 @@ function StartDialog({ shell, subject, kind, onClose, onStarted }: {
 			<svg viewBox="0 0 16 16" className="mx-auto size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 		</button>
 	</HostDialog>;
+}
+
+// ── The tutorial's hand-over ──────────────────────────────────────────────────
+
+type Enrolment = CoursesState["progress"]["enrolments"][number];
+
+/** The course most recently added: the one the tour's first lesson is about. */
+export function latestEnrolment(state: CoursesState | null): Enrolment | null {
+	const list = state?.progress.enrolments ?? [];
+	return list.reduce<Enrolment | null>((latest, e) => (!latest || e.addedAt > latest.addedAt ? e : latest), null);
+}
+
+export async function readCoursesState(signal?: AbortSignal): Promise<CoursesState> {
+	return api<CoursesState>("state", undefined, signal);
+}
+
+/** The Study button's own start dialog for an added course (the tutorial's last
+ *  step): the course page is read the same way, so the opening message, the
+ *  syllabus version and the session link are exactly the Study button's. */
+export function StudyCourseDialog({ enrolment, onClose, onStarted }: { enrolment: Enrolment; onClose: () => void; onStarted: (target: string) => void }) {
+	const lang = "en" as Lang;
+	const shell = useMemo(() => ({ lang, t: (_sv: string, en: string) => en }), [lang]);
+	const [view, setView] = useState<CourseView | null | undefined>(undefined);
+	useEffect(() => {
+		const controller = new AbortController();
+		api<CourseView>("course", { ref: enrolment.ref, term: enrolment.term }, controller.signal).then(setView, () => { if (!controller.signal.aborted) setView(null); });
+		return () => controller.abort();
+	}, [enrolment.ref, enrolment.term]);
+	if (view === undefined) return null;
+	// Without the course data, the enrolment still names the course and its syllabus version.
+	const subject: Subject = view ? courseSubject(view, lang)
+		: { ref: enrolment.ref, term: enrolment.term, code: parseRef(enrolment.ref)?.code ?? enrolment.ref, title: enrolment.title, school: false };
+	return <StartDialog shell={shell} subject={subject} kind="teaching" onClose={onClose} onStarted={onStarted} />;
 }

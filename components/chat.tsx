@@ -39,6 +39,8 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
+import { HostedSessionControls } from "@/components/hosted-session-controls";
+import { clearSentUpload, HostedUploadButton, HostedUploadStrip, pendingUpload } from "@/components/hosted-upload";
 import { toolPayloadOwnsEnter, transcriptSummaryKeepsNativeEnter, useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
@@ -161,6 +163,8 @@ import { toggleAllDisclosures } from "@/components/disclosure-store";
  * on the whole transcript, centered (globals.css .lh-transcript-column).
  * Full (unset) is exactly the full-bleed column above.
  */
+/** Hosted builds (next.config exposes LH_HOSTED to client components). */
+const HOSTED = process.env.LH_HOSTED === "1";
 const COLUMN = "lh-transcript-column mx-auto w-full";
 const DOCK = "lh-chat-dock mx-auto w-full max-w-[46rem] px-4";
 // The DOCK container's fixed width (46rem, questionCardGeometry at the
@@ -286,6 +290,7 @@ export function Chat({
 	initiallyCompacting = false,
 	initialConfigured = false,
 	kind = "teach",
+	pagePath,
 }: {
 	chatId: string;
 	title: string;
@@ -311,6 +316,9 @@ export function Chat({
 	 *  it (BYOK, owner 2026-09-22). The server gate stays the truth; this
 	 *  only decides whether the pill rides the composer. */
 	initialConfigured?: boolean;
+	/** The route this session is shown at, when not its own /chat/<id> page
+	 *  (the hosted tutorial shows a scripted session at /tutorial). */
+	pagePath?: string;
 }) {
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
@@ -333,7 +341,7 @@ export function Chat({
 	const rightPanelRef = useRef<HTMLElement>(null);
 	const pathname = usePathname();
 	const panelContextReader = useRef<(() => Extract<PluginPageActionContext, { surface: "session" }> | undefined) | undefined>(undefined);
-	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === `/chat/${encodeURIComponent(chatId)}`, viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === (pagePath ?? `/chat/${encodeURIComponent(chatId)}`), viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
 		panelView: ["session", chatId], readSessionPanel: () => panelContextReader.current?.() });
 	const { rows: transcriptRows, reportDemoOpen } = useDemoTranscriptRows(messages, replayDemoIds, surfaceTarget);
 	const { manager: pluginManager, snapshot: pluginSnapshot } = usePlugins();
@@ -889,7 +897,9 @@ export function Chat({
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
 			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
-			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) };
+			// Hosted builds: an uploaded file rides the next ordinary send (never a steer).
+			const upload = HOSTED && !busyRef.current && !prepared.content.images.length ? pendingUpload(chatId) : undefined;
+			const input = { type: "text" as const, text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}), ...(upload ? { uploadId: upload.id } : {}) };
 			if (clipboard?.files.length && input.images) assertClipboardSubmissionFits(chatId, input);
 			draftRef.current = captured;
 			const clearText = () => {
@@ -910,6 +920,7 @@ export function Chat({
 				// A queued steer has no optimistic transcript row. Its existing
 				// ACK clears the draft unless it fell back to an ordinary send.
 				if (!previewed) clearText();
+				if (upload) clearSentUpload(chatId, upload.id);
 				clipboard?.accepted();
 				openingAccepted?.();
 				attempt.accepted();
@@ -2244,6 +2255,8 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
+					{/* Hosted builds: countdown, Keep and Export (components/hosted-session-controls.tsx). */}
+					{HOSTED && <HostedSessionControls chatId={chatId} />}
 					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
 					    instead of the phase chip. */}
@@ -2384,6 +2397,8 @@ export function Chat({
 							nextProblem={nextReady}
 							onNext={sendNext}
 							placeholder={nextReady ? "Ask anything, or press Enter for the next one." : undefined}
+							// Hosted builds: upload a file for the next message (components/hosted-upload.tsx).
+							attach={HOSTED ? { button: <HostedUploadButton chatId={chatId} />, strip: <HostedUploadStrip chatId={chatId} /> } : undefined}
 						/>
 					}
 					onSubmitAnswer={(output) => {

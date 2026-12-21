@@ -428,7 +428,10 @@ test("bounded uploads, pin, idle expiry, graph retention and session key deletio
 	const now = Date.now();
 	await as("alice", () => access(db => db.prepare("UPDATE records SET last_activity_at=? WHERE id=?").run(now - 30 * 86_400_000, "chat:" + id)));
 	assert.equal(expire(now), 0);
-	assert.ok((await (await pin(false)).json()).expiresAt);
+	const unpinned = await (await pin(false)).json();
+	assert.equal(unpinned.expiresAt, new Date(now).toISOString());
+	// The countdown starts on the policy's warning day (23 of 30).
+	assert.equal(unpinned.warnAt, new Date(now - 7 * 86_400_000).toISOString());
 	assert.equal(expire(now - 1), 0);
 	assert.equal(expire(now), 1);
 	await as("alice", () => {
