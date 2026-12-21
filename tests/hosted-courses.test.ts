@@ -1,0 +1,231 @@
+/** Hosted Course selector: sealed per-student courses, the shared read-only atlas,
+ *  tutor instructions after the shared prompt prefix, export and erasure. */
+import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { strFromU8, unzipSync } from "fflate";
+
+const root = mkdtempSync(join(tmpdir(), "lh-hosted-courses-"));
+const gatewayKey = randomBytes(32);
+const appKey = randomBytes(32);
+const keys = { alice: randomBytes(32), bob: randomBytes(32) };
+type User = keyof typeof keys;
+Object.assign(process.env, {
+	UUAIS_HOSTED: "1", UUAIS_GATEWAY_HMAC_SECRET: gatewayKey.toString("base64url"),
+	UUAIS_APP_HMAC_SECRET: appKey.toString("base64url"), UUAIS_DATA_DIR: join(root, "volume"),
+	UUAIS_ATLAS_DIR: join(import.meta.dirname, "..", "plugins", "course-selector", "tests", "fixtures", "atlas"),
+	LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
+});
+const { lease } = await import("../src/hosted/tenant.ts");
+const { access } = await import("../src/hosted/db.ts");
+const { guarded } = await import("../src/hosted/entry.ts");
+const { refreshPolicy } = await import("../src/hosted/policy.ts");
+const { atlas } = await import("../src/hosted/atlas.ts");
+const { hostedCourseContributions, readCourses } = await import("../src/hosted/courses.ts");
+const { enrolmentText } = await import("../plugins/course-selector/src/instructions.ts");
+const { stores, handleChatRequest, isTurnRunning } = await import("../src/server/index.ts");
+const { chatStore } = stores;
+
+function signed(fields: object, key = gatewayKey) {
+	const iat = Math.floor(Date.now() / 1000);
+	const body = "v1." + Buffer.from(JSON.stringify({ iat, exp: iat + 60, ...fields })).toString("base64url");
+	return body + "." + createHmac("sha256", key).update(body).digest("base64url");
+}
+const auth = (uid: User) => ({ "x-uuais-identity": signed({ uid, sid: "opaque", admin: false }), "x-uuais-data-key": keys[uid].toString("base64url") });
+function as<T>(uid: User, fn: () => T) {
+	const key = lease(uid, Buffer.from(keys[uid]), 30_000);
+	return key.run(async () => { try { return await fn(); } finally { key.release(); } });
+}
+
+const servers: Server[] = [];
+async function listen(server: Server) {
+	servers.push(server);
+	server.listen(0, "127.0.0.1");
+	await once(server, "listening");
+	return "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+}
+const policy = {
+	version: 1, updatedAt: new Date().toISOString(), killSwitch: false,
+	models: { tutor: { id: "test/tutor", effort: "medium" }, side: { id: "test/side" }, background: { id: "test/task" },
+		vision: { id: "test/task" }, safety: { id: "test/task", mode: "off" } },
+	allowlist: ["test/tutor", "test/task", "test/side"], sessions: { expireDays: 30, warnFromDay: 23 },
+	uploads: { maxBytes: 4096, maxPdfPages: 1 },
+};
+const calls: { fields: Record<string, unknown>; body: Record<string, unknown> }[] = [];
+let origin: string;
+before(async () => {
+	process.env.UUAIS_GATEWAY_INTERNAL_URL = await listen(createServer(async (req, res) => {
+		const ai = req.url === "/ai/v1/chat/completions";
+		const token = String(req.headers[ai ? "x-uuais-app-auth" : "x-uuais-internal"]);
+		const fields = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString());
+		const chunks = [];
+		for await (const chunk of req) chunks.push(chunk);
+		const body = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+		if (!ai) return void res.end(JSON.stringify(req.url === "/internal/policy" ? policy : {}));
+		calls.push({ fields, body });
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		const choices = [{ index: 0, delta: { role: "assistant", content: "Hosted answer" }, finish_reason: null }];
+		res.write("data: " + JSON.stringify({ id: "r", object: "chat.completion.chunk", model: body.model, choices }) + "\n\n");
+		res.write("data: " + JSON.stringify({ id: "r", object: "chat.completion.chunk", model: body.model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }) + "\n\n");
+		res.end("data: [DONE]\n\n");
+	}));
+	await refreshPolicy();
+	for (const uid of ["alice", "bob"] as const) await as(uid, () => access(() => {}));
+	// The Next handler only serves pages here; the course API is the entry's own.
+	origin = await listen(createServer(guarded(async (_req, res) => { res.writeHead(200).end("page"); })));
+	await atlas();
+});
+after(async () => {
+	for (const server of servers) {
+		server.closeAllConnections();
+		await new Promise<void>(resolve => server.close(() => resolve()));
+	}
+	rmSync(root, { force: true, recursive: true });
+});
+
+async function call<T = Record<string, any>>(uid: User, operation: string, input?: unknown): Promise<{ status: number; body: T }> {
+	const res = await fetch(origin + "/api/hosted/courses/" + operation, input === undefined
+		? { headers: auth(uid) }
+		: { method: "POST", headers: { ...auth(uid), "content-type": "application/json" }, body: JSON.stringify(input) });
+	return { status: res.status, body: await res.json() as T };
+}
+
+function files(dir: string): string[] {
+	return readdirSync(dir).flatMap(name => {
+		const path = join(dir, name);
+		return statSync(path).isDirectory() ? files(path) : [path];
+	});
+}
+
+test("the shared atlas: state, search, course and school pages read the baked-in data", async () => {
+	const { status, body: state } = await call("alice", "state");
+	assert.equal(status, 200);
+	assert.deepEqual(state.source, { label: "course-atlas", counts: { courses: 3, programmes: 1, school: 3, institutions: 1 } });
+	assert.equal(state.error, null);
+	assert.equal(state.loading, false);
+	assert.equal(state.lang, "en");
+	assert.deepEqual(state.progress, { enrolments: [], outcomes: {} });
+	const { body: hits } = await call<{ ref: string }[]>("alice", "search", { query: "envariabel" });
+	assert.equal(hits[0]?.ref, "se/uu/1MA013");
+	const { body: course } = await call("alice", "course", { ref: "se/uu/1MA013", term: null });
+	assert.equal(course.ref, "se/uu/1MA013");
+	assert.ok(course.syllabus.learning_outcomes.length > 0);
+	const { body: school } = await call("alice", "school", { ref: "se/skolverket/MATE1C00X" });
+	assert.equal(school.ref, "se/skolverket/MATE1C00X");
+	assert.equal((await call("alice", "course", { ref: "../../etc" })).status, 400);
+	assert.equal((await call("alice", "course", { ref: "se/uu/NOPE00" })).status, 400);
+	assert.equal((await call("alice", "drop", {})).status, 404);
+	assert.equal((await fetch(origin + "/courses", { headers: auth("alice") })).status, 200);
+});
+
+test("two students cannot see each other's courses, and nothing is stored in plaintext", async () => {
+	const enrolled = await call("alice", "enrol", { ref: "se/uu/1BG220", term: "2024-VT" });
+	assert.equal(enrolled.status, 200);
+	const title = enrolled.body.progress.enrolments[0].title as string;
+	assert.ok(title);
+	assert.deepEqual(enrolled.body.progress.enrolments.map((e: { ref: string; term: string }) => [e.ref, e.term]), [["se/uu/1BG220", "2024-VT"]]);
+	const lo = (await call("alice", "course", { ref: "se/uu/1BG220", term: "2024-VT" })).body.syllabus.learning_outcomes[0].id as string;
+	const marked = await call("alice", "mark", { ref: "se/uu/1BG220", term: "2024-VT", id: lo, status: "demonstrated" });
+	assert.equal(marked.body.progress.outcomes["se/uu/1BG220@2024-VT"][lo].status, "demonstrated");
+	assert.equal((await call("alice", "settings", { lang: "sv" })).body.lang, "sv");
+
+	const bob = (await call("bob", "state")).body;
+	assert.deepEqual(bob.progress, { enrolments: [], outcomes: {} });
+	assert.equal(bob.lang, "en");
+	assert.equal((await call("bob", "unenrol", { ref: "se/uu/1BG220" })).status, 200);
+	assert.equal((await call("alice", "state")).body.progress.enrolments.length, 1, "bob's request cannot touch alice's record");
+	await as("bob", () => assert.deepEqual(readCourses().enrolments, []));
+
+	// A session can only be linked by its owner.
+	const chat = await as("alice", () => chatStore.createChat("Study").id);
+	assert.equal((await call("bob", "linkSession", { sessionId: chat, ref: "se/uu/1BG220", term: null, title: "x" })).status, 400);
+	assert.equal((await call("alice", "linkSession", { sessionId: chat, ref: "se/uu/1BG220", term: "2024-VT", title: title })).status, 200);
+	await as("alice", () => assert.equal(readCourses().sessions[chat]?.ref, "se/uu/1BG220"));
+
+	for (const [uid, expect] of [["alice", 1], ["bob", 0]] as const) {
+		const zip = unzipSync(new Uint8Array(await (await fetch(origin + "/api/hosted/export", { headers: auth(uid) })).arrayBuffer()));
+		const courses = JSON.parse(strFromU8(zip["courses.json"]!));
+		assert.equal(courses.enrolments.length, expect, uid);
+	}
+
+	// Only the student databases (and their SQLite sidecars) are written under UUAIS_DATA_DIR.
+	const written = files(process.env.UUAIS_DATA_DIR!);
+	for (const file of written) assert.match(file, /\/users\/(?:alice|bob)\.db(?:-wal|-shm)?$/, file);
+	for (const file of written) {
+		const bytes = readFileSync(file);
+		for (const plain of ["1BG220", title, "2024-VT", "demonstrated", "learning", '"lang"']) assert.ok(!bytes.includes(plain), `${plain} in ${file}`);
+	}
+});
+
+test("the tutor gets the plugin's instructions and tools, with the student's courses after a byte-identical prefix", async () => {
+	const system = (body: Record<string, unknown>) => {
+		const message = (body.messages as { role: string; content: unknown }[]).find(m => m.role === "system" || m.role === "developer");
+		return typeof message?.content === "string" ? message.content : JSON.stringify(message?.content);
+	};
+	const first: Record<string, Record<string, unknown>> = {};
+	for (const uid of ["alice", "bob"] as const) {
+		const id = await as(uid, () => chatStore.createChat("Lakes").id);
+		const response = await as(uid, () => handleChatRequest(new Request("http://app/api/chat", {
+			method: "POST", body: JSON.stringify({ chatId: id, input: { type: "text", text: "Teach me about lakes" } }),
+		})));
+		assert.equal(response.status, 200, await response.text());
+		for (let i = 0; i < 300 && await as(uid, () => isTurnRunning(id)); i++) await delay(20);
+		first[uid] = calls.find(c => c.fields.chatId === id && c.fields.role === "tutor")!.body;
+		assert.ok(first[uid], uid);
+	}
+	const shared = system(first.bob!);
+	const own = system(first.alice!);
+	assert.match(shared, /The Course selector holds official course syllabi/);
+	assert.doesNotMatch(shared, /chosen these courses/, "a student without courses gets only the shared text");
+	assert.ok(own.startsWith(shared), "alice's system prompt extends the shared prefix");
+	const lines = await as("alice", () => readCourses().enrolments.map(e => e));
+	assert.equal(lines.length, 1);
+	const tail = own.slice(shared.length);
+	assert.match(tail, /^\nThe learner has chosen these courses in the Course selector/);
+	assert.ok(tail.includes("[atlas:se/uu/1BG220@2024-VT]") && tail.includes("(1 outcomes shown so far)"));
+	assert.equal(tail, enrolmentText([`- ${lines[0]!.title} [atlas:se/uu/1BG220@2024-VT] (1 outcomes shown so far)`]));
+	assert.equal(JSON.stringify(first.alice!.tools), JSON.stringify(first.bob!.tools), "identical tool schemas");
+	const names = (first.alice!.tools as { function: { name: string } }[]).map(t => t.function.name);
+	for (const tool of ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus"]) assert.ok(names.includes(tool), tool);
+	for (const tool of ["read", "find", "research"]) assert.ok(!names.includes(tool), tool);
+});
+
+test("tutor tools read syllabi and record outcomes in the student's own record", async () => {
+	const chat = await as("bob", () => chatStore.createChat("Calculus").id);
+	await as("bob", async () => {
+		const { tools, instructions } = hostedCourseContributions({ chatId: chat, agent: "teacher" }, []);
+		assert.equal(instructions.length, 1);
+		const byName = Object.fromEntries(tools.map(t => [t.name, t]));
+		const found = await byName.atlas_find_courses!.execute("1", { query: "1MA013" });
+		assert.match((found.content[0] as { text: string }).text, /\[atlas:se\/uu\/1MA013\]/);
+		const read = await byName.atlas_read_course!.execute("2", { ref: "1MA013" });
+		assert.match((read.content[0] as { text: string }).text, /## Learning outcomes/);
+		assert.equal(readCourses().sessions[chat]?.ref, "se/uu/1MA013", "reading a syllabus links the session");
+		const term = (read.details as { term: string }).term;
+		const recorded = await byName.atlas_record_outcome!.execute("3", { ref: "se/uu/1MA013", outcome: "LO1", status: "demonstrated" });
+		assert.match((recorded.content[0] as { text: string }).text, /^Recorded LO1 as demonstrated\. The learner has now shown 1 of \d+ outcomes\.$/);
+		assert.equal(readCourses().outcomes[`se/uu/1MA013@${term}`]?.LO1?.by, "tutor");
+		await assert.rejects(byName.atlas_record_outcome!.execute("4", { ref: "se/uu/1MA013", outcome: "LO99", status: "demonstrated" }), /not an outcome/);
+		assert.deepEqual(hostedCourseContributions({ chatId: chat, agent: "prober" }, []).tools.map(t => t.name),
+			["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus"]);
+	});
+	await as("alice", () => assert.equal(readCourses().outcomes["se/uu/1MA013@" + "2025-HT"], undefined));
+});
+
+test("erasure removes the student's courses with the account", async () => {
+	assert.equal((await call("alice", "state")).body.progress.enrolments.length, 1);
+	const erase = await fetch(origin + "/internal/users/alice/erase", { method: "POST", headers: { "x-uuais-internal": signed({ path: "/internal/users/alice/erase" }) } });
+	assert.equal(erase.status, 204);
+	const after = (await call("alice", "state")).body;
+	assert.deepEqual(after.progress, { enrolments: [], outcomes: {} });
+	assert.equal(after.lang, "en");
+	assert.equal((await call("bob", "state")).body.progress.enrolments.length, 0);
+	await as("bob", () => assert.ok(Object.keys(readCourses().outcomes).length === 1, "bob's own progress is untouched"));
+});

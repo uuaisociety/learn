@@ -4,12 +4,15 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 
 | File | + / − | Reason |
 | --- | ---: | --- |
-| `.gitignore` | 3 / 0 | Keep local scratch and the dependency symlink out of Git. |
+| `.gitignore` | 5 / 0 | Keep local scratch and the dependency symlink out of Git; track the Course selector's atlas test fixture, which the `data/` rule hid. |
+| `app/page.tsx` | 8 / 1 | Redirect the Setup hand-over (`?setup=course`, `?setup=tutorial&course=choose`) to the Course selector. |
 | `app/api/activity/abort/route.ts` | 5 / 1 | Check ownership before job, extraction or turn cancellation and refuse plugin-worker cancellation. |
 | `app/api/jobs/route.ts` | 2 / 1 | Return 404 for a chat outside the current account. |
 | `instrumentation.ts` | 1 / 0 | Skip desktop plugin and connection bootstrap. |
-| `next.config.ts` | 11 / 2 | Select the hosted TS project, avoid standalone output and keep Node-only coverage code out of the browser barrel. |
-| `package.json` | 2 / 0 | Add hosted build and custom-server commands without changing existing scripts. |
+| `components/sidebar.tsx` | 12 / 1 | Add the hosted-only Course selector entry next to Teaching and Practice. |
+| `next.config.ts` | 14 / 4 | Select the hosted TS project, avoid standalone output and keep Node-only coverage code out of the browser barrel. Expose `LH_HOSTED` to client components for hosted-only entries. |
+| `package-lock.json` | 1 / 0 | The root entry lists `js-yaml` (no resolved package changes). |
+| `package.json` | 3 / 0 | Add hosted build and custom-server commands without changing existing scripts. Declare `js-yaml`, already installed through `electron-updater`, for the course-atlas reader. |
 | `proxy.ts` | 8 / 0 | Repeat the signed identity and route checks before Next API dispatch. |
 | `src/agent/background-capture.ts` | 1 / 0 | Disable debug capture of background requests. |
 | `src/agent/models.ts` | 10 / 1 | Register the gateway provider only and route engine construction by role. |
@@ -18,12 +21,12 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 | `src/agent/subagents/aborts.ts` | 2 / 0 | Resolve job cancellation controllers in tenant state. |
 | `src/agent/subagents/extraction.ts` | 35 / 34 | Resolve extraction registries, failures and audit locks per uid, scope background work and commit each graph batch atomically. |
 | `src/agent/subagents/runner.ts` | 1 / 0 | Prevent direct dispatch of desktop job kinds. |
-| `src/agent/teacher-agent.ts` | 3 / 2 | Filter the final agent tools and skip plugin contributions. |
+| `src/agent/teacher-agent.ts` | 2 / 1 | Filter the final agent tools, including the contributions the handler supplies (hosted: only the Course selector's). |
 | `src/agent/tools/jobs.ts` | 1 / 0 | Remove built-in job tools before construction. |
 | `src/agent/worker-request-admission.ts` | 19 / 4 | Record waiter ownership, bind ALS at queueing and skip students already using two permits. |
 | `src/core/events.ts` | 9 / 0 | Bind each subscriber to its emitting tenant without adding an identifier to the wire. |
 | `src/core/graph.ts` | 2 / 0 | Label a retained graph contribution after the chat expires. |
-| `src/server/chat-handler.ts` | 13 / 4 | Resolve an uploaded attachment, sign the correct model role, disable plugin startup, start safety classification and pass session identity to turns. |
+| `src/server/chat-handler.ts` | 16 / 4 | Resolve an uploaded attachment, sign the correct model role, replace plugin contributions with the native Course selector's, start safety classification and pass session identity to turns. |
 | `src/server/compaction.ts` | 4 / 2 | Keep compaction in-flight state and detached keys per student. |
 | `src/server/desktop-access.ts` | 1 / 0 | Close the exceptional streamed plugin endpoint that bypasses Next proxy matching. |
 | `src/server/dismissal-park.ts` | 2 / 0 | Scope pending dismissals by student. |
@@ -54,7 +57,7 @@ Review these upstream files when merging LearnHarness. Sizes are added and remov
 
 ## New files
 
-The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The hosted build uses `tsconfig.hosted.json`. The two executable checks are `tests/hosted.test.ts` and `scripts/smoke-hosted.mjs`.
+The Node entry, route list and HMAC logic live in `src/hosted/{server,entry,routes,auth}.ts`. Storage, leases and maintenance live in `src/hosted/{crypto,db,tenant,stores,graph-merge,maintenance}.ts`. Inference and student HTTP operations live in `src/hosted/{policy,provider,student,uploads}.ts`. The native Course selector lives in `src/hosted/{atlas,courses}.ts`, `lib/hosted-courses.ts`, `components/course-selector.tsx` and `app/courses/page.tsx`; it imports the plugin's pure `atlas.ts`, `instructions.ts` and types, so plugin changes to those files reach hosted mode. The hosted build uses `tsconfig.hosted.json`. The executable checks are `tests/hosted.test.ts`, `tests/hosted-courses.test.ts`, `tests/course-selector-ui.test.tsx` and `scripts/smoke-hosted.mjs`.
 
 ## Review on every upstream merge
 

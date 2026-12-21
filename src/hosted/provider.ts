@@ -3,6 +3,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
 import { signApp } from "./auth.ts";
+import { COURSE_TOOLS } from "./courses.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
 import { parkCurrent, tenant, unlocked } from "./tenant.ts";
 
@@ -77,5 +78,6 @@ export function classify(chatId: string, text: string, history: readonly LhMessa
 const allowed = new Set([
 	"probe", "recall", "probe_done", "quiz", "explain", "ask_user_question", "plan_init", "problem", "conclude",
 	"list_sessions", "list_propositions", "query_sessions", "grep_sessions", "send_to_user",
+	...COURSE_TOOLS,
 ]);
 export const toolAllowed = (tool: { name: string }) => allowed.has(tool.name);

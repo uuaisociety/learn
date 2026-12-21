@@ -1,0 +1,19 @@
+/** Shapes of the hosted Course selector API (/api/hosted/courses/*), shared by
+ * src/hosted/courses.ts and components/course-selector.tsx. */
+import type { Enrolment, OutcomeMark } from "../plugins/course-selector/src/store.ts";
+
+export type CoursesLang = "sv" | "en";
+
+/** What the Course selector page reads. */
+export interface CoursesState {
+	lang: CoursesLang;
+	progress: {
+		enrolments: Enrolment[];
+		/** Keyed by `<ref>@<term>`, then outcome id (LO3). */
+		outcomes: Record<string, Record<string, OutcomeMark>>;
+	};
+	source: { label: string; counts: { courses: number; programmes: number; school: number; institutions: number } } | null;
+	error: string | null;
+	loading: boolean;
+	owners: { id: string; name: Partial<Record<string, string>>; national: boolean }[];
+}

@@ -1,0 +1,441 @@
+/**
+ * Hosted Course selector (native port of plugins/course-selector, which cannot run in
+ * hosted mode). The course-atlas data is shared and read-only (./atlas.ts). Each
+ * student's chosen courses, outcome progress and syllabus language live in one sealed
+ * record of their own database (`courses:0`, DEK_courses). The tutor gets the same
+ * instructions and tools as the plugin gives it; instructions name the student's
+ * courses only at their very end, after the text every student shares.
+ */
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { Type } from "typebox";
+import {
+	courseForModel,
+	hasBody,
+	parseRef,
+	pick,
+	pickVersion,
+	refKey,
+	refWithTerm,
+	resolveRef,
+	schoolForModel,
+	schoolTitle,
+	search,
+	tag,
+	TERM,
+	versionTerms,
+	type AtlasIndex,
+	type OutcomeStatus,
+	type Ref,
+	type Scope,
+} from "../../plugins/course-selector/src/atlas.ts";
+import { enrolmentText, PRACTICE, PROBER, TEACHER } from "../../plugins/course-selector/src/instructions.ts";
+import type { CourseView, Hit, SchoolView } from "../../plugins/course-selector/src/protocol.ts";
+import type { Enrolment, OutcomeMark, SessionLink } from "../../plugins/course-selector/src/store.ts";
+import { emit } from "../core/events.ts";
+import type { PluginToolContext } from "../core/plugins.ts";
+import { readBoundedJson } from "../server/custom-provider-body.ts";
+import type { CoursesLang as Lang, CoursesState } from "../../lib/hosted-courses.ts";
+import { atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
+import { access, ids, read, write } from "./db.ts";
+
+/** The sealed per-student record. The plugin keeps the same data in progress.json and settings.json. */
+export interface CoursesRecord {
+	version: 1;
+	/** Preferred syllabus and page language (the plugin's settings.lang). */
+	lang: Lang;
+	enrolments: Enrolment[];
+	/** Keyed by `<ref>@<term>`, then outcome id (LO3). */
+	outcomes: Record<string, Record<string, OutcomeMark>>;
+	/** Session id → the syllabus it is about. */
+	sessions: Record<string, SessionLink>;
+}
+export const emptyCourses = (): CoursesRecord => ({ version: 1, lang: "en", enrolments: [], outcomes: {}, sessions: {} });
+
+/** Same pluginId and topic as the plugin's notifications; the page refetches on it. */
+export const COURSES_EVENT = { pluginId: "course-selector", topic: "changed" } as const;
+const changed = () => emit("plugin-message", COURSES_EVENT);
+
+// ── Student record ───────────────────────────────────────────────────────────
+
+export function readCourses(): CoursesRecord {
+	return { ...emptyCourses(), ...read<Partial<CoursesRecord>>("courses", "0") };
+}
+
+/** Read, change and write in one transaction. `change` returns false to write nothing. */
+function update(change: (record: CoursesRecord) => boolean): boolean {
+	return access(db => {
+		const record = { ...emptyCourses(), ...read<Partial<CoursesRecord>>("courses", "0", db) };
+		if (!change(record)) return false;
+		write("courses", "0", record, {}, db);
+		return true;
+	});
+}
+
+function enrol(ref: string, term: string | null, title: string) {
+	update(p => {
+		const existing = p.enrolments.find(e => e.ref === ref);
+		if (existing) Object.assign(existing, { term, title });
+		else p.enrolments.push({ ref, term, title, addedAt: new Date().toISOString() });
+		return true;
+	});
+}
+
+function unenrol(ref: string) {
+	update(p => {
+		const next = p.enrolments.filter(e => e.ref !== ref);
+		if (next.length === p.enrolments.length) return false;
+		p.enrolments = next;
+		return true;
+	});
+}
+
+/** Set or clear one outcome mark. Returns whether anything changed. */
+function mark(key: string, id: string, status: OutcomeStatus | null, by: OutcomeMark["by"], sessionId?: string): boolean {
+	return update(p => {
+		const marks = (p.outcomes[key] ??= {});
+		if (status === null) {
+			if (!marks[id]) return false;
+			delete marks[id];
+		} else {
+			if (marks[id]?.status === status) return false;
+			marks[id] = { status, at: new Date().toISOString(), by, ...(sessionId ? { sessionId } : {}) };
+		}
+		if (!Object.keys(marks).length) delete p.outcomes[key];
+		return true;
+	});
+}
+
+/** Remember which syllabus a session is about. Links of sessions that no longer exist are dropped. */
+function linkSession(sessionId: string, link: Omit<SessionLink, "at">): boolean {
+	if (!sessionId) return false;
+	return update(p => {
+		const old = p.sessions[sessionId];
+		if (old && old.ref === link.ref && old.term === link.term) return false;
+		const live = new Set(ids("chat"));
+		for (const id of Object.keys(p.sessions)) if (!live.has(id)) delete p.sessions[id];
+		p.sessions[sessionId] = { ...link, at: new Date().toISOString() };
+		return true;
+	});
+}
+
+// ── Atlas views (as in the plugin backend) ───────────────────────────────────
+
+const termOrNull = (value: unknown): string | null => {
+	if (value === null || value === undefined || value === "") return null;
+	if (typeof value === "string" && (TERM.test(value) || value === "undated")) return value;
+	throw new CoursesError("Not a term like 2025-HT.");
+};
+const status = (value: unknown): OutcomeStatus | null => {
+	if (value === null) return null;
+	if (value === "demonstrated" || value === "needs_work") return value;
+	throw new CoursesError("Unknown outcome status.");
+};
+const refOf = (value: unknown): Ref => {
+	const r = parseRef(value);
+	if (!r) throw new CoursesError("Not a course reference.");
+	return r;
+};
+const ownerName = (idx: AtlasIndex, r: Ref) => idx.owners[`${r.country}/${r.owner}`]?.name ?? { sv: r.owner };
+const isSchool = (idx: AtlasIndex, r: Ref) => idx.owners[`${r.country}/${r.owner}`]?.national === true;
+
+/** A message for the student or the tutor; other errors stay generic. */
+class CoursesError extends Error {}
+
+async function ready() {
+	try { return await atlas(); }
+	catch (error) { throw new CoursesError((error as Error).message); }
+}
+
+async function courseView(r: Ref, lang: Lang, wanted?: string | null): Promise<CourseView> {
+	const { root, index } = await ready();
+	const found = await readCourse(root, r);
+	if (!found) throw new CoursesError(`The course data has no course ${refKey(r)}.`);
+	const enrolled = readCourses().enrolments.find(e => e.ref === refKey(r))?.term ?? null;
+	const version = pickVersion(found.files, lang, wanted ?? r.term ?? enrolled);
+	let syllabus = version ? await readSyllabus(root, r, version) : null;
+	// An untranslated version has only the header: show the original of the same term.
+	const untranslated = Boolean(version && syllabus && syllabus.lang === lang && !hasBody(syllabus));
+	if (version && untranslated) {
+		const originals = found.files.filter(f => f.term === version.term && f.lang !== version.lang);
+		const original = originals.find(f => f.variant === version.variant) ?? originals[0];
+		const other = original ? await readSyllabus(root, r, original) : null;
+		if (other && hasBody(other)) syllabus = other;
+	}
+	return {
+		ref: refKey(r),
+		record: found.record,
+		ownerName: ownerName(index, r),
+		terms: versionTerms(found.files),
+		term: version?.term ?? null,
+		syllabus,
+		untranslated,
+	};
+}
+
+async function schoolView(r: Ref): Promise<SchoolView> {
+	const { root } = await ready();
+	const found = await readSchool(root, r);
+	if (!found) throw new CoursesError(`The course data has no school syllabus ${refKey(r)}.`);
+	const subjectCode = found.record.subject?.code;
+	const parent =
+		found.kind === "course" && !found.record.grading_criteria?.length && subjectCode
+			? ((await readSchool(root, { ...r, code: subjectCode }))?.record ?? null)
+			: null;
+	return { ref: refKey(r), kind: found.kind, record: found.record, parent };
+}
+
+function hits(idx: AtlasIndex, query: string, scope: Scope, owner?: string, limit = 20): Hit[] {
+	return search(idx, query, { scope, owner, limit }).map(({ entry }) => ({
+		ref: entry.ref,
+		kind: entry.kind,
+		code: entry.code,
+		title: entry.title,
+		owner: entry.owner,
+		ownerName: idx.owners[entry.owner]?.name ?? { sv: entry.owner },
+		...(entry.credits !== undefined ? { credits: entry.credits, creditSystem: entry.creditSystem } : {}),
+		...(entry.cycle ? { cycle: entry.cycle } : {}),
+		...(entry.syllabi ? { syllabi: entry.syllabi } : {}),
+	}));
+}
+
+export function coursesState(): CoursesState {
+	const { lang, enrolments, outcomes } = readCourses();
+	const { atlas: loaded, loading, error } = atlasStatus();
+	if (!loaded && !loading && !error) void atlas().catch(() => {});
+	const index = loaded?.index;
+	const counts = { courses: 0, programmes: 0, school: 0, institutions: 0 };
+	for (const e of index?.entries ?? []) {
+		if (e.kind === "course") counts.courses++;
+		else if (e.kind.startsWith("school-")) counts.school++;
+		else counts.programmes++;
+	}
+	counts.institutions = Object.values(index?.owners ?? {}).filter(o => !o.national).length;
+	return {
+		lang,
+		progress: { enrolments, outcomes },
+		source: index ? { label: "course-atlas", counts } : null,
+		error: index ? null : error,
+		loading: !index && (loading || !error),
+		owners: Object.entries(index?.owners ?? {}).map(([id, o]) => ({ id, ...o })),
+	};
+}
+
+// ── HTTP: /api/hosted/courses/<operation> ────────────────────────────────────
+
+const input = (value: unknown): Record<string, unknown> =>
+	value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+async function operation(name: string, i: Record<string, unknown>): Promise<unknown> {
+	const lang = readCourses().lang;
+	switch (name) {
+		case "search": {
+			const query = typeof i.query === "string" ? i.query.slice(0, 200) : "";
+			const scope: Scope = i.scope === "university" || i.scope === "school" ? i.scope : "all";
+			const owner = typeof i.owner === "string" && i.owner ? i.owner : undefined;
+			return hits((await ready()).index, query, scope, owner, 40);
+		}
+		case "course":
+			return courseView(refOf(i.ref), lang, termOrNull(i.term));
+		case "school":
+			return schoolView(refOf(i.ref));
+		case "enrol": {
+			const view = await courseView(refOf(i.ref), lang, termOrNull(i.term));
+			enrol(view.ref, termOrNull(i.term), pick(view.record.title, lang) || view.syllabus?.title || view.record.code);
+			break;
+		}
+		case "unenrol":
+			unenrol(refKey(refOf(i.ref)));
+			break;
+		case "mark": {
+			const r = refOf(i.ref);
+			if (typeof i.id !== "string" || !/^LO\d+$/.test(i.id)) throw new CoursesError("Not a learning outcome id.");
+			if (!mark(refWithTerm(r, termOrNull(i.term)), i.id, status(i.status), "learner")) return coursesState();
+			break;
+		}
+		case "linkSession": {
+			const sessionId = typeof i.sessionId === "string" ? i.sessionId : "";
+			// Only this student's own sessions can be linked.
+			if (!ids("chat").includes(sessionId)) throw new CoursesError("Unknown session.");
+			if (!linkSession(sessionId, { ref: refKey(refOf(i.ref)), term: termOrNull(i.term), title: String(i.title ?? "").slice(0, 300) })) return coursesState();
+			break;
+		}
+		case "settings":
+			if (i.lang !== "sv" && i.lang !== "en") throw new CoursesError("Unknown language.");
+			if (!update(p => {
+				if (p.lang === i.lang) return false;
+				p.lang = i.lang as Lang;
+				return true;
+			})) return coursesState();
+			break;
+		default:
+			return undefined;
+	}
+	changed();
+	return coursesState();
+}
+
+export async function coursesRequest(request: Request, name: string): Promise<Response> {
+	if (name === "state" && request.method === "GET") return Response.json(coursesState());
+	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|mark|linkSession|settings)$/.test(name))
+		return Response.json({ error: "Not found" }, { status: 404 });
+	let body: unknown;
+	try { body = await readBoundedJson(request, 4096); }
+	catch { return Response.json({ error: "Invalid request" }, { status: 400 }); }
+	try {
+		return Response.json(await operation(name, input(body)));
+	} catch (error) {
+		if (error instanceof CoursesError) return Response.json({ error: error.message }, { status: 400 });
+		throw error;
+	}
+}
+
+// ── Tutor: instructions and tools (as the plugin registers them) ──────────────
+
+const text = (value: string, details: unknown = {}) => ({ content: [{ type: "text" as const, text: value }], details });
+
+function marksFor(ref: string, term: string | null) {
+	return readCourses().outcomes[term ? `${ref}@${term}` : ref] ?? {};
+}
+
+function enrolmentLines(progress: CoursesRecord): string[] {
+	return progress.enrolments.map(e => {
+		const marks = progress.outcomes[e.term ? `${e.ref}@${e.term}` : e.ref] ?? {};
+		const shown = Object.values(marks).filter(m => m.status === "demonstrated").length;
+		return `- ${e.title} ${tag(e.term ? `${e.ref}@${e.term}` : e.ref)}${shown ? ` (${shown} outcomes shown so far)` : ""}`;
+	});
+}
+
+function tools(context: PluginToolContext): AgentTool<any>[] {
+	const lang = () => readCourses().lang;
+	const findCourses: AgentTool<any> = {
+		name: "atlas_find_courses",
+		label: "Search courses",
+		description:
+			"Search official university courses and Swedish national school syllabi by code or words in the title (Swedish or English). Returns up to 10 matches with their [atlas:...] reference.",
+		parameters: Type.Object(
+			{
+				query: Type.String({ minLength: 1, maxLength: 200 }),
+				scope: Type.Optional(Type.Union([Type.Literal("all"), Type.Literal("university"), Type.Literal("school")])),
+			},
+			{ additionalProperties: false },
+		),
+		execute: async (_id: string, params: { query: string; scope?: Scope }) => {
+			const { index } = await ready();
+			const found = hits(index, params.query, params.scope ?? "all", undefined, 10);
+			if (!found.length) return text(`No course matches “${params.query}”.`, { count: 0 });
+			const { enrolments, lang } = readCourses();
+			const mine = new Set(enrolments.map(e => e.ref));
+			return text(
+				found
+					.map(h => {
+						const facts = [
+							pick(h.ownerName, lang),
+							h.credits !== undefined ? `${h.credits} ${h.creditSystem ?? "hp"}` : "",
+							h.syllabi?.length ? `syllabi from ${h.syllabi.join(", ")}` : h.kind.startsWith("school-") ? "" : "no syllabus on file",
+						].filter(Boolean);
+						return `- ${pick(h.title, lang)} (${h.code}) ${tag(h.ref)}${mine.has(h.ref) ? " (registered)" : ""}: ${facts.join(" · ")}`;
+					})
+					.join("\n"),
+				{ count: found.length },
+			);
+		},
+	};
+	const readCourseTool: AgentTool<any> = {
+		name: "atlas_read_course",
+		label: "Read course syllabus",
+		description:
+			"Read a university course's official syllabus: learning outcomes with ids and the learner's progress on each, examination parts, entry requirements, content. Pass the reference from an [atlas:...] tag (e.g. se/uu/1MA013@2025-HT) or a course code. Without a version, the learner's registered version or the one in force is used.",
+		parameters: Type.Object({ ref: Type.String({ minLength: 2, maxLength: 120 }) }, { additionalProperties: false }),
+		execute: async (_id: string, params: { ref: string }, signal?: AbortSignal) => {
+			const { index } = await ready();
+			const r = resolveRef(index, params.ref);
+			if (!r) throw new Error(`No unique course matches “${params.ref}”; search with atlas_find_courses.`);
+			if (isSchool(index, r)) throw new Error("That is a school syllabus; use atlas_read_school_syllabus.");
+			const view = await courseView(r, lang());
+			if (signal?.aborted) throw new Error("Cancelled");
+			const title = pick(view.record.title, lang()) || view.syllabus?.title || view.record.code;
+			if (linkSession(context.chatId, { ref: view.ref, term: view.term, title })) changed();
+			return text(
+				courseForModel({
+					ref: r,
+					course: view.record,
+					ownerName: pick(view.ownerName, lang()),
+					syllabus: view.syllabus,
+					terms: view.terms,
+					marks: marksFor(view.ref, view.term),
+					lang: lang(),
+					untranslated: view.untranslated,
+				}),
+				{ ref: view.ref, term: view.term },
+			);
+		},
+	};
+	const readSchoolTool: AgentTool<any> = {
+		name: "atlas_read_school_syllabus",
+		label: "Read school syllabus",
+		description:
+			"Read a Swedish national school syllabus (Skolverket): purpose, central content and grading criteria for E, C and A. Pass the reference from an [atlas:...] tag (e.g. se/skolverket/MATE1C00X) or a code such as MATMAT01c.",
+		parameters: Type.Object({ ref: Type.String({ minLength: 2, maxLength: 120 }) }, { additionalProperties: false }),
+		execute: async (_id: string, params: { ref: string }) => {
+			const { index } = await ready();
+			const r = resolveRef(index, params.ref);
+			if (!r || !isSchool(index, r)) throw new Error(`No school syllabus matches “${params.ref}”; search with atlas_find_courses.`);
+			const view = await schoolView(r);
+			const title = pick(schoolTitle(view.record), "sv");
+			if (linkSession(context.chatId, { ref: view.ref, term: null, title })) changed();
+			return text(schoolForModel({ ref: r, record: view.record, parent: view.parent, kind: view.kind }), { ref: view.ref });
+		},
+	};
+	const recordOutcome: AgentTool<any> = {
+		name: "atlas_record_outcome",
+		label: "Record learning outcome",
+		description:
+			"Record that the learner has demonstrated a course's learning outcome (or still needs work on it), once their answers or solved problems show it. Shown to the learner on the course page.",
+		parameters: Type.Object(
+			{
+				ref: Type.String({ minLength: 2, maxLength: 120, description: "Course reference, e.g. se/uu/1MA013@2025-HT" }),
+				outcome: Type.String({ pattern: "^LO\\d+$", description: "Outcome id, e.g. LO3" }),
+				status: Type.Union([Type.Literal("demonstrated"), Type.Literal("needs_work")]),
+			},
+			{ additionalProperties: false },
+		),
+		execute: async (_id: string, params: { ref: string; outcome: string; status: OutcomeStatus }) => {
+			const { index } = await ready();
+			const r = resolveRef(index, params.ref);
+			if (!r || isSchool(index, r)) throw new Error("Outcomes are recorded for university courses; pass a course reference.");
+			const linked = readCourses().sessions[context.chatId];
+			const view = await courseView(r, lang(), r.term ?? (linked?.ref === refKey(r) ? linked.term : undefined));
+			const outcome = view.syllabus?.learning_outcomes?.find(o => o.id === params.outcome);
+			if (!outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
+			mark(refWithTerm(r, view.term), outcome.id, params.status, "tutor", context.chatId);
+			changed();
+			const marks = marksFor(view.ref, view.term);
+			const total = view.syllabus?.learning_outcomes?.length ?? 0;
+			const shown = Object.values(marks).filter(m => m.status === "demonstrated").length;
+			return text(`Recorded ${outcome.id} as ${params.status.replace("_", " ")}. The learner has now shown ${shown} of ${total} outcomes.`, {
+				ref: view.ref,
+				outcome: outcome.id,
+				status: params.status,
+			});
+		},
+	};
+	if (context.agent === "prober") return [findCourses, readCourseTool, readSchoolTool];
+	return [findCourses, readCourseTool, readSchoolTool, recordOutcome];
+}
+
+/** Tool names the hosted allowlist admits (src/hosted/provider.ts). */
+export const COURSE_TOOLS = ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "atlas_record_outcome"] as const;
+
+const ROLE_TEXT = { prober: PROBER, teacher: TEACHER, practice: PRACTICE } as const;
+
+/**
+ * Per-turn contributions for main session agents, in the shape the plugin host returns.
+ * The role text is identical for every student; the student's courses follow it at the
+ * end of the system prompt, so the shared prompt prefix stays byte-identical (plan §4.6).
+ */
+export function hostedCourseContributions(context: PluginToolContext, reservedToolNames: readonly string[]) {
+	const role = ROLE_TEXT[context.agent];
+	if (!role) return { instructions: [], tools: [] };
+	const own = tools(context).filter(tool => !reservedToolNames.includes(tool.name));
+	return { instructions: [role + enrolmentText(enrolmentLines(readCourses()))], tools: own };
+}

@@ -1,0 +1,160 @@
+/** The hosted Course selector page, end to end: the real component, its requests
+ *  answered by the real hosted handler and the student's sealed record. */
+import React, { act } from "react";
+(globalThis as Record<string, unknown>).React = React;
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { parseHTML } from "linkedom";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
+import { installModalDom } from "./modal-dom.ts";
+
+const root = mkdtempSync(join(tmpdir(), "lh-course-selector-ui-"));
+Object.assign(process.env, {
+	UUAIS_HOSTED: "1", UUAIS_DATA_DIR: join(root, "volume"),
+	UUAIS_ATLAS_DIR: join(import.meta.dirname, "..", "plugins", "course-selector", "tests", "fixtures", "atlas"),
+	LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
+});
+const dom = parseHTML("<!doctype html><html><body></body></html>");
+// React decides at load whether the DOM has input events: load it after this setup.
+Object.defineProperty(dom.document, "oninput", { configurable: true, value: null });
+Object.assign(globalThis, { window: dom.window, document: dom.document, Element: dom.window.Element,
+	HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+const restoreDom = installModalDom(dom);
+dom.window.HTMLElement.prototype.scrollIntoView = function () {};
+const stored = new Map<string, string>();
+const sessionStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) };
+Object.assign(globalThis, { sessionStorage });
+
+const { createRoot } = await import("react-dom/client");
+const { lease } = await import("../src/hosted/tenant.ts");
+const { coursesRequest, readCourses } = await import("../src/hosted/courses.ts");
+const { atlas } = await import("../src/hosted/atlas.ts");
+const { stores } = await import("../src/server/index.ts");
+const { InteractionLayersProvider } = await import("../components/interaction-layers.tsx");
+const { ServerEventsProvider } = await import("../components/server-events.tsx");
+const { CourseSelectorScreen, openingMessage } = await import("../components/course-selector.tsx");
+
+const key = randomBytes(32);
+function as<T>(fn: () => T) {
+	const scope = lease("alice", Buffer.from(key), 30_000);
+	return scope.run(async () => { try { return await fn(); } finally { scope.release(); } });
+}
+const originalFetch = globalThis.fetch;
+globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+	const path = String(url);
+	const courses = /^\/api\/hosted\/courses\/(\w+)$/.exec(path);
+	if (courses) return as(() => coursesRequest(new Request("http://app" + path, init), courses[1]!));
+	if (path === "/api/chats" && init?.method === "POST")
+		return as(() => Response.json({ id: stores.chatStore.createChat(JSON.parse(String(init.body)).title).id }));
+	return new Response(null, { status: 404 });
+}) as typeof fetch;
+after(() => {
+	globalThis.fetch = originalFetch;
+	restoreDom();
+	rmSync(root, { recursive: true, force: true });
+});
+
+const text = () => document.body.textContent ?? "";
+async function until(what: string, check: () => boolean) {
+	for (let i = 0; i < 200; i++) {
+		if (check()) return;
+		await act(async () => { await delay(10); });
+	}
+	assert.fail(`timed out waiting for ${what}: ${text().slice(0, 400)}`);
+}
+function button(label: string | RegExp): HTMLElement {
+	const found = [...document.querySelectorAll<HTMLElement>("button")].find(b => typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? ""));
+	assert.ok(found, `button ${label}`);
+	return found;
+}
+const click = (target: HTMLElement) => act(async () => { target.click(); });
+async function change(target: HTMLInputElement | HTMLSelectElement, value: string, event = "input") {
+	// Bypass React's value tracker on the element, as a browser edit does.
+	let proto = Object.getPrototypeOf(target);
+	while (proto && !Object.getOwnPropertyDescriptor(proto, "value")) proto = Object.getPrototypeOf(proto);
+	await act(async () => {
+		target.focus();
+		const setter = proto && Object.getOwnPropertyDescriptor(proto, "value")?.set;
+		if (setter) setter.call(target, value);
+		// linkedom derives a select's value from its selected option.
+		else for (const option of target.querySelectorAll("option")) option.toggleAttribute("selected", option.value === value);
+		target.dispatchEvent(new dom.window.Event(event, { bubbles: true }));
+	});
+}
+
+it("searches, adds a course, marks an outcome, starts a linked lesson and switches language", async () => {
+	await atlas();
+	const pushed: string[] = [];
+	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push(href: string) { pushed.push(href); }, replace() {}, async prefetch() {} };
+	const host = document.createElement("div");
+	document.body.append(host);
+	const reactRoot = createRoot(host);
+	await act(async () => {
+		reactRoot.render(<AppRouterContext.Provider value={router}>
+			<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
+				<CourseSelectorScreen />
+			</ServerEventsProvider></InteractionLayersProvider>
+		</AppRouterContext.Provider>);
+	});
+	await until("the source line", () => text().includes("Official syllabi from course-atlas: 3 courses at 1 institution, 3 school syllabi."));
+	assert.match(text(), /My courses/);
+	assert.match(text(), /Search for a course you take and choose Add to my courses\./);
+	assert.match(text(), /Course data: course-atlas, CC BY-SA 4\.0; source: Uppsala University syllabi\./);
+
+	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "envariabel");
+	await until("a search hit", () => /1MA013 · /.test(text()));
+	await click(button(/1MA013 · /));
+	await until("the course page", () => /Learning outcomes · 0 of \d+ shown/.test(text()));
+	const total = Number(/Learning outcomes · 0 of (\d+) shown/.exec(text())![1]);
+	assert.ok(total > 0);
+
+	await click(button("Add to my courses"));
+	await until("the enrolment", () => text().includes("Remove from my courses"));
+	const enrolment = await as(() => readCourses().enrolments);
+	assert.deepEqual(enrolment.map(e => e.ref), ["se/uu/1MA013"]);
+
+	await click(button("I know this"));
+	await until("the mark", () => text().includes(`Learning outcomes · 1 of ${total} shown`));
+	assert.ok(button("Undo"));
+
+	await click(button(/^← Back$/));
+	// As in the plugin, the search is kept when going back; clearing it shows My courses.
+	await until("the kept search", () => /1MA013 · /.test(text()));
+	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "");
+	await until("my course with progress", () => text().includes(`1 of ${total} outcomes shown`));
+	await click(button(new RegExp(enrolment[0]!.title)));
+	await until("the course page again", () => text().includes("Remove from my courses"));
+
+	await click(button("Study"));
+	const textarea = await (async () => { await until("the start dialog", () => !!document.querySelector("textarea")); return document.querySelector("textarea")!; })();
+	const term = enrolment[0]!.term;
+	// linkedom has no textarea value; React's initial value is kept as defaultValue.
+	assert.match(textarea.value || (textarea as { defaultValue?: string }).defaultValue || "", new RegExp(`^I'm studying .+ \\(1MA013\\)\\. Help me learn it according to the syllabus valid from .+\\. \\[atlas:se/uu/1MA013@${term}\\]$`));
+	await click(button("Start lesson"));
+	await until("the lesson to open", () => pushed.length === 1);
+	const sessionId = pushed[0]!.slice("/chat/".length);
+	const link = await as(() => readCourses().sessions[sessionId]);
+	assert.equal(link?.ref, "se/uu/1MA013");
+	assert.equal(link?.term, term);
+
+	await change(document.querySelector<HTMLSelectElement>('select[aria-label="Language"]')!, "sv", "change");
+	await until("Swedish pages", () => text().includes("Ta bort från mina kurser"));
+	assert.equal(await as(() => readCourses().lang), "sv");
+	await act(async () => { reactRoot.unmount(); });
+	host.remove();
+});
+
+it("opening messages match the plugin's wording", () => {
+	const subject = { ref: "se/uu/1MA013", term: "2025-HT", code: "1MA013", title: "Single Variable Calculus", school: false };
+	assert.equal(openingMessage(subject, "practice", "en"),
+		"Give me practice problems in Single Variable Calculus (1MA013) based on the syllabus's learning outcomes valid from autumn 2025. [atlas:se/uu/1MA013@2025-HT]");
+	assert.equal(openingMessage({ ...subject, term: null, code: "MATE1C00X", title: "Matematik nivå 1c", school: true, ref: "se/skolverket/MATE1C00X" }, "teaching", "sv"),
+		"Jag läser Matematik nivå 1c (MATE1C00X). Hjälp mig lära mig det centrala innehållet och nå betygskriterierna. [atlas:se/skolverket/MATE1C00X]");
+	assert.equal(openingMessage({ ...subject, focus: { id: "LO2", text: "solve equations" } }, "teaching", "en"),
+		"I'm studying Single Variable Calculus (1MA013). Help me learn it according to the syllabus valid from autumn 2025. [atlas:se/uu/1MA013@2025-HT]\nFocus on learning outcome LO2: solve equations");
+});

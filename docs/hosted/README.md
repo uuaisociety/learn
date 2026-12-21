@@ -23,8 +23,9 @@ The hosted build uses Webpack and a dedicated TypeScript project. The entry poin
 | `UUAIS_DATA_DIR` | Absolute private local directory on a case-sensitive filesystem with SQLite locking. Only the app account should be able to modify it. |
 | `UUAIS_BACKUP_TOKEN` | Independent random bearer credential for the backup client. Omitting it disables backup access. |
 | `HOST`, `PORT` | Defaults are `0.0.0.0` and `3000`. Use a private network or bind to loopback. |
+| `UUAIS_ATLAS_DIR` | Absolute read-only folder containing the course-atlas `data/` tree (`/opt/atlas` in `Dockerfile.hosted`). Without it the Course selector reports that the course data is unavailable. |
 
-Keep provider credentials out of the app environment. The hosted entry ignores desktop credentials. Course-atlas integration and `UUAIS_ATLAS_DIR` are pending.
+Keep provider credentials out of the app environment. The hosted entry ignores desktop credentials.
 
 ## Request and inference lifecycle
 
@@ -42,6 +43,16 @@ The record ID includes the kind, for example `chat:chat_...`. Content AAD is `ui
 
 Every five minutes and at startup, maintenance removes expired unpinned sessions and stale temporary files. Removing a wrapped session DEK cascades to its records in one transaction. Graph information is retained. The app cannot revoke older backups that contain a wrapped DEK. Limit snapshot retention and enforce erasure rules on restore.
 
+## Course selector
+
+The desktop Course selector plugin cannot run in hosted mode, so hosted builds have a native port of it (`src/hosted/{atlas,courses}.ts`, `components/course-selector.tsx`, the `/courses` page and a sidebar entry). It imports the plugin's pure `atlas.ts` and `instructions.ts`, so syllabus handling and tutor wording stay the plugin's.
+
+- **Shared data.** At startup the app indexes `UUAIS_ATLAS_DIR` once per process, in memory. Nothing derived from it is written to disk or to a student's database.
+- **Per-student data.** Chosen courses, outcome progress, session-to-syllabus links and the syllabus language live in one sealed record, `courses:0`, under `DEK_courses`. It is exported as `courses.json` and erased with the account.
+- **Tutor.** Main session turns get the plugin's prober, teacher and practice instructions and its four `atlas_*` tools. The instruction text and the tool schemas are the same for every student. The student's courses are appended at the very end of the system prompt, so everything before them stays byte-identical across students (plan §4.6).
+- **Setup.** `/?setup=course` and `/?setup=tutorial&course=choose` redirect to `/courses`. The tutorial itself is not built yet.
+- **Privacy.** The page keeps the current course and search text in memory, not in the URL or browser storage. Starting a lesson uses the app's ordinary opening-message hand-over, which briefly stores the opening message in `sessionStorage` like any other new session.
+
 ## HTTP surfaces
 
 | Request | Behavior |
@@ -51,6 +62,8 @@ Every five minutes and at startup, maintenance removes expired unpinned sessions
 | `POST /api/hosted/sessions/:id/uploads` | One multipart field named `file`. Accepts UTF-8 text or Markdown, PDF and supported images. Policy limits are capped at 25 MiB and 300 PDF pages. Returns 201 with an ID, untrusted flag and derived Markdown or a session snapshot ID. Raw files stay in memory. |
 | `GET /api/hosted/sessions/:id/uploads/:uploadId` | Returns the derived entry for its owning chat. |
 | `POST /api/chat` | For a hosted attachment, send `{"chatId":"…","input":{"type":"text","text":"Explain this","uploadId":"…"}}`. Supply one upload per turn. The server resolves it in the current chat, labels untrusted text and uses processed image bytes. |
+| `GET /api/hosted/courses/state` | The Course selector state: language, enrolments, outcome marks, data counts and institutions. |
+| `POST /api/hosted/courses/:operation` | JSON body of at most 4 KiB. Operations: `search`, `course`, `school`, `enrol`, `unenrol`, `mark`, `linkSession` (own sessions only) and `settings` (`{"lang":"sv"|"en"}`). Changes return the new state and notify the student's open pages. Invalid input returns 400 with a message. |
 | `GET /api/hosted/export` | Streams a plaintext ZIP with session JSON and Markdown, graph, settings, courses, derived uploads, themes and a README. Protect the downloaded archive. |
 | `GET /internal/health` | Signed health response with app version. |
 | `GET /internal/stats` | Signed aggregate `dbCount`, `totalBytes` and `sessions` counts for `active`, `expiring` within seven days and `pinned`. |

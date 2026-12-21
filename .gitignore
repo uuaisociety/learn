@@ -1,5 +1,7 @@
 node_modules/
 data/
+# The Course selector's course-atlas test fixture is source, not user data.
+!/plugins/course-selector/tests/fixtures/atlas/data/
 .next/
 *.log
 .DS_Store

@@ -1,5 +1,6 @@
 import { attachUpload } from "../hosted/uploads.ts";
 import { classify } from "../hosted/provider.ts";
+import { hostedCourseContributions } from "../hosted/courses.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
 	createPracticeAgent,
@@ -539,7 +540,9 @@ export async function handleChatInput(
 		chatId,
 	);
 	let pluginContributions: AgentBuildOptions["pluginContributions"];
-	if (!buildAgent && process.env.UUAIS_HOSTED !== "1") {
+	// Hosted: no plugin host; the native Course selector contributes instead.
+	if (!buildAgent && process.env.UUAIS_HOSTED === "1") pluginContributions = hostedCourseContributions;
+	else if (!buildAgent) {
 		try { pluginContributions = await getPluginAgentContributions(); }
 		catch (error) {
 			// Plugin startup failures must not make the native lesson unusable.
