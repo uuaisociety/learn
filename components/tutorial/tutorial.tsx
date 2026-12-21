@@ -22,6 +22,8 @@ import { readCoursesState, latestEnrolment, StudyCourseDialog } from "@/componen
 import { cn } from "@/lib/utils";
 import { SessionKeepContext, type SessionKeep, type SessionKeepSource } from "@/components/hosted-session-controls";
 import { setPendingUpload, UploadContext, type UploadSource } from "@/components/hosted-upload";
+import { MAP_SHAPE_KEY as SHAPE_KEY } from "@/components/hosted/map-shape";
+import { forgetStudentGraph } from "@/components/hosted/student-graph";
 import { LESSON_TITLE, PRACTICE_CHAT_ID, PRACTICE_TITLE, TEACHING_ID, TUTORIAL_CHAT_ID, type TutorialScript } from "@/lib/tutorial-lesson";
 import { DEFAULT_TIMING, installTutorialFetch, TutorialServer, type TeachStage, type TutorialSignal, type TutorialTiming } from "./transport";
 
@@ -107,7 +109,17 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 	const ended = phase === "done";
 	useLayoutEffect(() => {
 		if (ended) return;
-		const restore = installTutorialFetch(server);
+		// The recall card's cached map and the loading screen's stored map shape belong
+		// to the student: the tour's scripted map must not replace either.
+		forgetStudentGraph();
+		let shape: string | null = null;
+		try { shape = localStorage.getItem(SHAPE_KEY); } catch { /* private mode */ }
+		const uninstall = installTutorialFetch(server);
+		const restore = () => {
+			uninstall();
+			forgetStudentGraph();
+			try { if (shape === null) localStorage.removeItem(SHAPE_KEY); else localStorage.setItem(SHAPE_KEY, shape); } catch { /* private mode */ }
+		};
 		const first = savedStep();
 		const stage = TOUR_STEPS[first]!.stage;
 		if (stage) server.setTeachStage(stage);
