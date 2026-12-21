@@ -34,10 +34,10 @@ import type { Enrolment, OutcomeMark, SessionLink } from "../../plugins/course-s
 import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
+import type { CoursesLang as Lang, CoursesState } from "../../lib/hosted-courses.ts";
 import { atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
 import { access, ids, read, write } from "./db.ts";
 
-export type Lang = "sv" | "en";
 /** The sealed per-student record. The plugin keeps the same data in progress.json and settings.json. */
 export interface CoursesRecord {
 	version: 1;
@@ -50,16 +50,6 @@ export interface CoursesRecord {
 	sessions: Record<string, SessionLink>;
 }
 export const emptyCourses = (): CoursesRecord => ({ version: 1, lang: "en", enrolments: [], outcomes: {}, sessions: {} });
-
-/** What the Course selector page reads. */
-export interface CoursesState {
-	lang: Lang;
-	progress: Pick<CoursesRecord, "enrolments" | "outcomes">;
-	source: { label: string; counts: { courses: number; programmes: number; school: number; institutions: number } } | null;
-	error: string | null;
-	loading: boolean;
-	owners: { id: string; name: Record<string, string | undefined>; national: boolean }[];
-}
 
 /** Same pluginId and topic as the plugin's notifications; the page refetches on it. */
 export const COURSES_EVENT = { pluginId: "course-selector", topic: "changed" } as const;
