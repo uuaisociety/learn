@@ -11,7 +11,7 @@ Tested on 2026-12-21 with Node 24.13.0, Next 16.4.6 and the supplied dependency 
 - The production smoke starts the actual compiled Next app and a local mock gateway. It exercises authenticated SSR, assets, model/settings/graph APIs, blocked routes, concurrent student lists, cross-account refusal, streaming and reattachment, a second tutor turn with an upload, another student's live SSE feed and ZIP export.
 - A separate local restore check generated four encrypted SQLite backups with uid lengths 1, 91, 92 and 128, extracted the resulting archive with GNU tar, ran SQLite `PRAGMA integrity_check` on each restored database and decrypted each original record under its own key. All four passed. The archive contained neither the fixture plaintext nor the raw key bytes.
 
-- Session controls (countdown from the warning day, Keep, Export) and uploads in the session composer, against the existing pin, uploads and Markdown routes. The interactive tutorial at `/tutorial` and its Setup hand-over (see [README.md](README.md#tutorial)).
+- Session expiry on sidebar rows (orange from the warning day, Keep beside each row, Export in the row menu and everything from Settings → Account) and uploads in the session composer, against the existing pin, uploads and Markdown routes. The interactive tutorial at `/tutorial` and its Setup hand-over (see [README.md](README.md#tutorial)).
 - Course selector (native, hosted only): shared in-memory course-atlas index from `UUAIS_ATLAS_DIR`, sealed per-student courses and outcome progress, the plugin's tutor instructions and `atlas_*` tools, export and erasure, the `/courses` page, a sidebar entry and the Setup hand-over. On the full course-atlas data (3,099 entries, 23,341 records), the hosted js-yaml reader returns the same index and records as the plugin's reader. The desktop plugin is unchanged.
 
 ### Hosted student cleanup (2026-12-21)
@@ -23,7 +23,7 @@ Tested on 2026-12-21 with Node 24.13.0, Next 16.4.6 and the supplied dependency 
 
 ## Remaining work and release risks
 
-- The app supports one `input.uploadId` per text turn. A large document is sent as derived text and can exceed the model context budget. There is no "Download my data" button yet (the ZIP route exists).
+- The app supports one `input.uploadId` per text turn. A large document is sent as derived text and can exceed the model context budget. Settings → Account downloads the ZIP.
 - The Course selector has no in-lesson "Course syllabus" button, no "Teach from syllabi" switch (its instructions and tools are always on, so every student's prefix is the same) and no data-source settings (the data is baked in). The student's courses end the system prompt; if a provider's chat template places tool schemas after the system text, those schemas are not cached across students.
 - The hosted plugin allowlist is empty. The encrypted JSON data/state hook and agent/task ports are available to host code. The upstream plugin host hands arbitrary backend code a filesystem directory, so it remains disabled. No hosted plugin lifecycle or install flow is enabled.
 - Safety requests run in parallel with teaching. Mode `on` can display support, terms or rate notices and add guidance to the next tutor turn. Shadow mode stays silent. The gateway enforces throttling and supplies quota errors without a reset date, so the app says “next week”. Pending guidance and notices are process-local. Check the real gateway and browser before changing policy.

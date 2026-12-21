@@ -84,7 +84,7 @@ html.uuais body {
 		0 24px 56px -12px color-mix(in oklab, var(--foreground) 22%, transparent);
 	/* The notebook: a 24px dot grid and a fine paper grain (gateway pages share it). */
 	--uuais-dot: color-mix(in oklab, var(--foreground) 7%, transparent);
-	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .055 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 	/* Quieter transcript registers, mixed from opaque inks for AA on paper. */
 	--lh-transcript-heading: color-mix(in oklab, var(--foreground) 78%, var(--background));
 	--lh-transcript-quiet: color-mix(in oklab, var(--foreground) 70%, var(--background));
@@ -98,7 +98,7 @@ html.uuais.dark body {
 	--uuais-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 32px -8px rgb(0 0 0 / 0.45);
 	--uuais-shadow-pop: 0 2px 4px rgb(0 0 0 / 0.4), 0 24px 56px -12px rgb(0 0 0 / 0.6);
 	--uuais-dot: color-mix(in oklab, var(--foreground) 6%, transparent);
-	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	--uuais-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* ── Type ───────────────────────────────────────────────────────────── */
@@ -211,13 +211,34 @@ html.uuais :focus-visible:not([class*="focus-visible:ring"]):not(textarea, [cont
 
 /* ── Surfaces ───────────────────────────────────────────────────────── */
 
-/* The page is paper with a fine grain. The knowledge graph sits on the
-   notebook's 24px dot grid; reading surfaces never do. */
+/* The page is paper with a fine grain, as on the gateway pages (same alpha).
+   The knowledge graph sits on the notebook's 24px dot grid; reading surfaces
+   never do. */
 html.uuais body {
 	background-color: var(--background);
 	background-image: var(--uuais-grain);
 	background-size: 160px 160px;
 }
+/* The composer's resting band is paper too, so the grain runs on unbroken:
+   fixed to the viewport, its tiles line up with the page's. The fade above it
+   carries the grain through a matching mask, so the two never double up. */
+html.uuais .bg-gradient-to-t.from-background { position: relative; }
+html.uuais .bg-gradient-to-t.from-background::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	background: var(--uuais-grain) 0 0 / 160px 160px fixed;
+	-webkit-mask-image: linear-gradient(to top, #000, rgb(0 0 0 / 0.85) 50%, transparent);
+	mask-image: linear-gradient(to top, #000, rgb(0 0 0 / 0.85) 50%, transparent);
+}
+html.uuais .bg-gradient-to-t.from-background + .bg-background {
+	background-image: var(--uuais-grain);
+	background-size: 160px 160px;
+	background-attachment: fixed;
+}
+/* The sidebar is the same paper: let the grain run under it, behind its hairline. */
+html.uuais aside:not([data-right-panel]) > div.bg-background { background-color: transparent; }
 html.uuais main:has(> * canvas, > canvas) {
 	background-image: radial-gradient(circle at 1px 1px, var(--uuais-dot) 1px, transparent 1.25px);
 	background-size: 24px 24px;
@@ -248,6 +269,45 @@ html.uuais :is([data-lh-menu-options], [role="menu"], [role="listbox"], [data-ra
 	}
 }
 
+/* ── Sidebar: session expiry, Keep, the footer tools ─────────────────── */
+
+/* From the policy's warning day a row is set off in orange: a tinted, outlined
+   plate behind the row (text says "Deletes in N days", so colour is never the
+   only signal). Drawn under the row's content, inset from the sidebar edges. */
+html.uuais [data-session-id][data-expiring] { isolation: isolate; }
+html.uuais [data-session-id][data-expiring]::before {
+	content: "";
+	position: absolute;
+	inset: 2px 6px;
+	z-index: -1;
+	border-radius: var(--radius-lg);
+	background-color: color-mix(in oklab, var(--lh-warning) 7%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--lh-warning) 50%, transparent);
+	pointer-events: none;
+}
+/* Its "Deletes in N days" line: the warning ink, a shade deeper, so it keeps
+   4.5:1 on the tinted plate (and on the active row) in Paper. */
+html.uuais [data-expiring] .text-warning { color: color-mix(in oklab, var(--lh-warning) 80%, var(--foreground)); }
+/* Keep at the row's right edge: a kept or expiring row always shows it; any
+   other row on hover or keyboard focus (touch screens: always, quietly). */
+html.uuais [data-row-keep] { right: 0.75rem; }
+html.uuais [data-row-keep="idle"] { opacity: 0; }
+html.uuais :hover > [data-row-keep="idle"],
+html.uuais [data-row-keep="idle"]:focus-visible { opacity: 1; }
+@media (hover: none) {
+	html.uuais [data-row-keep="idle"] { opacity: 0.7; }
+}
+html.uuais .uuais-pin-off { display: none; }
+html.uuais [data-row-keep="kept"]:is(:hover, :focus-visible) .uuais-pin-kept { display: none; }
+html.uuais [data-row-keep="kept"]:is(:hover, :focus-visible) .uuais-pin-off { display: block; }
+
+/* The allowance ring draws its arc in; the popover bar grows to its value. */
+html.uuais .uuais-usage-arc { transition: stroke-dashoffset 0.6s var(--ease-ios), stroke 0.2s; }
+html.uuais .uuais-usage-bar { animation: uuais-bar-in 0.6s var(--ease-ios) both; }
+@keyframes uuais-bar-in { from { transform: scaleX(0); } }
+html.uuais .uuais-tool-panel { animation: uuais-panel-in 0.2s var(--ease-ios) both; }
+@keyframes uuais-panel-in { from { opacity: 0; transform: translateY(4px); } }
+
 /* ── Motion ─────────────────────────────────────────────────────────── */
 
 /* Upstream's understated enters, on the iOS curve. */
@@ -262,4 +322,5 @@ html.uuais :is(.dock-variant, .settings-dialog-pop, .lh-card-enter, .graph-chrom
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
 	}
+	html.uuais :is(.uuais-usage-bar, .uuais-tool-panel) { animation: none; }
 }

@@ -8,8 +8,11 @@
  *   the script. They never leave the browser.
  * - Every other request that could change something (anything but GET and
  *   HEAD) is refused here, also without leaving the browser.
- * - Other reads (the sidebar's session list, settings, the model list) go
- *   through unchanged.
+ * - Other reads (settings, the model list) go through unchanged. The sidebar's
+ *   session list goes through too, with the tour's lesson added on top: its
+ *   expiry countdown and Keep are answered here (no student record changes).
+ * - Feedback to the gateway (POST /gw/api/feedback) goes through: it is not
+ *   the student's data, and the tour cannot write anything with it.
  *
  * So the tour can call no AI, and cannot write to the student's sessions, map,
  * settings or uploads. The wire formats are the real ones the components read:
@@ -53,8 +56,13 @@ export class TutorialServer {
 	private listeners = new Set<(signal: TutorialSignal) => void>();
 	private connections = new Set<Map<string, Set<(data: string) => void>>>();
 	teachStage: TeachStage = "opening";
+	/** The lesson's row in the sidebar: five days left until Keep is pressed. */
+	private readonly unkept: { pinned: boolean; expiresAt: string | null; warnAt: string | null };
+	keep: { pinned: boolean; expiresAt: string | null; warnAt: string | null };
 
-	constructor(readonly script: TutorialScript, readonly timing: TutorialTiming = DEFAULT_TIMING) {
+	constructor(readonly script: TutorialScript, readonly timing: TutorialTiming = DEFAULT_TIMING, now = Date.now()) {
+		this.unkept = { pinned: false, expiresAt: new Date(now + 5 * 86_400_000 - 3_600_000).toISOString(), warnAt: new Date(now - 2 * 86_400_000).toISOString() };
+		this.keep = this.unkept;
 		this.records.set(TUTORIAL_CHAT_ID, { title: LESSON_TITLE, messages: [...script.opening] });
 		this.records.set(PRACTICE_CHAT_ID, { title: PRACTICE_TITLE, kind: "practice", messages: [...script.practice] });
 	}
@@ -253,6 +261,26 @@ export class TutorialServer {
 		return { id, name: file.name };
 	}
 
+	/** The scripted lesson as a session-list item, marked so the sidebar opens nothing. */
+	listItem() {
+		const record = this.records.get(TUTORIAL_CHAT_ID)!;
+		// Just used: it sorts to the top of the list, clear of the coach card.
+		const at = new Date().toISOString();
+		return {
+			id: TUTORIAL_CHAT_ID, title: record.title, createdAt: at, updatedAt: at, kind: "teach", messageCount: record.messages.length,
+			phase: "teach", pendingQuestion: false, pendingProblem: false, busy: this.running(TUTORIAL_CHAT_ID), compacting: false,
+			tour: true, ...this.keep,
+		};
+	}
+
+	/** The student's own list, with the lesson on top. */
+	async withTourRow(response: Response): Promise<Response> {
+		if (!response.ok) return response;
+		const body = await response.json().catch(() => null) as { chats?: { id?: unknown }[] } | null;
+		if (!body || !Array.isArray(body.chats)) return json(body ?? {}, response.status);
+		return json({ ...body, chats: [this.listItem(), ...body.chats.filter(chat => chat.id !== TUTORIAL_CHAT_ID)] });
+	}
+
 	// ── The router ──
 
 	/** Requests the tour answers itself; null for everything else. */
@@ -326,6 +354,10 @@ export class TutorialServer {
 			if (method !== "GET") return json({ ok: true });
 			return json({ error: "Not found" }, 404);
 		}
+		if (path === `/api/hosted/sessions/${TUTORIAL_CHAT_ID}/pin` && method === "PUT") {
+			this.keep = parse().pinned === true ? { pinned: true, expiresAt: null, warnAt: null } : this.unkept;
+			return json(this.keep);
+		}
 		if (path === "/api/graph") return json(this.grown ? this.script.graph.after : this.script.graph.before);
 		if (path === "/api/graph/status") return json({ runs: this.extracting ? [{ id: "tour", chatId: TUTORIAL_CHAT_ID, title: LESSON_TITLE, phase: "extracting", startedAt: Date.now() }] : [] });
 		if (path === "/api/graph/costs") return json(this.script.costs);
@@ -361,6 +393,8 @@ export function installTutorialFetch(server: TutorialServer, target: { fetch: ty
 		const sameOrigin = url.origin === (target.location?.origin ?? url.origin);
 		const body = method === "GET" || method === "HEAD" ? null : await bodyText(input, init);
 		if (sameOrigin && server.owns(method, url, body)) return server.handle(method, url, body, init?.signal ?? (input instanceof Request ? input.signal : null));
+		if (sameOrigin && method === "GET" && url.pathname === "/api/chats") return server.withTourRow(await original.call(target, input, init));
+		if (sameOrigin && method === "POST" && url.pathname === "/gw/api/feedback") return original.call(target, input, init);
 		if (method !== "GET" && method !== "HEAD") return server.refuse(method, url);
 		return original.call(target, input, init);
 	};
@@ -369,4 +403,10 @@ export function installTutorialFetch(server: TutorialServer, target: { fetch: ty
 		active = false;
 		if (target.fetch === wrapped) target.fetch = original;
 	};
+}
+
+/** Ask the sidebar to read its session list again (the tour's lesson comes and goes). */
+export function refreshSessionList() {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(new CustomEvent("lh:turn-state", { detail: { id: TUTORIAL_CHAT_ID, running: false } }));
 }

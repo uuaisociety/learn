@@ -163,13 +163,16 @@ it("hosted Settings redirects desktop deep links and keeps student preferences",
 	try {
 		const f = fixture();
 		await f.mount();
-		for (const section of ["keys", "agent", "plugins", "core-plugins", "plugin:example"]) {
+		for (const section of ["keys", "agent", "general", "plugins", "core-plugins", "plugin:example"]) {
 			await f.open(section);
 			assert.equal(byTest("settings-nav-appearance").getAttribute("aria-current"), "true");
 			assert.equal(document.querySelector(`[data-testid="settings-nav-${section}"]`), null);
 		}
-		for (const section of ["graph", "keyboard", "general"]) byTest("settings-nav-" + section);
-		assert.ok(byTest("settings-nav").querySelector('a[href="/gw/settings"]'));
+		for (const section of ["graph", "keyboard", "account"]) byTest("settings-nav-" + section);
+		// Account: the whole-account export and the way to the gateway's account page.
+		await f.open("account");
+		assert.equal(byTest("account-export").querySelector("a")!.getAttribute("href"), "/api/hosted/export");
+		assert.ok(byTest("account-gateway").querySelector('a[href="/gw/settings"]'));
 		await f.open("graph");
 		byTest("graph-row-rendering");
 		assert.equal(document.querySelector('[data-testid="graph-row-enabled"], [data-testid="graph-row-chunk-tokens"]'), null);

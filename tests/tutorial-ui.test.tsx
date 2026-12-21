@@ -36,6 +36,7 @@ const { buildTutorialScript } = await import("../src/hosted/tutorial-script.ts")
 const { TutorialScreen, TOUR_STEPS, TOUR_STEP_KEY } = await import("../components/tutorial/tutorial.tsx");
 const { TutorialServer, installTutorialFetch } = await import("../components/tutorial/transport.ts");
 const { TUTORIAL_CHAT_ID } = await import("../lib/tutorial-lesson.ts");
+const { countdownDays } = await import("../components/hosted-session-controls.tsx");
 
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -181,7 +182,7 @@ test("drives every step on the real components, with no AI call and no student w
 		// 5. A side question: Next asks it, and the thread opens beside the lesson.
 		assert.ok(t.doc.querySelector('[data-testid="side-conversation-button"]'), "the side-question button beside the explanation");
 		await t.next();
-		await t.until("the side answer", () => t.text().includes("Nice. Press Next when you're ready."));
+		await t.until("the side answer", () => t.doc.querySelector('[data-testid="tour-coach"] [aria-live="polite"]')?.textContent === "Done.");
 		await t.at("side");
 
 		// 6. The knowledge map grows: the real map reads the scripted map, before and after.
@@ -216,22 +217,28 @@ test("drives every step on the real components, with no AI call and no student w
 		});
 		await t.until("the ready file", () => !!t.doc.querySelector('[data-testid="upload-ready"]'));
 		assert.match(t.text(), /notes\.md.*Read and ready\. The original file has been deleted\./);
-		await t.until("the step marked done", () => t.text().includes("Nice. Press Next when you're ready."));
+		await t.until("the step marked done", () => t.doc.querySelector('[data-testid="tour-coach"] [aria-live="polite"]')?.textContent === "Done.");
 
-		// 9. Countdown, Keep and Export, on the session's own controls.
+		// 9. Expiry and Keep live on the sidebar row: the session list shows the
+		// tour's lesson on top, five days left, and Keep is answered in the browser.
 		await t.next();
 		await t.at("keep");
-		await t.until("the countdown", () => t.doc.querySelector('[data-testid="session-countdown"] span')?.textContent === "Deletes in 5 days");
-		await t.click(t.doc.querySelector<HTMLElement>('[data-testid="session-pin"]')!);
-		await t.until("kept", () => t.doc.querySelector('[data-testid="session-pin"]')?.getAttribute("aria-pressed") === "true");
-		assert.equal(t.doc.querySelector('[data-testid="session-countdown"]'), null);
-		await t.click(t.doc.querySelector<HTMLElement>('[data-testid="session-export"]')!);
-		assert.deepEqual(t.downloads, ["why-is-the-sky-blue.md"]);
+		assert.equal(t.doc.querySelector('[data-testid="session-pin"]'), null, "no Keep in the session bar");
+		const list = async () => (await (await globalThis.fetch("/api/chats")).json()).chats as { id: string; tour?: boolean; pinned: boolean; warnAt: string | null; expiresAt: string | null }[];
+		const [lesson, ...rest] = await list();
+		assert.equal(lesson!.id, TUTORIAL_CHAT_ID);
+		assert.equal(lesson!.tour, true);
+		assert.equal(lesson!.pinned, false);
+		assert.equal(countdownDays(lesson!), 5);
+		assert.deepEqual(rest.map(c => c.id), [chat]);
+		const kept = await globalThis.fetch(`/api/hosted/sessions/${TUTORIAL_CHAT_ID}/pin`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ pinned: true }) });
+		assert.deepEqual(await kept.json(), { pinned: true, expiresAt: null, warnAt: null });
+		assert.equal((await list())[0]!.pinned, true);
 
 		// 10. Finish: no course added and none to choose, so home.
 		await t.next();
 		await t.at("finish");
-		assert.match(t.text(), /Start your first lesson from the home page/);
+		assert.match(t.text(), /Ask about anything you're studying, or pick a UU course in the Course selector\./);
 		await t.press("Go to the home page");
 		assert.deepEqual(t.pushed, ["/"]);
 		assertTourCleared();
@@ -314,7 +321,7 @@ test("hands over to /courses when the student chose to pick a course and has non
 	const t = await mountTour({ chooseCourse: true });
 	try {
 		await t.at("finish");
-		await t.until("the course hand-over", () => t.text().includes("Next, choose the course you want to study."));
+		await t.until("the course hand-over", () => t.text().includes("Choose the course you're studying."));
 		await t.press("Choose a course");
 		assert.deepEqual(t.pushed, ["/courses"]);
 	} finally { await t.close(); }
@@ -332,7 +339,7 @@ test("hands over to the first real lesson on the latest course, the way the Stud
 	const t = await mountTour({ chooseCourse: true });
 	try {
 		await t.at("finish");
-		await t.until("the course", () => /Your first real lesson will be on .+\./.test(t.text()));
+		await t.until("the course", () => /Your first lesson: .+\. You can edit the opening message first\./.test(t.text()));
 		await t.press("Start my first lesson");
 		// The tour has ended: the Course selector's own start dialog takes over.
 		await t.until("the start dialog", () => !!t.doc.querySelector("textarea"));

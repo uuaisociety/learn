@@ -193,7 +193,8 @@ export function KeyboardSection() {
 				</SettingsRow>)}</div>
 			</div>)}
 			<div className="mt-1 flex items-center justify-between">
-				<span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>
+				{/* Hosted: the section header already says where shortcuts are stored. */}
+				{process.env.LH_HOSTED === "1" ? <span /> : <span className="text-xs text-muted-foreground/70">Stored on this device (lh:keymap) — overrides only.</span>}
 				<button
 					type="button"
 					onClick={resetAll}

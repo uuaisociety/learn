@@ -381,9 +381,12 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 	// sidebar's own edge line, the header matches the "Sessions" label, the
 	// rows match the session rows' hover. Empty means empty: the header sits
 	// alone (the cost span is population, not decoration).
+	// Hosted: no standing "Background agents" header. Running work (map
+	// updates) still shows here, and an idle section takes no space.
+	if (process.env.LH_HOSTED === "1" && blobs.length === 0) return null;
 	return (
-		<section data-testid="activity-section" className="border-t border-border px-3 pb-3 pt-2">
-			<div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
+		<section data-testid="activity-section" aria-label={process.env.LH_HOSTED === "1" ? "Running in the background" : undefined} className="border-t border-border px-3 pb-3 pt-2">
+			{process.env.LH_HOSTED !== "1" && <div className="mb-1 flex items-center gap-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
 				<ActivityIcon className="size-3" />
 				Background agents
 				{blobs.length > 0 && (
@@ -391,7 +394,7 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 						{planCostLabel(totalCost, subscriptionLabels(blobs.map((blob) => blob.model)))}
 				</span>
 				)}
-			</div>
+			</div>}
 			{blobs.length > 0 && (
 				<div className="flex max-h-[40dvh] flex-col gap-1 overflow-y-auto">
 					{blobs.map((blob) => (
