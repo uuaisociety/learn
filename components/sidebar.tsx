@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
+import { hostedError } from "@/lib/hosted-errors";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
 import { CircleHelpIcon, DumbbellIcon, FolderPlusIcon, GraduationCapIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
@@ -771,7 +772,12 @@ function SessionsSidebar() {
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(scope),
 			})
-				.then(async (res) => { if (!res.ok) reportFolderFailure(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Could not delete the folder (${res.status}).`); })
+				.then(async (res) => {
+					if (res.ok) return;
+					const body = await res.json().catch(() => null);
+					reportFolderFailure(process.env.LH_HOSTED === "1" ? hostedError(JSON.stringify(body)).message
+						: body?.error ?? `Could not delete the folder (${res.status}).`);
+				})
 				.catch(() => reportFolderFailure("Could not delete the folder — network error."));
 			return;
 		}

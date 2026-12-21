@@ -42,7 +42,7 @@ test("a late POST acknowledgement never overwrites a more recent event-driven hi
 		const state = useSourceDirectory(true);
 		change = state.change;
 		useLayoutEffect(() => { seen.push(state.directory?.organization.folders[0]?.name); }, [state.directory]);
-		return null;
+		return <span role="alert">{state.failure}</span>;
 	}
 	try {
 		await act(async () => { root.render(<ServerEventsProvider connect={connect}><Probe /></ServerEventsProvider>); });
@@ -68,6 +68,19 @@ test("a late POST acknowledgement never overwrites a more recent event-driven hi
 		assert.equal(reconciliationReads, 1);
 		assert.equal(seen.at(-1), "Newest directory");
 		assert.ok(!seen.includes("Sidebar write"));
+		const hosted = process.env.LH_HOSTED;
+		try {
+			process.env.LH_HOSTED = "1";
+			globalThis.fetch = async () => { throw new Error("private proxy detail"); };
+			await act(async () => {
+				await assert.rejects(change({ action: "rename-folder", id: "folder", name: "Retry" }), /Something went wrong/);
+			});
+			assert.match(dom.document.body.textContent!, /Something went wrong/);
+			assert.doesNotMatch(dom.document.body.textContent!, /private proxy detail/);
+		} finally {
+			if (hosted === undefined) delete process.env.LH_HOSTED;
+			else process.env.LH_HOSTED = hosted;
+		}
 	} finally {
 		await act(async () => { root.unmount(); });
 		for (const [key, descriptor] of saved) {

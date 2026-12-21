@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OrganizationAction, SourceDirectory } from "@/src/core";
+import { hostedError } from "@/lib/hosted-errors";
 import { useServerEvent, useServerResync } from "@/components/server-events";
 
 /**
@@ -62,6 +63,11 @@ export function useSourceDirectory(enabled: boolean) {
 				setFailure("");
 				return typeof body.createdFolderId === "string" ? body.createdFolderId : undefined;
 			} catch (error) {
+				if (process.env.LH_HOSTED === "1") {
+					const safe = hostedError(error instanceof Error ? error.message : "").message;
+					setFailure(safe);
+					throw new Error(safe);
+				}
 				setFailure(error instanceof Error ? error.message : String(error));
 				throw error;
 			}
