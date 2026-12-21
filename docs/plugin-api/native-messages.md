@@ -100,6 +100,10 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
     id: string;
     cliContextWindow?: number;
     cliContextUsed?: number;
+    lhUpload?: {
+        name: string;
+        pages?: number;
+    };
     lhQuestions?: PluginQuestionOccurrenceMap;
     lhQuestionOccurrence?: PluginQuestionOccurrence;
 };
@@ -112,6 +116,9 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
 - [id](#lhmessage-id)
 - [cliContextWindow](#lhmessage-clicontextwindow)
 - [cliContextUsed](#lhmessage-clicontextused)
+- [lhUpload](#lhmessage-lhupload)
+- [lhUpload.name](#lhmessage-lhuploadname)
+- [lhUpload.pages](#lhmessage-lhuploadpages)
 - [lhQuestions](#lhmessage-lhquestions)
 - [lhQuestionOccurrence](#lhmessage-lhquestionoccurrence)
 
@@ -137,6 +144,29 @@ from cumulative prompt usage. App-only metadata; not model input.
 
 ```ts
 cliContextUsed?: number;
+```
+
+### LhMessage lhUpload
+
+Display metadata for a hosted text attachment. Never part of model input.
+
+```ts
+lhUpload?: {
+    name: string;
+    pages?: number;
+};
+```
+
+### LhMessage lhUpload.name
+
+```ts
+name: string;
+```
+
+### LhMessage lhUpload.pages
+
+```ts
+pages?: number;
 ```
 
 ### LhMessage lhQuestions
