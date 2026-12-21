@@ -200,7 +200,7 @@ export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }
 						initialMessages={server.messages(TUTORIAL_CHAT_ID)} initialConfigured pagePath={PAGE} />}
 					{current.scene === "practice" && <Chat key="practice" chatId={PRACTICE_CHAT_ID} title={PRACTICE_TITLE} kind="practice"
 						initialMessages={server.messages(PRACTICE_CHAT_ID)} initialConfigured pagePath={PAGE} />}
-					{current.scene === "graph" && <GraphScene />}
+					{current.scene === "graph" && <GraphScene server={server} />}
 				</div>
 				<CoachCard step={step} done={done.has(current.id)} handover={handover} onBack={() => go(step - 1)} onNext={next} onSkip={finish} />
 				{current.target && <TargetRing key={`${current.id}-${epoch}`} selector={current.target} />}
@@ -233,7 +233,15 @@ export function tourKeepSource(server: TutorialServer, now = Date.now()): Sessio
 
 const CAMERA_KEY = "lh.graph.camera.v1";
 
-function GraphScene() {
+function GraphScene({ server }: { server: TutorialServer }) {
+	// The map fits its view once, when it opens; after the lesson's new ideas arrive,
+	// open it again so they are all in view.
+	const [grown, setGrown] = useState(() => server.graphGrown());
+	useEffect(() => server.subscribe(signal => {
+		if (signal.type !== "graph-grown") return;
+		try { localStorage.removeItem(CAMERA_KEY); } catch { /* private mode */ }
+		setTimeout(() => setGrown(true), 600);
+	}), [server]);
 	// The map remembers its camera in this browser; the tour's map must not move the student's.
 	useLayoutEffect(() => {
 		let saved: string | null = null;
@@ -247,7 +255,7 @@ function GraphScene() {
 			<div className="min-w-4 flex-1" aria-hidden="true" />
 		</TopBar>
 		<div data-testid="tour-graph" className="relative min-h-0 flex-1">
-			<main className="absolute inset-0"><GraphView /></main>
+			<main className="absolute inset-0"><GraphView key={grown ? "after" : "before"} /></main>
 		</div>
 	</div>;
 }

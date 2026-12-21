@@ -29,7 +29,8 @@ export type TutorialSignal =
 	| { type: "settled"; chatId: string }
 	| { type: "side-answered" }
 	| { type: "sent"; chatId: string; uploadId?: string }
-	| { type: "practised" };
+	| { type: "practised" }
+	| { type: "graph-grown" };
 
 const TOUR_CHATS = new Set([TUTORIAL_CHAT_ID, PRACTICE_CHAT_ID]);
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -93,6 +94,7 @@ export class TutorialServer {
 			this.extracting = false;
 			this.grown = true;
 			this.notify("activity-changed", {});
+			this.signal({ type: "graph-grown" });
 		}, this.timing.extractMs);
 	}
 	resetGraph() { this.grown = false; this.extracting = false; }

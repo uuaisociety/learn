@@ -143,8 +143,16 @@ export function buildTutorialScript(now = Date.now()): TutorialScript {
 		chain("arg_tour_3", ["n_tour_short"], "n_tour_blue"),
 		chain("arg_tour_4", ["n_tour_short"], "n_tour_sunset"),
 	];
+	// Resting positions, so the map opens tidy (top: what the student knew; bottom: what's new).
+	const layout: Record<string, { x: number; y: number }> = {
+		n_tour_mix: { x: -170, y: -250 }, n_tour_wave: { x: -170, y: -100 }, n_tour_air: { x: 170, y: -100 },
+		arg_tour_2: { x: 0, y: 20 }, n_tour_short: { x: 0, y: 130 }, n_tour_blue: { x: -170, y: 270 }, n_tour_sunset: { x: 170, y: 270 },
+	};
 	const snapshot = (nodes: GraphNode[], chains: GraphChain[]) => graphSnapshot({
-		graphStore: { readNodes: () => nodes, readChains: () => chains, readSources: () => [], readPositions: () => ({}) },
+		graphStore: {
+			readNodes: () => nodes, readChains: () => chains, readSources: () => [],
+			readPositions: () => Object.fromEntries(Object.entries(layout).filter(([id]) => nodes.some(n => n.id === id) || chains.some(c => c.id === id))),
+		},
 		chatStore: { getChat: (id: string) => (id === TUTORIAL_CHAT_ID ? { id, title: LESSON_TITLE } : null) },
 	} as unknown as GraphDeps);
 	const graph = { before: snapshot(first, firstChains), after: snapshot([...first, ...later], [...firstChains, ...laterChains]) };
