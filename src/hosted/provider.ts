@@ -3,7 +3,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import type { PiEngine } from "../agent/models.ts";
 import { signApp } from "./auth.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
-import { tenant, unlocked } from "./tenant.ts";
+import { parkCurrent, tenant, unlocked } from "./tenant.ts";
 
 let published: ReturnType<typeof policy>;
 export function syncHostedProvider(models: MutableModels) {
@@ -43,7 +43,11 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 			return models.streamSimple(model, context, {
 				...options, apiKey: "app", sessionId: chatId ?? undefined, reasoning: level === "off" ? undefined : level,
 				headers: { "x-uuais-app-auth": auth },
-				fetch: (url, init) => fetch(url, { ...init, redirect: "error", cache: "no-store" }),
+				fetch: async (url, init) => {
+					const response = await fetch(url, { ...init, redirect: "error", cache: "no-store" });
+					if (response.status === 423) parkCurrent();
+					return response;
+				},
 			});
 		},
 	};

@@ -52,7 +52,7 @@ function writeJob(record: JobRecord): void {
 function createJob(init: CreateJobInit): JobRecord {
 	const now = new Date().toISOString();
 	const record: JobRecord = {
-		id: `job_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`,
+		id: `job_${Date.now().toString(36)}_${hosted() ? crypto.randomUUID() : crypto.randomUUID().slice(0, 8)}`,
 		kind: init.kind,
 		chatId: init.chatId,
 		toolCallId: init.toolCallId,

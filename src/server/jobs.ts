@@ -1,4 +1,4 @@
-import { background } from "../hosted/tenant.ts";
+import { background, tenantState } from "../hosted/tenant.ts";
 /**
  * THE WAKE PIPELINE (contracts.ts "THE ASYNC PROTOCOL" §4) — server-side
  * steer delivery for finished sub-agent jobs. Wave C (2026-09-26):
@@ -144,21 +144,30 @@ interface LhWakeGlobal {
 	__lhWakePipeline?: WakeState;
 }
 
-function state(): WakeState {
+function globalState(): WakeState {
 	const g = globalThis as typeof globalThis & LhWakeGlobal;
 	const s = (g.__lhWakePipeline ??= { queues: new Map(), liveAgents: new Map(), userSteers: new Map(), pumping: new Set(), lastSweepAt: 0, automaticDeferred: new WeakSet(), failedHandoffs: new Set() });
 	s.failedHandoffs ??= new Set();
 	return s;
 }
 
+function state(): WakeState {
+	const shared = globalState();
+	if (process.env.UUAIS_HOSTED !== "1") return shared;
+	return tenantState<WakeState>("wake", () => ({
+		turnRunner: shared.turnRunner, queues: new Map(), liveAgents: new Map(), userSteers: new Map(),
+		pumping: new Set(), lastSweepAt: 0, automaticDeferred: new WeakSet(), failedHandoffs: new Set(),
+	}));
+}
+
 /** chat-handler wires this at module init: its adapter around handleChatRequest. */
 export function setTurnRunner(run: TurnRunner): void {
-	state().turnRunner = run;
+	globalState().turnRunner = run;
 }
 
 /** chat-handler wires this at module init: its job runner's runJob. */
 export function setJobRespawn(respawn: JobRespawn): void {
-	state().respawn = respawn;
+	globalState().respawn = respawn;
 }
 
 const POLL_MS = 400;
@@ -660,8 +669,8 @@ async function pumpQueue(chatId: string): Promise<void> {
 
 // Connection changes are the only wake for consent-deferred automatic work.
 // No retry timer, inference, or API-key fallback is started while consent is off.
-state().stopConnectionWatch?.();
-state().stopConnectionWatch = onSubscriptionChange(() => {
+globalState().stopConnectionWatch?.();
+if (process.env.UUAIS_HOSTED !== "1") globalState().stopConnectionWatch = onSubscriptionChange(() => {
 	const s = state();
 	for (const [chatId, agent] of s.liveAgents) {
 		if (!isSubscriptionProvider(agent.state?.model?.provider) || automaticFollowUpAllowed(chatId, agent)) continue;

@@ -1,4 +1,4 @@
-import { runDetached } from "../hosted/tenant.ts";
+import { currentUid, runDetached } from "../hosted/tenant.ts";
 /** Combined side-question service: #487's durable, server-owned lifecycle
  * behind #451's floating companion. One thread per explanation/check segment.
  * Every main request captures new raw activity across all threads. Delivery
@@ -70,7 +70,8 @@ export interface SideChatService {
 	stopAll(chatId: string): void;
 	settled(chatId: string, threadId: string): Promise<void>;
 }
-const runKey = (chatId: string, threadId: string) => `${chatId}\u0000${threadId}`;
+const runKey = (chatId: string, threadId: string) =>
+	(process.env.UUAIS_HOSTED === "1" ? currentUid() + "\u0000" : "") + chatId + "\u0000" + threadId;
 const encoder = new TextEncoder();
 const NATIVE_SIDE_SETTLEMENT_ERROR = "This Antigravity side answer is saved, but its native continuation is not synchronized.";
 const nativeSideOwner = (chatId: string, thread: SideChatThread) => JSON.stringify(["side-thread", chatId, thread.id, thread.createdAt, thread.anchor]);
@@ -408,7 +409,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 	}
 	function stopAll(chatId: string): void {
 		unsavedSettlementErrors.delete(chatId);
-		for (const [key, run] of runs) if (key.startsWith(`${chatId}\u0000`)) run.controller.abort();
+		for (const [key, run] of runs) if (key.startsWith(runKey(chatId, ""))) run.controller.abort();
 	}
 	return { list, projectThreads, ask, watch, snapshot, setOpen, stop, stopAll,
 		settled: (chatId, threadId) => runs.get(runKey(chatId, threadId))?.settled ?? Promise.resolve() };

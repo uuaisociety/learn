@@ -1,7 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { validUid } from "./auth.ts";
 
-interface Tenant { uid: string; dataKey?: Buffer; chatId?: string }
+interface Tenant {
+	uid: string;
+	dataKey?: Buffer;
+	chatId?: string;
+	retry?: { name: string; run: () => Promise<unknown> };
+	revoked?: boolean;
+}
 interface State {
 	context: AsyncLocalStorage<Tenant>;
 	leases: Map<string, Set<Tenant>>;
@@ -52,6 +58,7 @@ export function lease(uid: string, dataKey: Buffer, maxMs: number, chatId?: stri
 
 export function revoke(uid: string) {
 	for (const scope of state.leases.get(uid) ?? []) {
+		scope.revoked = true;
 		scope.dataKey?.fill(0);
 		delete scope.dataKey;
 	}
@@ -72,10 +79,35 @@ export async function background(name: string, fn: () => Promise<unknown>) {
 	try { await withKey(fn); }
 	catch (err) {
 		if (!(err instanceof Locked)) throw err;
-		const queue = state.parked.get(uid) ?? new Map();
-		queue.set(name, fn);
-		state.parked.set(uid, queue);
+		park(uid, name, fn);
 	}
+}
+
+function park(uid: string, name: string, run: () => Promise<unknown>) {
+	if (tenant.getStore()?.revoked) return;
+	const queue = state.parked.get(uid) ?? new Map();
+	queue.set(name, run);
+	state.parked.set(uid, queue);
+}
+
+// Idempotent work retries from durable state (e.g. uncovered messages).
+// The retry callback captures ids and service functions, never clear records.
+export function parkCurrent() {
+	const scope = tenant.getStore();
+	if (scope?.retry) park(scope.uid, scope.retry.name, scope.retry.run);
+}
+
+export function restartable<T>(chatId: string, run: () => Promise<T>, retry: () => Promise<unknown>) {
+	if (process.env.UUAIS_HOSTED !== "1") return run();
+	return withKey(async () => {
+		const scope = tenant.getStore()!;
+		scope.retry = { name: "extract:" + chatId, run: retry };
+		try { return await run(); }
+		finally {
+			if (!scope.dataKey) parkCurrent();
+			delete scope.retry;
+		}
+	}, false, chatId);
 }
 
 export function resume() {

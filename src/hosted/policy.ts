@@ -53,7 +53,7 @@ export function metric(type: "session_started" | "session_ended" | "session_expi
 
 // Keep the student's delta independent from the gateway's current settings.
 export function preferences({ version, appearance, general, graph }: UserSettings): UserSettings {
-	return { version, appearance, general, graph };
+	return { version, appearance, general, graph: graph && { rendering: graph.rendering } };
 }
 
 export function applyPolicy(settings: UserSettings | null): UserSettings {

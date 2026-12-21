@@ -1,3 +1,4 @@
+import { tenantState } from "../hosted/tenant.ts";
 /**
  * Server-side turn liveness: which chats currently have a teacher turn in
  * flight. The missing half of "sessions keep running in the background" —
@@ -35,16 +36,17 @@ interface LhGlobal {
 }
 
 function registry(): Map<string, number> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("live", () => new Map());
 	const g = globalThis as typeof globalThis & LhGlobal;
 	return (g.__lhTurnRegistry ??= new Map<string, number>());
 }
 
 function owners(): Map<string, TurnOwner> {
+	if (process.env.UUAIS_HOSTED === "1") return tenantState("owners", () => new Map());
 	const g = globalThis as typeof globalThis & LhGlobal;
 	return (g.__lhTurnOwners ??= new Map<string, TurnOwner>());
 }
 
-const inFlight = registry();
 const MAX_TURN_MS = 30 * 60_000;
 
 /**
@@ -61,7 +63,7 @@ export function beginTurn(chatId: string, preparationOwner?: object): boolean {
 	clearTurnFailureNotice(chatId);
 	if (preparationOwner) owners().set(chatId, { token: preparationOwner, preparing: true });
 	else owners().delete(chatId);
-	inFlight.set(chatId, Date.now());
+	registry().set(chatId, Date.now());
 	emit("turn-started", { chatId });
 	return true;
 }
@@ -78,7 +80,7 @@ export function beginTurn(chatId: string, preparationOwner?: object): boolean {
 export function endTurn(chatId: string, owner?: object): void {
 	if (owner && owners().get(chatId)?.token !== owner) return;
 	owners().delete(chatId);
-	if (inFlight.delete(chatId)) emit("turn-settled", { chatId });
+	if (registry().delete(chatId)) emit("turn-settled", { chatId });
 }
 
 /** Private ownership fence for preparation and its handed-off teacher. */
@@ -91,7 +93,7 @@ export function isTurnOwner(chatId: string, owner: object): boolean {
 export function handoffTurn(chatId: string, owner: object): boolean {
 	if (!isTurnOwner(chatId, owner)) return false;
 	owners().get(chatId)!.preparing = false;
-	inFlight.set(chatId, Date.now());
+	registry().set(chatId, Date.now());
 	return true;
 }
 
@@ -101,10 +103,10 @@ export function handoffTurn(chatId: string, owner: object): boolean {
  * from a read, and emitting from a read is a side-effect smell. Silence
  * here is a choice, not an oversight. */
 export function isTurnRunning(chatId: string): boolean {
-	const since = inFlight.get(chatId);
+	const since = registry().get(chatId);
 	if (since === undefined) return false;
 	if (!owners().get(chatId)?.preparing && Date.now() - since > MAX_TURN_MS) {
-		inFlight.delete(chatId);
+		registry().delete(chatId);
 		owners().delete(chatId);
 		return false;
 	}

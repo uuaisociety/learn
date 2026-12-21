@@ -1,4 +1,4 @@
-import { tenantState, runDetached } from "../../hosted/tenant.ts";
+import { tenantState, restartable } from "../../hosted/tenant.ts";
 import * as crypto from "node:crypto";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
@@ -1409,7 +1409,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 			}
 			setPhase(firstJobKey, "queued", "chat", undefined, firstPart);
 			handedOff = true;
-			const done = runDetached(() => executeChatBatches({
+			const done = restartable(chatId, () => executeChatBatches({
 				chatId,
 				title: record.title,
 				covered,
@@ -1417,7 +1417,7 @@ export function createExtractionPipeline(deps: ExtractionPipelineDeps): Extracti
 				chunkTokens,
 				batches,
 				t0,
-			}), false, chatId);
+			}), () => runExtraction(chatId));
 			return { status: "started", done };
 		} catch (err) {
 			if (preparing?.controller.signal.aborted) return { status: "cancelled" };
