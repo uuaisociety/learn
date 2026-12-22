@@ -1,3 +1,4 @@
+import { hostedChatCosts, hostedChatTitle } from "../store/chats.ts";
 import { access } from "../hosted/db.ts";
 import * as fs from "node:fs";
 import { LEDGER_FILES, POSITIONS_FILE } from "../../config.ts";
@@ -23,7 +24,9 @@ import { callCost } from "./pricing.ts";
 export function graphView(): GraphSnapshot {
 	const organization = stores.sourceOrganizationStore.read();
 	const names = Object.fromEntries(Object.entries(organization.placements).flatMap(([id, p]) => p.name === undefined ? [] : [[id, p.name]]));
-	return graphSnapshot(stores, names);
+	return process.env.UUAIS_HOSTED === "1"
+		? access(() => graphSnapshot(stores, names, hostedChatTitle))
+		: graphSnapshot(stores, names);
 }
 
 /** The graph view's cost surface (GET /api/graph/costs — the 2026-09 cost
@@ -33,7 +36,7 @@ export function graphView(): GraphSnapshot {
  *  dollars are inferred by the pure core fold (core/cost-summary.ts +
  *  prices.ts) — nothing here stores or caches money. */
 export function graphCosts(): GraphCostSummary {
-	const chats = stores.chatStore
+	const chats = process.env.UUAIS_HOSTED === "1" ? hostedChatCosts() : stores.chatStore
 		.listChats()
 		.flatMap((summary) => {
 			const record = stores.chatStore.getChat(summary.id);

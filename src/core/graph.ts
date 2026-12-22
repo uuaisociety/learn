@@ -538,7 +538,8 @@ export function deriveView(graph: DerivedGraph): {
 // ─── the /api/graph payload ──────────────────────────────────────────────────
 
 /** Everything the home graph view needs, in one fetch (shape: contracts). */
-export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {}): GraphSnapshot {
+export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<string, string>> = {},
+	chatTitle = (id: string) => deps.chatStore.getChat(id)?.title): GraphSnapshot {
 	const graph = getGraph(deps.graphStore);
 	// The canvas-facing lossy image: propositions + derived implication
 	// nodes, untyped arrows. `chains` (the stored truth) ride along for
@@ -572,9 +573,9 @@ export function graphSnapshot(deps: GraphDeps, sourceNames: Readonly<Record<stri
 	// re-parses sources.json on every call.
 	const sourcePaths = new Map(deps.graphStore.readSources().map((s) => [s.id, s.filePath]));
 	for (const id of sourceIds) {
-		const chat = deps.chatStore.getChat(id);
-		if (chat) {
-			sessions[id] = chat.title;
+		const title = chatTitle(id);
+		if (title !== undefined) {
+			sessions[id] = title;
 			continue;
 		}
 		const filePath = sourcePaths.get(id);

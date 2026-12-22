@@ -199,3 +199,81 @@ test("deadline bounds a stuck connection and closes handles", async () => {
 	assert.ok(!db.isOpen);
 	await assert.rejects(response.text());
 });
+
+test("sealed session summaries follow content, lease, retention and deletion", async () => {
+	const { chatStore, hostedChatCosts, hostedChatTitle } = await import("../src/store/chats.ts");
+	const id = "shared";
+	const date = new Date().toISOString();
+	const record = { id, title: "Alice", createdAt: date, updatedAt: date, messages: [],
+		extractions: [{ startedAt: 123 }] };
+	as("alice", () => {
+		write("chat", id, record, { create: true });
+		const first = chatStore.listChats()[0]!;
+		assert.equal(first.title, "Alice");
+		assert.ok(!("messages" in first) && !("extractions" in first));
+		first.title = "Caller mutation";
+		assert.equal(hostedChatTitle(id), "Alice");
+		assert.deepEqual(hostedChatCosts(), [{ title: "Alice", extractions: record.extractions }]);
+		assert.deepEqual(chatStore.listChats(), chatStore.listChats(r => r.messages));
+		let projected = 0;
+		chatStore.listChats(r => { projected++; return r.messages; });
+		assert.equal(projected, 1);
+		access(db => db.prepare("UPDATE records SET pinned=1 WHERE id='chat:shared'").run());
+		assert.equal(Reflect.get(chatStore.listChats()[0]!, "pinned"), true);
+		// Same timestamps and byte length, rewritten without using the chat adapter.
+		write("chat", id, { ...record, title: "Other" });
+		assert.equal(hostedChatTitle(id), "Other");
+		assert.equal(chatStore.listChats()[0]?.title, "Other");
+	});
+	assert.throws(() => as("alice", () => chatStore.listChats(), randomBytes(32)), /authentication/);
+	assert.throws(() => hostedChatTitle(id), Locked);
+	as("bob", () => {
+		write("chat", id, { ...record, title: "Bob" }, { create: true });
+		assert.equal(hostedChatTitle(id), "Bob");
+	});
+	as("alice", () => {
+		assert.equal(hostedChatTitle(id), "Other");
+		assert.ok(removeSession(id));
+		assert.equal(hostedChatTitle(id), undefined);
+		assert.deepEqual(chatStore.listChats(), []);
+	});
+	assert.equal(as("bob", () => hostedChatTitle(id)), "Bob");
+});
+
+test("a cached summary cannot mask ciphertext damage or bypass its session key", async () => {
+	const { hostedChatTitle } = await import("../src/store/chats.ts");
+	as("alice", () => {
+		write("chat", "one", { id: "one", updatedAt: "now", messages: [], title: "Before" }, { create: true });
+		assert.equal(hostedChatTitle("one"), "Before");
+		const db = handle();
+		const content = db.prepare("SELECT content FROM records WHERE id='chat:one'").get()!.content as Uint8Array;
+		content[18] = content[18]! ^ 1;
+		db.prepare("UPDATE records SET content=? WHERE id='chat:one'").run(content);
+		assert.throws(() => hostedChatTitle("one"), /authentication/);
+		content[18] = content[18]! ^ 1;
+		db.prepare("UPDATE records SET content=? WHERE id='chat:one'").run(content);
+		assert.equal(hostedChatTitle("one"), "Before");
+		db.prepare("UPDATE deks SET wrapped=zeroblob(61) WHERE kind='session'").run();
+		assert.throws(() => hostedChatTitle("one"), /Invalid sealed/);
+	});
+});
+
+test("summary cache sees external commits and forgets uncommitted snapshots", async () => {
+	const { hostedChatTitle } = await import("../src/store/chats.ts");
+	as("alice", () => {
+		const record = { id: "one", title: "Initial", updatedAt: "now", messages: [] };
+		write("chat", "one", record, { create: true });
+		assert.equal(hostedChatTitle("one"), "Initial");
+		assert.throws(() => access(() => {
+			write("chat", "one", { ...record, title: "Rolled back" });
+			assert.equal(hostedChatTitle("one"), "Rolled back");
+			throw new Error("cancel");
+		}), /cancel/);
+		assert.equal(hostedChatTitle("one"), "Initial");
+		const other = new DatabaseSync(dbPath("alice"));
+		try {
+			write("chat", "one", { ...record, title: "Committed" }, {}, other);
+			assert.equal(hostedChatTitle("one"), "Committed");
+		} finally { other.close(); }
+	});
+});

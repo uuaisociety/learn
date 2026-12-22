@@ -79,6 +79,11 @@ export function turnFailure(chatId: string): string | undefined {
 	return failures().get(chatId)?.errorText;
 }
 
+export function hasNativeTurnFailures(): boolean {
+	for (const entry of failures().values()) if (entry.native?.length) return true;
+	return false;
+}
+
 export function nativeTurnFailure(chatId: string): readonly NativeSettlementFailure[] | undefined {
 	return failures().get(chatId)?.native;
 }

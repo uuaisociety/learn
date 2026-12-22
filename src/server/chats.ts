@@ -12,7 +12,7 @@ import { titleFromPrompt } from "../core/contracts.ts";
 import { graphRevision } from "./graph.ts";
 import { stores } from "./stores.ts";
 import { isTurnRunning } from "./turn-liveness.ts";
-import { clearTurnFailure } from "./turn-runs.ts";
+import { clearTurnFailure, hasNativeTurnFailures } from "./turn-runs.ts";
 import { discardChatDeliveries } from "./jobs.ts";
 import { sideChats } from "./side-chat.ts";
 import { closeLiveAcpSession } from "../agent/antigravity/acp-agent.ts";
@@ -31,7 +31,10 @@ import { projectNativePoseMessages } from "./antigravity-pose.ts";
  */
 
 export const { createChat, getChat } = stores.chatStore;
-export const listChats = () => stores.chatStore.listChats(record => projectNativePoseMessages(record));
+// The native projection is identity unless a settlement failure is live.
+export const listChats = () => process.env.UUAIS_HOSTED === "1" && !hasNativeTurnFailures()
+	? stores.chatStore.listChats()
+	: stores.chatStore.listChats(record => projectNativePoseMessages(record));
 export { titleFromPrompt };
 export type { ChatDeleteMode, ChatDeletionStats } from "../core/graph-deletion.ts";
 

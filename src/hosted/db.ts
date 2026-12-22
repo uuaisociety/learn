@@ -1,5 +1,6 @@
+import type { ChatSummary, ExtractionRunUsage } from "../core/contracts.ts";
 import { checkQuota, derivedBytes } from "./quota.ts";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -35,14 +36,19 @@ export function users() {
 
 // Keep only connections to encrypted files. The Node guard and Next route
 // bundles must see the same LRU and the same synchronous transaction scopes.
+interface ChatIndex {
+	summary: ChatSummary;
+	extractions?: ExtractionRunUsage[];
+}
 interface Handles {
+	summaries: WeakMap<DatabaseSync, Map<string, { revision: string; digest: string; sealed: Buffer }>>;
 	cache: Map<string, { db: DatabaseSync; used: number }>;
 	active: WeakMap<object, DatabaseSync>;
 	snapshots: Map<DatabaseSync, string>;
 }
 const shared = globalThis as typeof globalThis & { __uuaisHandles?: Handles };
 const handles: Handles = shared.__uuaisHandles ??= {
-	cache: new Map(), active: new WeakMap(), snapshots: new Map(),
+	summaries: new WeakMap(), cache: new Map(), active: new WeakMap(), snapshots: new Map(),
 };
 const limit = 512;
 const idleMs = 5 * 60_000;
@@ -51,6 +57,7 @@ function evict(file: string) {
 	const entry = handles.cache.get(file);
 	if (!entry) return;
 	handles.cache.delete(file);
+	handles.summaries.delete(entry.db);
 	entry.db.close(); // SQLite checkpoints the WAL on last close.
 }
 
@@ -145,7 +152,13 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 	// Deferred BEGIN takes a write lock only on the first mutation.
 	db.exec("BEGIN");
 	try { const result = run(); db.exec("COMMIT"); return result; }
-	catch (error) { if (db.isTransaction) db.exec("ROLLBACK"); throw error; }
+	catch (error) {
+		// total_changes() counts rolled-back writes too. Discard any index
+		// entries computed against uncommitted content.
+		handles.summaries.delete(db);
+		if (db.isTransaction) db.exec("ROLLBACK");
+		throw error;
+	}
 }
 
 export type Kind = "chat" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin";
@@ -227,9 +240,61 @@ export function read<T>(kind: Kind, id: string, database?: DatabaseSync): T | nu
 	if (!row) return null;
 	const key = keyFor(database, keyKind(kind), String(row.key_id), false);
 	try {
-		const clear = open(key, unlocked().uid + "|records|" + recordId + "|content", row.content as Uint8Array);
-		try { return JSON.parse(clear.toString("utf8")) as T; } finally { clear.fill(0); }
+		return decode<T>(key, unlocked().uid + "|records|" + recordId + "|content", row.content as Uint8Array);
 	} finally { key.fill(0); }
+}
+
+function decode<T>(key: Buffer, aad: string, content: Uint8Array): T {
+	const clear = open(key, aad, content);
+	try { return JSON.parse(clear.toString("utf8")) as T; } finally { clear.fill(0); }
+}
+
+// Cache only sealed, record-derived fields on the live SQLite handle. A hit
+// still requires the current session DEK and the exact authenticated record:
+// timestamps can collide, and another connection can replace or damage a row.
+// No persistent schema or writes on a cold read. Cap each handle at 256 KiB
+// of sealed data, leaving unusually large extraction logs uncached.
+export function readChatIndex(id: string, project: (value: unknown) => ChatIndex | null): ChatIndex | null {
+	return access(db => {
+		// Within this read snapshot SQLite tracks commits from other handles
+		// (data_version) and mutations on this one (total_changes). After any
+		// change, compare ciphertext digests before reusing unaffected entries.
+		const version = db.prepare("SELECT data_version, total_changes() AS writes FROM pragma_data_version").get()!;
+		const revision = version.data_version + ":" + version.writes;
+		let cache = handles.summaries.get(db);
+		if (!cache) handles.summaries.set(db, cache = new Map());
+		const hit = cache.get(id);
+		const uid = unlocked().uid;
+		const aad = (digest: string) => `${uid}|summary|${id}|${digest}`;
+		if (hit?.revision === revision) {
+			const key = keyFor(db, "session", id, false);
+			try { return decode<ChatIndex>(key, aad(hit.digest), hit.sealed); }
+			finally { key.fill(0); }
+		}
+		const row = db.prepare("SELECT key_id, content FROM records WHERE id=? AND kind='chat'").get("chat:" + id);
+		if (!row) return null;
+		const content = row.content as Uint8Array;
+		const digest = createHash("sha256").update(content).digest("base64url");
+		const key = keyFor(db, "session", String(row.key_id), false);
+		try {
+			if (hit?.digest === digest && row.key_id === id) {
+				const index = decode<ChatIndex>(key, aad(digest), hit.sealed);
+				hit.revision = revision;
+				return index;
+			}
+			const index = project(decode(key, uid + "|records|chat:" + id + "|content", content));
+			if (index && row.key_id === id && (hit || cache.size < 128)) {
+				const clear = Buffer.from(JSON.stringify(index));
+				try {
+					if (clear.length <= 2048) {
+						const sealed = seal(key, aad(digest), clear);
+						if (sealed.length <= 2048) cache.set(id, { revision, digest, sealed });
+					}
+				} finally { clear.fill(0); }
+			}
+			return index;
+		} finally { key.fill(0); }
+	});
 }
 
 interface WriteOptions { chatId?: string; create?: boolean; activity?: number }

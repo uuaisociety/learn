@@ -1,6 +1,6 @@
 import { generation, recoverInterrupted } from "../hosted/interrupted.ts";
 import { hosted } from "../hosted/auth.ts";
-import { access, ids, read, write } from "../hosted/db.ts";
+import { access, ids, read, readChatIndex, write } from "../hosted/db.ts";
 import { sessionInfo, removeSession } from "../hosted/stores.ts";
 import { currentUid } from "../hosted/tenant.ts";
 import { metric } from "../hosted/policy.ts";
@@ -92,6 +92,10 @@ function getStoredChat(id: string): StoredChatWithSideResume | null {
 	} catch {
 		return null;
 	}
+	return parseStoredChat(id, parsed);
+}
+
+function parseStoredChat(id: string, parsed: unknown): StoredChatWithSideResume | null {
 	if (!isJsonObject(parsed)) {
 		console.error(`[chat ${id}] expected a JSON object — refusing to read it`);
 		return null;
@@ -202,57 +206,93 @@ async function readEvidenceFile(id: string, maxFileBytes: number, signal: AbortS
 	}
 }
 
-function listChats(projectMessages?: (record: StoredChatRecord) => readonly LhMessage[]): ChatSummary[] {
+type Projection = (record: StoredChatRecord) => readonly LhMessage[];
+function summarize(id: string, record: StoredChatRecord, projectMessages?: Projection): ChatSummary | null {
+	if (typeof record.updatedAt !== "string") {
+		console.error(`[chat ${id}] expected updatedAt to be a string — skipping summary`);
+		return null;
+	}
+	const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
+	const projected = projectMessages?.(record) ?? messages;
+	return {
+		// turns and extractions stay out of the list payload (list =
+		// summaries; usage aggregates ride the full record, the picker
+		// never needs them).
+		...summary,
+		// Normalized kind: absent record field reads as teach.
+		kind: summary.kind ?? "teach",
+		messageCount: messages.length,
+		// Record-derived status for the session picker: phase from the
+		// transcript's explicit events (probe_done concluded / verdict
+		// accepted — docs/archive/probe-teach-split.md §4), pending question
+		// from the native dangling-call scan. Wave D: both folds read
+		// the NATIVE record (core/phases.ts phaseAt3Lh +
+		// native-messages.ts danglingQuestionOf). Liveness (busy) is
+		// NOT record-derived — the API route merges it (ChatListItem).
+		phase: phaseAt3Lh(messages),
+		pendingQuestion: danglingQuestionOf(projected) !== null,
+		// Practice: a posed problem with no conclude (the sidebar's
+		// "Problem waiting"); false on teaching sessions, which
+		// have no problem tool.
+		pendingProblem: activeProblemOf(projected) !== null,
+	};
+}
+
+function hostedIndex(id: string) {
+	return readChatIndex(id, value => {
+		const stored = parseStoredChat(id, value);
+		if (!stored) return null;
+		const record = publicChat(stored);
+		const summary = summarize(id, record);
+		return summary && { summary, extractions: record.extractions };
+	});
+}
+
+export function hostedChatTitle(id: string) {
+	// A malformed transcript can still have a valid graph source title.
+	try {
+		const index = hostedIndex(id);
+		if (index) return index.summary.title;
+	} catch { /* Let the canonical reader distinguish projection and storage errors. */ }
+	return getChat(id)?.title;
+}
+
+function listEntries(projectMessages?: Projection, includeRetention = false) {
 	try {
 		if (!hosted()) fs.mkdirSync(PATHS.chats, { recursive: true });
-		return (hosted() ? ids("chat").map(id => id + ".json") : fs.readdirSync(/* turbopackIgnore: true */ PATHS.chats))
-			.filter((f) => f.endsWith(".json"))
-			.map((f) => {
-				const id = f.slice(0, -5);
-				// Neither reading one record nor projecting its messages may
-				// blank the whole sidebar.
-				try {
-					const record = getChat(id);
-					if (!record) return null;
-					if (typeof record.updatedAt !== "string") {
-						console.error(`[chat ${id}] expected updatedAt to be a string — skipping summary`);
-						return null;
-					}
-					const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
-					const projected = projectMessages?.(record) ?? messages;
-					return {
-						// turns and extractions stay out of the list payload (list =
-						// summaries; usage aggregates ride the full record, the picker
-						// never needs them).
-						...summary,
-						...(hosted() ? sessionInfo(id) : {}),
-						// Normalized kind: absent record field reads as teach.
-						kind: summary.kind ?? "teach",
-						messageCount: messages.length,
-						// Record-derived status for the session picker: phase from the
-						// transcript's explicit events (probe_done concluded / verdict
-						// accepted — docs/archive/probe-teach-split.md §4), pending question
-						// from the native dangling-call scan. Wave D: both folds read
-						// the NATIVE record (core/phases.ts phaseAt3Lh +
-						// native-messages.ts danglingQuestionOf). Liveness (busy) is
-						// NOT record-derived — the API route merges it (ChatListItem).
-						phase: phaseAt3Lh(messages),
-						pendingQuestion: danglingQuestionOf(projected) !== null,
-						// Practice: a posed problem with no conclude (the sidebar's
-						// "Problem waiting"); false on teaching sessions, which
-						// have no problem tool.
-						pendingProblem: activeProblemOf(projected) !== null,
-					};
-				} catch (err) {
-					console.error(`[chat ${id}] summary read or projection failed:`, err);
-					return null;
-				}
-			})
-			.filter((s) => s !== null)
-			.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+		const keys = hosted() ? ids("chat") : fs.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
+			.filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
+		return keys.map(id => {
+			// A live projection must always see the current transcript.
+			try {
+				const entry = hosted() && !projectMessages ? hostedIndex(id) : projectChat(id, projectMessages);
+				if (entry && includeRetention) Object.assign(entry.summary, sessionInfo(id));
+				return entry;
+			} catch (err) {
+				console.error(`[chat ${id}] summary read or projection failed:`, err);
+				return null;
+			}
+		}).filter(s => s !== null)
+			.sort((a, b) => b.summary.updatedAt.localeCompare(a.summary.updatedAt));
 	} catch {
 		return [];
 	}
+}
+
+function projectChat(id: string, projectMessages?: Projection) {
+	const record = getChat(id);
+	if (!record) return null;
+	const summary = summarize(id, record, projectMessages);
+	return summary && { summary, extractions: record.extractions };
+}
+
+function listChats(projectMessages?: Projection): ChatSummary[] {
+	return listEntries(projectMessages, hosted()).map(entry => entry.summary);
+}
+
+export function hostedChatCosts() {
+	return access(() => listEntries().flatMap(({ summary, extractions }) =>
+		extractions?.length ? [{ title: summary.title ?? summary.id, extractions }] : []));
 }
 
 /** Persist the full native message list (the record IS the agent state —

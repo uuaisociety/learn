@@ -1105,7 +1105,7 @@ function SessionsSidebar() {
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
 					<div className="px-3 pb-3 pt-1">
-						{process.env.LH_HOSTED === "1" && <Link href="/tutorial"
+						{process.env.LH_HOSTED === "1" && <Link href="/tutorial" prefetch={false}
 							className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 							<CircleHelpIcon className="size-3" aria-hidden />
 							Take the tour
