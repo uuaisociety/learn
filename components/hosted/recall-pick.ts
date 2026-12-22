@@ -34,10 +34,20 @@ export function pickRecall(graph: PickInput, chatId: string, exclude: ReadonlySe
 		if (!inSession.has(chain.conclusion)) continue;
 		for (const premise of chain.premises) if (!inSession.has(premise)) prerequisites.add(premise);
 	}
-	const usable = graph.propositions
-		.filter(p => !exclude.has(p.id) && p.name.trim() !== "" && p.statement.trim() !== "" && p.statement.length <= MAX_ANSWER_CHARS && p.name.trim() !== p.statement.trim())
-		.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+	const usable = usableRecall(graph, exclude);
 	const pick = usable.find(p => prerequisites.has(p.id)) ?? usable.find(p => inSession.has(p.id));
+	return pick ? { id: pick.id, cue: pick.name.trim(), answer: pick.statement.trim() } : null;
+}
+
+function usableRecall(graph: Pick<PickInput, "propositions">, exclude: ReadonlySet<string>) {
+	return graph.propositions
+		.filter(p => typeof p?.name === "string" && typeof p.statement === "string" && !exclude.has(p.id) && p.name.trim() !== "" && p.statement.trim() !== "" && p.statement.length <= MAX_ANSWER_CHARS && p.name.trim() !== p.statement.trim())
+		.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+}
+
+/** The desk can draw from any session. Ratings stay on this page. */
+export function pickRecallAny(graph: Pick<PickInput, "propositions">, exclude: ReadonlySet<string>): RecallItem | null {
+	const pick = usableRecall(graph, exclude)[0];
 	return pick ? { id: pick.id, cue: pick.name.trim(), answer: pick.statement.trim() } : null;
 }
 

@@ -1,3 +1,5 @@
+import { deskSummary, sessionCourse } from "../hosted/desk-summary.ts";
+import type { CoursesRecord } from "../hosted/courses.ts";
 import { generation, recoverInterrupted } from "../hosted/interrupted.ts";
 import { hosted } from "../hosted/auth.ts";
 import { access, ids, read, readChatIndex, write } from "../hosted/db.ts";
@@ -214,6 +216,7 @@ function summarize(id: string, record: StoredChatRecord, projectMessages?: Proje
 	}
 	const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
 	const projected = projectMessages?.(record) ?? messages;
+	const question = danglingQuestionOf(projected);
 	return {
 		// turns and extractions stay out of the list payload (list =
 		// summaries; usage aggregates ride the full record, the picker
@@ -230,7 +233,8 @@ function summarize(id: string, record: StoredChatRecord, projectMessages?: Proje
 		// native-messages.ts danglingQuestionOf). Liveness (busy) is
 		// NOT record-derived — the API route merges it (ChatListItem).
 		phase: phaseAt3Lh(messages),
-		pendingQuestion: danglingQuestionOf(projected) !== null,
+		pendingQuestion: question !== null,
+		...(hosted() ? deskSummary(record, question?.input) : {}),
 		// Practice: a posed problem with no conclude (the sidebar's
 		// "Problem waiting"); false on teaching sessions, which
 		// have no problem tool.
@@ -262,11 +266,17 @@ function listEntries(projectMessages?: Projection, includeRetention = false) {
 		if (!hosted()) fs.mkdirSync(PATHS.chats, { recursive: true });
 		const keys = hosted() ? ids("chat") : fs.readdirSync(/* turbopackIgnore: true */ PATHS.chats)
 			.filter(f => f.endsWith(".json")).map(f => f.slice(0, -5));
+		// Course links change independently of the sealed transcript index.
+		const links = hosted() && includeRetention ? read<CoursesRecord>("courses", "0")?.sessions : undefined;
 		return keys.map(id => {
 			// A live projection must always see the current transcript.
 			try {
 				const entry = hosted() && !projectMessages ? hostedIndex(id) : projectChat(id, projectMessages);
-				if (entry && includeRetention) Object.assign(entry.summary, sessionInfo(id));
+				if (entry && includeRetention) {
+					Object.assign(entry.summary, sessionInfo(id));
+					const course = sessionCourse(links?.[id]);
+					if (course) entry.summary.course = course;
+				}
 				return entry;
 			} catch (err) {
 				console.error(`[chat ${id}] summary read or projection failed:`, err);

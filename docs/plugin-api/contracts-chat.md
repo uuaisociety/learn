@@ -357,6 +357,24 @@ inferred from the saved record.
 
 ```ts
 export interface ChatSummary {
+    plan?: {
+        count: number;
+        currentIndex: number;
+        current: string;
+        next?: string;
+    };
+    visitedSteps?: number[];
+    stepLabels?: string[];
+    checks?: {
+        right: number;
+        total: number;
+    };
+    lastQuestion?: string;
+    course?: {
+        code: string;
+        title: string;
+    };
+    concluded?: boolean;
     id: string;
     title: string;
     createdAt: string;
@@ -374,6 +392,21 @@ export interface ChatSummary {
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
+- [plan](#chatsummary-plan)
+- [plan.count](#chatsummary-plancount)
+- [plan.currentIndex](#chatsummary-plancurrentindex)
+- [plan.current](#chatsummary-plancurrent)
+- [plan.next](#chatsummary-plannext)
+- [visitedSteps](#chatsummary-visitedsteps)
+- [stepLabels](#chatsummary-steplabels)
+- [checks](#chatsummary-checks)
+- [checks.right](#chatsummary-checksright)
+- [checks.total](#chatsummary-checkstotal)
+- [lastQuestion](#chatsummary-lastquestion)
+- [course](#chatsummary-course)
+- [course.code](#chatsummary-coursecode)
+- [course.title](#chatsummary-coursetitle)
+- [concluded](#chatsummary-concluded)
 - [id](#chatsummary-id)
 - [title](#chatsummary-title)
 - [createdAt](#chatsummary-createdat)
@@ -384,6 +417,109 @@ export interface ChatSummary {
 - [pendingQuestion](#chatsummary-pendingquestion)
 - [pendingProblem](#chatsummary-pendingproblem)
 - [settings](#chatsummary-settings)
+
+### ChatSummary plan
+
+Hosted desk projections only. No transcript or stored progress ledger.
+
+```ts
+plan?: {
+    count: number;
+    currentIndex: number;
+    current: string;
+    next?: string;
+};
+```
+
+### ChatSummary plan.count
+
+```ts
+count: number;
+```
+
+### ChatSummary plan.currentIndex
+
+```ts
+currentIndex: number;
+```
+
+### ChatSummary plan.current
+
+```ts
+current: string;
+```
+
+### ChatSummary plan.next
+
+```ts
+next?: string;
+```
+
+### ChatSummary visitedSteps
+
+```ts
+visitedSteps?: number[];
+```
+
+### ChatSummary stepLabels
+
+```ts
+stepLabels?: string[];
+```
+
+### ChatSummary checks
+
+```ts
+checks?: {
+    right: number;
+    total: number;
+};
+```
+
+### ChatSummary checks.right
+
+```ts
+right: number;
+```
+
+### ChatSummary checks.total
+
+```ts
+total: number;
+```
+
+### ChatSummary lastQuestion
+
+```ts
+lastQuestion?: string;
+```
+
+### ChatSummary course
+
+```ts
+course?: {
+    code: string;
+    title: string;
+};
+```
+
+### ChatSummary course.code
+
+```ts
+code: string;
+```
+
+### ChatSummary course.title
+
+```ts
+title: string;
+```
+
+### ChatSummary concluded
+
+```ts
+concluded?: boolean;
+```
 
 ### ChatSummary id
 

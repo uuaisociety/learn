@@ -24,6 +24,7 @@ import {
 	TERM,
 	versionTerms,
 	type AtlasIndex,
+	type Outcome,
 	type OutcomeStatus,
 	type Ref,
 	type Scope,
@@ -35,7 +36,7 @@ import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import { courseToolLabels } from "../../lib/hosted-tool-labels.ts";
-import type { CoursesLang as Lang, CoursesState } from "../../lib/hosted-courses.ts";
+import type { CoursesLang as Lang, CoursesState, OutcomeTotals } from "../../lib/hosted-courses.ts";
 import { UNAVAILABLE, atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
 import { access, ids, read, write } from "./db.ts";
 
@@ -152,7 +153,7 @@ async function courseView(r: Ref, lang: Lang, wanted?: string | null): Promise<C
 	const { root, index } = await ready();
 	const found = await readCourse(root, r);
 	if (!found) throw new CoursesError(`The course data has no course ${refKey(r)}.`);
-	const enrolled = readCourses().enrolments.find(e => e.ref === refKey(r))?.term ?? null;
+	const enrolled = wanted ?? r.term ?? readCourses().enrolments.find(e => e.ref === refKey(r))?.term ?? null;
 	const requested = wanted ?? r.term;
 	const version = pickVersion(found.files, lang, requested ?? enrolled);
 	if (requested && version?.term !== requested) throw new CoursesError("That syllabus version is not available.");
@@ -202,7 +203,37 @@ function hits(idx: AtlasIndex, query: string, scope: Scope, owner?: string, limi
 	}));
 }
 
-export function coursesState(): CoursesState {
+export function outcomeTotals(items: Outcome[] | undefined, marks?: Record<string, OutcomeMark>): OutcomeTotals | undefined {
+	if (!Array.isArray(items) || !items.every(item => typeof item?.id === "string" && typeof item.text === "string")) return;
+	const open = items.filter(item => marks?.[item.id]?.status !== "demonstrated");
+	const next = open[0];
+	return {
+		outcomes: items.length, demonstrated: items.length - open.length,
+		nextOpen: next ? { id: next.id, text: next.text } : null,
+		ids: items.map(item => item.id),
+	};
+}
+
+// The public, immutable syllabus is shared. Never cache a student's marks or totals.
+const outcomeLists = new WeakMap<AtlasIndex, Map<string, Outcome[]>>();
+async function withTotals(index: AtlasIndex | undefined, enrolment: Enrolment, marks: CoursesRecord["outcomes"]) {
+	const ref = parseRef(enrolment.ref);
+	if (!index || !ref || !enrolment.term) return enrolment;
+	const key = refWithTerm(ref, enrolment.term);
+	let lists = outcomeLists.get(index);
+	if (!lists) outcomeLists.set(index, lists = new Map());
+	let items = lists.get(key);
+	if (!items) {
+		try {
+			const view = await courseView(ref, "en", enrolment.term);
+			items = view.syllabus?.learning_outcomes ?? [];
+			lists.set(key, items);
+		} catch { return enrolment; } // A retired syllabus need not hide the course.
+	}
+	return { ...enrolment, totals: outcomeTotals(items, marks?.[key]) };
+}
+
+export async function coursesState(): Promise<CoursesState> {
 	const { lang, enrolments, outcomes } = readCourses();
 	const { atlas: loaded, loading, error } = atlasStatus();
 	if (!loaded && !loading && !error) void atlas().catch(() => {});
@@ -216,7 +247,7 @@ export function coursesState(): CoursesState {
 	counts.institutions = Object.values(index?.owners ?? {}).filter(o => !o.national).length;
 	return {
 		lang,
-		progress: { enrolments, outcomes },
+		progress: { enrolments: await Promise.all(enrolments.map(e => withTotals(index, e, outcomes))), outcomes },
 		source: index ? { label: "course-atlas", counts } : null,
 		error: index ? null : error,
 		loading: !index && (loading || !error),
@@ -280,7 +311,7 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 }
 
 export async function coursesRequest(request: Request, name: string): Promise<Response> {
-	if (name === "state" && request.method === "GET") return Response.json(coursesState());
+	if (name === "state" && request.method === "GET") return Response.json(await coursesState());
 	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|mark|linkSession|settings)$/.test(name))
 		return Response.json({ error: "Not found" }, { status: 404 });
 	let body: unknown;

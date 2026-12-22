@@ -294,6 +294,14 @@ export interface PlanBlockData {
  * Live turn/compaction state is added separately in ChatListItem, not
  * inferred from the saved record. */
 export interface ChatSummary {
+	/** Hosted desk projections only. No transcript or stored progress ledger. */
+	plan?: { count: number; currentIndex: number; current: string; next?: string };
+	visitedSteps?: number[];
+	stepLabels?: string[];
+	checks?: { right: number; total: number };
+	lastQuestion?: string;
+	course?: { code: string; title: string };
+	concluded?: boolean;
 	id: string;
 	title: string;
 	createdAt: string;

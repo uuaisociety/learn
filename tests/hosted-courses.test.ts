@@ -134,6 +134,7 @@ test("two students cannot see each other's courses, and nothing is stored in pla
 	const lo = (await call("alice", "course", { ref: "se/uu/1BG220", term: "2024-VT" })).body.syllabus.learning_outcomes[0].id as string;
 	const marked = await call("alice", "mark", { ref: "se/uu/1BG220", term: "2024-VT", id: lo, status: "demonstrated" });
 	assert.equal(marked.body.progress.outcomes["se/uu/1BG220@2024-VT"][lo].status, "demonstrated");
+	assert.equal(marked.body.progress.enrolments[0].totals.demonstrated, 1);
 	assert.equal((await call("alice", "settings", { lang: "sv" })).body.lang, "en");
 
 	const bob = (await call("bob", "state")).body;

@@ -5,10 +5,18 @@ import type { Enrolment, OutcomeMark } from "../plugins/course-selector/src/stor
 export type CoursesLang = "sv" | "en";
 
 /** What the Course selector page reads. */
+export interface OutcomeTotals {
+	outcomes: number;
+	demonstrated: number;
+	nextOpen: { id: string; text: string } | null;
+	/** Syllabus order, including gaps in LO numbering. */
+	ids: string[];
+}
+
 export interface CoursesState {
 	lang: CoursesLang;
 	progress: {
-		enrolments: Enrolment[];
+		enrolments: (Enrolment & { totals?: OutcomeTotals })[];
 		/** Keyed by `<ref>@<term>`, then outcome id (LO3). */
 		outcomes: Record<string, Record<string, OutcomeMark>>;
 	};
