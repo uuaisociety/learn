@@ -66,3 +66,28 @@ test("desk shows the waiting lesson, recall and non-contiguous outcomes, then th
 		assert.match(doc.querySelector(".desk-start")!.textContent!, /Your tutor checks what you know/);
 	} finally { await fixture.close(); }
 });
+
+test("desk growth picks one real line per new idea once, at most three, scoped to the student", async () => {
+	const { deskVisit, newConnections } = await import("../components/hosted/desk-growth.ts");
+	const graph = {
+		propositions: Array.from({ length: 6 }, (_, i) => ({ id: String(i), createdAt: new Date(now + i).toISOString() })),
+		logicalEdges: [1, 2, 3, 4, 5].map(i => ({ from: "0", to: String(i) })),
+	};
+	assert.deepEqual(newConnections(graph, 0, now + 5), []);
+	assert.deepEqual(newConnections(graph, now, now + 5).map(e => e.to), ["5", "4", "3"]);
+	assert.deepEqual(newConnections(graph, now + 3, now + 4), [{ from: "0", to: "4" }]);
+	assert.deepEqual(newConnections({ ...graph, logicalEdges: [] }, now, now + 5), []);
+	const values = new Map<string, string>();
+	const fixture = await mountPluginChrome({ activate() {} }, null);
+	try {
+		Object.assign(globalThis, { localStorage: { getItem: values.get.bind(values), setItem: values.set.bind(values) } });
+		fixture.document.body.dataset.draftScope = "one";
+		assert.deepEqual(deskVisit(graph, now), []);
+		fixture.document.body.dataset.draftScope = "two";
+		assert.deepEqual(deskVisit(graph, now + 5), []);
+		fixture.document.body.dataset.draftScope = "one";
+		assert.equal(deskVisit(graph, now + 5).length, 3);
+		assert.deepEqual(deskVisit(graph, now + 6), []);
+		assert.deepEqual([...values.values()], [String(now + 6), String(now + 5)]);
+	} finally { Reflect.deleteProperty(globalThis, "localStorage"); await fixture.close(); }
+});

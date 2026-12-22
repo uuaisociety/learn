@@ -416,10 +416,17 @@ html.uuais {
 	}
 	& .study-steps, & .study-steps > span:first-child { display: flex; align-items: center; gap: 5px; }
 	& .study-steps { min-width: 0; gap: 12px; }
-	& .study-steps > span:first-child { flex: 1 0 92px; max-width: 144px; }
-	& .study-steps i { flex: 1; height: 5px; background: var(--border); border-radius: 2px; }
-	& .study-steps i[data-step=done] { background: var(--foreground); }
-	& .study-steps i[data-step=current] { background: var(--lh-accent); }
+	& .study-steps > span:first-child { flex: 1 0 92px; max-width: 144px; gap: 0; }
+	& .study-steps i { position: relative; flex: 1; height: 8px; }
+	& .study-steps i::before {
+		content: ""; position: absolute; left: 50%; width: min(8px, 85%); aspect-ratio: 1;
+		top: 50%; translate: -50% -50%; border-radius: 50%; background: var(--border); z-index: 1;
+	}
+	& .study-steps i:not(:last-child)::after {
+		content: ""; position: absolute; left: 50%; top: 50%; height: 1px; width: 100%; background: var(--border);
+	}
+	& .study-steps i[data-step=done]::before, & .study-steps i[data-step=done]::after { background: var(--foreground); }
+	& .study-steps i[data-step=current]::before { background: var(--lh-accent); }
 	& .study-steps > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	& .study-return {
 		margin: 16px 0 8px; padding: 20px 22px; border: 1px solid var(--border);

@@ -20,6 +20,12 @@ function ownerId() {
 	}
 }
 
+// An extraction changed the map. Let the next consumer refresh it without
+// starting a background fetch or interrupting an in-flight read.
+export function expireStudentGraph() {
+	if (cached) cached.at = 0;
+}
+
 function invalidate() {
 	generation++;
 	cached = null;

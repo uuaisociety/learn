@@ -26,6 +26,7 @@ import { PageSurfaceFrame, usePageSurfaceLayer } from "./page-surface-frame";
 import { createDockablePageWidget, PageWidgetPin, useWidgetDocked, type DockablePageWidget } from "./dockable-page-widget";
 import { findSurfaceBoundary } from "./plugin-surface-targets";
 import { NATIVE_PLAN_IDENTITY } from "./session-plan-opening";
+import { UUAIS_UI } from "./hosted/flags";
 import { usePlanProgressMotion } from "./hosted/plan-progress";
 
 /**
@@ -451,6 +452,7 @@ export function PlanDiagram({
 				return (
 					<path
 						key={`${e.from}->${e.to}`}
+						pathLength={UUAIS_UI && !monochrome ? 1 : undefined}
 						data-plan-edge={`${e.from}->${e.to}`}
 						d={edgePathD(pts, target)}
 						className={dim ? "fill-none stroke-border" : "fill-none stroke-line-strong"}
@@ -485,7 +487,8 @@ export function PlanDiagram({
 							className={cn(monochrome ? MONO_BOX : BOX[status], link && "transition-colors group-hover/plan-node:fill-accent group-focus-visible/plan-node:stroke-ring group-focus-visible/plan-node:stroke-2")}
 							strokeWidth={STROKE_W}
 						/>
-						{glow && (
+						{glow && UUAIS_UI && <circle data-plan-dot="" cx={w} cy={0} r={5} />}
+						{glow && !UUAIS_UI && (
 							// The current node's highlight: faint yellow, blurred so it
 							// bleeds over the edges — static, no pulse (owner, round 6).
 							// Paints ABOVE the box fill (owner, round 10): the round-9

@@ -6,6 +6,7 @@ import { derivePlanStatusesLh, type ChatListItem, type LhMessage, type PlanTree 
 import { studyChecks } from "@/lib/hosted-study-checks";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
+import { usePlanProgressMotion } from "./plan-progress";
 import { DeskSessions } from "./desk-session";
 import { UnlockedSession } from "./desk-return";
 
@@ -16,9 +17,11 @@ export function CourseCode({ id }: { id: string }) {
 
 export function StepBar({ tree, messages }: { tree: PlanTree; messages: LhMessage[] }) {
 	const { current, visited } = useMemo(() => derivePlanStatusesLh(tree, messages), [tree, messages]);
+	const bar = useRef<HTMLSpanElement>(null);
+	usePlanProgressMotion(bar, tree.nodes.map(n => n.id), current, true);
 	const index = tree.nodes.findIndex(n => n.id === current);
 	if (index < 0) return <>Plan</>;
-	return <span className="study-steps">
+	return <span ref={bar} className="study-steps">
 		<span aria-hidden>{tree.nodes.map(n => <i key={n.id} data-step={n.id === current ? "current" : visited.has(n.id) ? "done" : undefined} />)}</span>
 		<span>Step {index + 1} of {tree.nodes.length}<span> · {tree.nodes[index]!.title}</span></span>
 	</span>;

@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-
+import { useServerEvent, useServerResync } from "../server-events";
+import { expireStudentGraph } from "./student-graph";
 import { DeskSessions, resumeSession } from "./desk-session";
 
 /** Consume the existing gateway handoff once, on the first route out of the
@@ -9,6 +10,8 @@ import { DeskSessions, resumeSession } from "./desk-session";
 export const UnlockedSession = createContext<string | null>(null);
 
 export function DeskReturn({ path, children }: { path: string; children: ReactNode }) {
+	useServerEvent("activity-changed", expireStudentGraph);
+	useServerResync(expireStudentGraph);
 	const sessions = useContext(DeskSessions);
 	// The sidebar may finish during the existing dissolve. Never hold the
 	// overlay open for it or put a decrypted title in the boot handoff.

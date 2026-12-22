@@ -8,6 +8,7 @@ import type { CoursesState } from "@/lib/hosted-courses";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { prefersLiteMotion, watchFrames } from "./boot/paint";
+import { deskVisit } from "./desk-growth";
 import { DeskSessions } from "./desk-session";
 import { RowMeta } from "./session-list";
 import { HostedKeepRow, rowExpiryDays } from "../hosted-session-controls";
@@ -20,6 +21,24 @@ const ChainPicker = dynamic(() => import("../chain-table").then(m => m.ChainTabl
 type Progress = CoursesState["progress"];
 
 function MapTexture({ graph }: { graph: GraphSnapshot }) {
+	const [growth, setGrowth] = useState<ReturnType<typeof deskVisit>>([]);
+	const [lite, setLite] = useState(prefersLiteMotion);
+	const seen = useRef(false);
+	useEffect(() => {
+		if (seen.current) return;
+		seen.current = true;
+		setGrowth(deskVisit(graph, Date.now()));
+	}, [graph]);
+	useEffect(() => {
+		if (growth.length && !lite) return watchFrames(850, () => setLite(true));
+	}, [growth, lite]);
+	// New concepts often have no saved layout yet. Place their small
+	// connected subgraph in the visible corner of the texture.
+	const points = [...new Set(growth.flatMap(edge => [edge.from, edge.to]))];
+	const at = (id: string) => {
+		const i = points.indexOf(id);
+		return { x: 30 + (i % 3) * 74 + (i > 2 ? 18 : 0), y: 30 + Math.floor(i / 3) * 76 + (i % 2) * 28 };
+	};
 	const { n, e } = useMemo(() => {
 		const shape = shapeFromGraph(graph);
 		if (shape.n.length) return shape;
@@ -32,8 +51,9 @@ function MapTexture({ graph }: { graph: GraphSnapshot }) {
 		}));
 		return shapeFromGraph({ ...graph, propositions, positions });
 	}, [graph]);
-	if (!n.length) return null;
+	if (!n.length && !growth.length) return null;
 	return (
+		<>
 		<svg className="desk-map" viewBox="-520 -380 1040 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 			{e.map((a, i) => {
 				const b = e[i + 1];
@@ -42,20 +62,23 @@ function MapTexture({ graph }: { graph: GraphSnapshot }) {
 			})}
 			{n.slice(0, 80).map((x, i) => i % 2 ? null : <circle key={i} cx={x * 500} cy={n[i + 1]! * 350} r="3" />)}
 		</svg>
+		{growth.length > 0 && <svg className="desk-growth" viewBox="0 0 230 170" data-lite={lite || undefined} aria-hidden="true">
+			{growth.map(({ from, to }) => <line key={to} pathLength="1" x1={at(from).x} y1={at(from).y} x2={at(to).x} y2={at(to).y} />)}
+			{points.map(id => <circle key={id} cx={at(id).x} cy={at(id).y} r="4" />)}
+		</svg>}
+		</>
 	);
 }
 
 function Route({ session }: { session: ChatListItem }) {
 	const plan = session.plan!;
-	const [lite, setLite] = useState(prefersLiteMotion);
 	const current = useRef<HTMLLIElement>(null);
 	useEffect(() => {
 		const step = current.current;
 		if (step?.parentElement) step.parentElement.scrollLeft = step.offsetLeft - (step.parentElement.clientWidth - step.offsetWidth) / 2;
-		if (!lite) return watchFrames(850, () => setLite(true), false);
-	}, [lite, plan.currentIndex]);
+	}, [plan.currentIndex]);
 	return (
-		<ol className="desk-route" aria-label="Lesson plan" data-lite={lite || undefined}>
+		<ol className="desk-route" aria-label="Lesson plan">
 			{Array.from({ length: plan.count }, (_, i) => {
 				const here = i === plan.currentIndex;
 				const done = session.visitedSteps?.includes(i) ?? i < plan.currentIndex;

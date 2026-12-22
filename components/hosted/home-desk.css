@@ -161,14 +161,23 @@ html.uuais .uuais-study {
 	html.uuais .uuais-study .desk-route li { font-size: 11px; }
 	html.uuais .uuais-study .desk-route li > span:last-child { margin-inline: 2px; -webkit-line-clamp: 3; }
 }
-@media (prefers-reduced-motion: no-preference) {
-	html.uuais .desk-route:not([data-lite]) .desk-line { animation: desk-draw .8s var(--ease-ios); }
-	html.uuais .desk-route:not([data-lite]) [aria-current] .desk-point { transform-origin: 0 22px; animation: desk-land .8s var(--ease-ios); }
-	html.uuais .desk-route[data-lite] { animation: desk-fade .12s linear; }
+html.uuais .desk-growth {
+	position: absolute;
+	top: 12px;
+	right: 4%;
+	width: min(226px, 30%);
+	pointer-events: none;
+	z-index: -1;
+	fill: var(--lh-accent);
+	stroke: var(--lh-accent);
+	stroke-width: 1.5;
+	animation: desk-settle .2s linear both;
 }
-@keyframes desk-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
-@keyframes desk-land { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } }
-@keyframes desk-fade { from { opacity: .8; } }
+@media (prefers-reduced-motion: no-preference) {
+	html.uuais .desk-growth:not([data-lite]) { animation-delay: .65s; }
+	html.uuais .desk-growth:not([data-lite]) line { animation: step-edge .65s var(--ease-ios); }
+}
+@keyframes desk-settle { from { opacity: .65; } to { opacity: .14; } }
 
 @media (max-width: 47.99rem) {
 	html.uuais .uuais-study {

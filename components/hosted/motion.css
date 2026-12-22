@@ -51,14 +51,24 @@
 	.uuais-recall[data-state="out"] { animation-name: uuais-fade-out; animation-duration: 0.12s; }
 }
 
-/* ---- Lesson-plan progress (plan-progress.ts) ----
-   Status changes recolour boxes, labels and arrows; ease them instead of
-   snapping. Colour only, so the reduced path keeps it. */
-[data-uuais-motion] rect,
-[data-uuais-motion] text,
-[data-uuais-motion] path {
-	transition: fill 0.35s var(--uuais-ease), stroke 0.35s var(--uuais-ease);
+/* One move, shared by the header route and the live plan diagram. */
+html.uuais [data-uuais-motion] {
+	& [data-status=visited] rect { fill: var(--foreground); }
+	& [data-status=visited] text { fill: var(--background); }
+	& [data-plan-dot] { fill: var(--lh-accent); stroke: var(--background); stroke-width: 1.5; transform-box: fill-box; transform-origin: center; }
+	&.step-fade :is(.step-finished, .step-arrived) { animation: uuais-fade-in .2s linear; }
 }
+@media (prefers-reduced-motion: no-preference) {
+	html.uuais .step-advance {
+		& .step-finished::before, & g.step-finished { animation: uuais-fade-in .2s var(--ease-ios); }
+		& i.step-trail::after { transform-origin: left; animation: step-line .4s var(--ease-ios) .15s backwards; }
+		& path.step-trail { stroke: var(--foreground); animation: step-edge .4s var(--ease-ios) .15s backwards; }
+		& i.step-arrived::before, & .step-arrived [data-plan-dot] { animation: step-land .3s var(--ease-ios) .5s backwards; }
+	}
+}
+@keyframes step-line { from { transform: scaleX(0); } }
+@keyframes step-edge { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes step-land { from { transform: scale(.4); opacity: 0; } 65% { transform: scale(1.15); opacity: 1; } }
 
 /* ---- Tutorial: the spotlight and the coach card (components/tutorial) ----
    One fixed layer: its wide spread shadow dims the page, an inset Society Red

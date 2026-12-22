@@ -110,3 +110,20 @@ test("unlock finish uses the desk pick when available and respects a locked less
 		assert.equal(status.textContent, "Back to (Other).");
 	} finally { await fixture.close(); }
 });
+
+for (const reduced of [false, true]) test("step changes fill the previous point and " + (reduced ? "cross-fade" : "draw towards the next"), async () => {
+	const fixture = await mountPluginChrome({ activate() {} }, <StepBar tree={tree} messages={messages.slice(0, 1)} />, {
+		prepareDom({ window }) {
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: reduced }) });
+		},
+	});
+	try {
+		const bar = fixture.document.querySelector(".study-steps")!;
+		assert.equal(bar.querySelector(".step-arrived"), null);
+		await fixture.render(<StepBar tree={tree} messages={messages} />);
+		assert.ok(bar.classList.contains(reduced ? "step-fade" : "step-advance"));
+		assert.ok(bar.querySelector('.step-finished[data-step="done"]'));
+		assert.ok(bar.querySelector('.step-arrived[data-step="current"]'));
+		assert.equal(!!bar.querySelector(".step-trail"), !reduced);
+	} finally { await fixture.close(); }
+});
