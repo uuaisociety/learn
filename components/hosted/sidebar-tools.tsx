@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * Hosted sidebar tools at the foot of the sidebar: Feedback (under "Take the
- * tour") and the AI allowance meter (right of Settings). Both talk to the gateway on the same origin with the
+ * Hosted sidebar tools at the foot of the sidebar: Feedback (under Tour) and the AI allowance meter (under Settings). Both talk to the gateway on the same origin with the
  * session cookie (gateway/src/routes/ai-keys.ts `GET /gw/api/ai-keys/usage`,
  * `POST /gw/api/feedback`). Neither sends anything from the student's sessions.
  */
@@ -69,17 +68,13 @@ async function readUsage(signal?: AbortSignal): Promise<Usage> {
 	}
 }
 
-/** The tiny ring: ink on a hairline track, warning orange when running low. */
-export function UsageRing({ share, size = 16 }: { share: number | null; size?: number }) {
-	const r = (size - 3) / 2;
-	const c = 2 * Math.PI * r;
-	const low = share !== null && share >= LOW;
-	return <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="uuais-usage-ring -rotate-90">
-		<circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={2} className="stroke-current opacity-25" />
-		{share !== null && <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={2} strokeLinecap="round"
-			className={cn("uuais-usage-arc", low ? "stroke-warning" : "stroke-foreground")}
-			strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(share, 0.02))} />}
-	</svg>;
+export function UsageMeter({ usage }: { usage: Usage | null }) {
+	const share = usage && usedShare(usage);
+	return <>
+		<span>AI allowance{usage?.kind === "ok" && usage.usedUsd !== null &&
+			(share === null ? ` · ${usd(usage.usedUsd)} used` : ` · ${usd(usage.usedUsd)} of ${usd(usage.limitUsd)}`)}</span>
+		{share !== null && <span className="study-meter" aria-hidden><span style={{ width: `${share * 100}%` }} /></span>}
+	</>;
 }
 
 export function UsageButton() {
@@ -103,15 +98,11 @@ export function UsageButton() {
 		return () => { document.removeEventListener("visibilitychange", onVisible); pending.current?.abort(); };
 	}, [load]);
 
-	const share = usage ? usedShare(usage) : null;
-	const label = share !== null ? `AI allowance: ${Math.round(share * 100)}% used` : "AI allowance";
 	return <>
-		<button ref={anchor} type="button" data-testid="usage-button" aria-label={label} title={label} aria-expanded={open} aria-haspopup="dialog"
+		<button ref={anchor} type="button" data-testid="usage-button" aria-expanded={open} aria-haspopup="dialog"
 			onClick={() => { if (!open) load(); setOpen(!open); }}
-			className={cn(TOOL, "ml-auto gap-1 px-1.5 normal-case tracking-normal", share !== null && share >= LOW && "text-warning hover:text-warning")}>
-			<UsageRing share={share} />
-			{/* The number makes the ring read as a meter, not a spinner. */}
-			{share !== null && <span aria-hidden="true" className="font-mono text-[10.5px] tabular-nums">{Math.round(share * 100)}%</span>}
+			className={cn(TOOL, "w-full flex-col items-stretch text-left tabular-nums")}>
+			<UsageMeter usage={usage} />
 		</button>
 		{open && <MenuShell anchorRef={anchor} testid="usage-popover" preferredSide="up" align="right" fitViewport highlightOptions={false} menuClass=""
 			onClose={() => { setOpen(false); anchor.current?.focus(); return "closed"; }}>

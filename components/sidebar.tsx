@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
@@ -8,7 +8,7 @@ import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteD
 import { hostedError } from "@/lib/hosted-errors";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { CircleHelpIcon, DumbbellIcon, FolderPlusIcon, GraduationCapIcon, MapIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { CircleHelpIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -19,7 +19,9 @@ import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { countdownText, HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
+import { HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
+import { PhoneBar } from "./hosted/phone-bar";
+import { groupSessions, RowMeta, StudyNav } from "./hosted/session-list";
 import { DeskSessions } from "./hosted/desk-session";
 import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
@@ -379,11 +381,10 @@ export function SessionRow({
 			)}
 			style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}
 		>
-			<SessionStatus busy={chat.busy || chat.compacting} />
+			{process.env.LH_HOSTED !== "1" && <SessionStatus busy={chat.busy || chat.compacting} />}
 			<span className="min-w-0 flex-1">
 				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className={cn("block text-xs", expiry !== null ? "font-medium text-warning" : "text-muted-foreground")}>{expiry !== null ? countdownText(expiry) : sessionMeta(chat)}</span>}
-				{compact && expiry !== null && <span className="sr-only">{countdownText(expiry)}</span>}
+				{process.env.LH_HOSTED === "1" ? <RowMeta chat={chat} expiry={expiry} time={timeAgo(chat.updatedAt)} /> : !compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat)}</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
@@ -510,10 +511,11 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 		}
 		setFolderOpen(id, !openFolders.has(id));
 	}, [searching, query, openFolders, setFolderOpen]);
-	const tree = useMemo(() => {
-		if (!chats) return null;
+	const { tree, headings } = useMemo(() => {
+		if (!chats) return { tree: null, headings: undefined };
 		const include = kindFilter === "all" ? undefined : (c: ChatListItem) => (c.kind ?? "teach") === kindFilter;
-		return buildSessionTree(chats, organization, { query, include });
+		const nodes = buildSessionTree(chats, organization, { query, include });
+		return process.env.LH_HOSTED === "1" ? groupSessions(nodes, Date.now()) : { tree: nodes, headings: undefined };
 	}, [chats, kindFilter, organization, query]);
 	const rows = useMemo(() => tree && flattenSessionTree(tree, isFolderOpen), [tree, isFolderOpen]);
 	// The keyboard walk follows the visible session rows in tree order.
@@ -623,6 +625,8 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 	   selection. */
 	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
+	const [searchOpen, setSearchOpen] = useState(false);
+	const showSearch = process.env.LH_HOSTED !== "1" || searchOpen;
 	const listRef = useRef<HTMLDivElement>(null);
 
 	/* ── Wave 6 chunk A: context menu + inline rename + deletion ──
@@ -704,6 +708,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 		const onFocusSearch = () => {
 			if (interactions.getActiveModal() || interactions.getTopLayer()?.kind === "popup") return;
 			if (!open) toggle();
+			if (process.env.LH_HOSTED === "1") setSearchOpen(true);
 			// A clipped (overflow-hidden) input still focuses — the sidebar's
 			// slide-in doesn't gate the keystroke.
 			requestAnimationFrame(() => { if (isInteractionScopeEligible(searchRef.current, interactions)) searchRef.current?.focus(); });
@@ -802,9 +807,12 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 	const renderTree = (nodes: SessionTreeNode<ChatListItem>[], depth: number): React.ReactNode => nodes.map((node, index) => {
 		if (node.type === "session") {
 			const c = node.session;
+			const heading = headings?.get(c.id);
 			const placedIn = organization ? placementOf(organization, c.id)?.folderId ?? null : null;
 			return (
-				<SourceDragRow key={c.id} kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
+				<Fragment key={c.id}>
+				{heading && <h2 className="study-group" style={{ paddingLeft: sidebarRowBox(depth).paddingLeft }}>{heading.label} <span>{heading.count}</span></h2>}
+				<SourceDragRow kind="source" id={c.id} name={c.title} enabled={Boolean(organization) && renamingId !== c.id}
 					className="relative" style={{ marginLeft: sidebarRowBox(depth).marginLeft }} {...folderDrop.dropProps(placedIn)}>
 					{renamingId === c.id ? (
 						<RenameRow
@@ -831,6 +839,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 						/>}</HostedKeepRow>
 					)}
 				</SourceDragRow>
+				</Fragment>
 			);
 		}
 		const folder = node.folder;
@@ -902,7 +911,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 							aria-label="Home"
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
-							<LhMark className="size-6" />
+							<LhMark className="size-6" />{process.env.LH_HOSTED === "1" && <span className="study-brand">UUAIS Learning</span>}
 						</Link>
 					</Hint>
 					<Hint label="Close sidebar" action="toggle-sidebar">
@@ -919,7 +928,11 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 				</div>
 
 				{/* Core doors always lead explicit plugin sidebar placements. */}
-				<PluginSidebarActions>
+				{process.env.LH_HOSTED === "1" ? <StudyNav go={path => router.push(path)} expanded={searchOpen}
+					filtered={searching || kindFilter !== "all"} search={() => {
+						setSearchOpen(!searchOpen);
+						if (!searchOpen) requestAnimationFrame(() => searchRef.current?.focus());
+					}} /> : <PluginSidebarActions>
 					<button
 						type="button"
 						data-testid="new-session"
@@ -942,28 +955,9 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 						<span className="min-w-0 truncate">Practice</span>
 						<span className="sr-only">create a new practice session</span>
 					</button>
-					{/* Hosted builds: the native Course selector, where desktop has the plugin's sidebar action. */}
-					{process.env.LH_HOSTED === "1" && <button
-						type="button"
-						data-testid="course-selector"
-						title="Course selector"
-						onClick={() => router.push("/courses")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<GraduationCapIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Course selector</span>
-					</button>}
-					{process.env.LH_HOSTED === "1" && <button
-						type="button"
-						data-testid="study-map"
-						onClick={() => router.push("/map")}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<MapIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate">Map</span>
-					</button>}
-				</PluginSidebarActions>
+				</PluginSidebarActions>}
 
+				<div id={process.env.LH_HOSTED === "1" ? "study-search" : undefined} hidden={!showSearch} className={showSearch ? "contents" : "hidden"}>
 				<div className="mx-3 mb-2 flex items-center gap-2">
 					<span className={cn("text-xs uppercase tracking-widest", process.env.LH_HOSTED === "1" ? "text-muted-foreground" : "text-muted-foreground/70")}>Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">
@@ -1054,6 +1048,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 							key={f}
 							type="button"
 							data-testid={`kind-filter-${f}`}
+							aria-pressed={process.env.LH_HOSTED === "1" ? kindFilter === f : undefined}
 							onClick={() => setFilter(f)}
 							className={cn(
 								"flex-1 rounded-sm px-2 py-1 text-[11px] uppercase tracking-wider transition-colors",
@@ -1068,6 +1063,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 				</div>
 				</div>
 
+				</div>
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
 						<span className="min-w-0 flex-1">{folderFailure}</span>
@@ -1115,11 +1111,11 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
+					<div className="study-footer px-3 pb-3 pt-1">
 						{process.env.LH_HOSTED === "1" && <Link href="/tutorial" prefetch={false}
 							className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 							<CircleHelpIcon className="size-3" aria-hidden />
-							Take the tour
+							Tour
 						</Link>}
 						{process.env.LH_HOSTED === "1" && <FeedbackButton />}
 						<div className="flex items-center gap-1">
@@ -1305,6 +1301,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>
 					{process.env.LH_HOSTED === "1" ? <DeskSessions.Provider value={snapshot}>{children}</DeskSessions.Provider> : children}
 				</FilePathDropZone>
+				{process.env.LH_HOSTED === "1" && pathname === "/" && <PhoneBar sessions={snapshot} />}
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

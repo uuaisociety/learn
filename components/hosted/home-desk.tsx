@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { ChatListItem, GraphSnapshot } from "@/src/core";
@@ -8,6 +8,9 @@ import type { CoursesState } from "@/lib/hosted-courses";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { prefersLiteMotion, watchFrames } from "./boot/paint";
+import { DeskSessions } from "./desk-session";
+import { RowMeta } from "./session-list";
+import { HostedKeepRow, rowExpiryDays } from "../hosted-session-controls";
 import { RecallBody } from "./recall-card";
 import { pickRecallAny } from "./recall-pick";
 import { studentGraph } from "./student-graph";
@@ -114,6 +117,19 @@ function Outcomes({ progress, code }: { progress: Progress; code?: string }) {
 	);
 }
 
+function OtherSessions({ current }: { current: string }) {
+	const others = useContext(DeskSessions)?.filter(chat => chat.id !== current).slice(0, 3);
+	if (!others?.length) return null;
+	return <ul className="desk-pane study-others" aria-label="Other sessions">
+		{others.map(chat => <li key={chat.id}>
+			<HostedKeepRow hosted chat={chat}>{row => <Link prefetch={false} href={"/chat/" + row.id}>
+				<span className="block truncate">{row.title}</span>
+				<RowMeta chat={row} expiry={rowExpiryDays(row)} time={row.updatedAt.slice(0, 10)} />
+			</Link>}</HostedKeepRow>
+		</li>)}
+	</ul>;
+}
+
 function Resume({ session }: { session: ChatListItem }) {
 	const { plan, checks, course, lastQuestion } = session;
 	const link = useRef<HTMLAnchorElement>(null);
@@ -172,6 +188,7 @@ export function HomeDesk({ session, loading, progress, picking, selection, onSel
 							{course && ` · ${course.code} ${course.title}`}</p>
 					</div>
 					<Resume session={session} />
+					<OtherSessions current={session.id} />
 					<div className="desk-side">
 						{graph && <WarmUp graph={graph} />}
 						{progress && <Outcomes progress={progress} code={course?.code} />}

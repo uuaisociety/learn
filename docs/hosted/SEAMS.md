@@ -42,3 +42,7 @@ Use this checklist when merging upstream LearnHarness. Review the sections match
 | [Chat](../../components/chat.tsx), [composer](../../components/composer.tsx) and [transcript](../../components/ai-elements/message.tsx) | Check uploads, scrolling during streaming, recall prompts, math and syllabus references. Convert only validated references in sanitized prose. |
 | [Session errors](../../components/session-core.ts) and [error mapping](../../lib/hosted-errors.ts) | Check HTTP failures and live or saved assistant errors. Show actionable student copy and offer Retry only when useful. |
 | [Setup redirects](../../app/page.tsx), [tutorial](../../components/tutorial/tutorial.tsx) and [transport](../../components/tutorial/transport.ts) | Keep scripted lessons and map changes separate from student data. Verify both skip and finish clear tutorial state and open the correct destination. |
+
+## Returning to study
+
+- [Sidebar and AppShell](../../components/sidebar.tsx) use hosted row metadata, per-folder progress groups, sentence-case navigation and a search disclosure. Keep the keyboard walk in displayed order, the search shortcut and the unfiltered snapshot for the home-only phone bar. [Hosted CSS](../../app/uuais.css) switches at 47.99rem and reserves space for the bar.

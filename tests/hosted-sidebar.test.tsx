@@ -74,6 +74,12 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 		const toggle = [...fixture.document.querySelectorAll("button")].find(b => b.textContent === "closed")!;
 		await fixture.click(toggle);
 		assert.equal(sidebar.hasAttribute("inert"), false);
+		assert.deepEqual([...sidebar.querySelectorAll(".study-nav button")].map(b => b.textContent), ["Teach me", "Practise", "", "My courses", "Map"]);
+		const search = sidebar.querySelector<HTMLButtonElement>('.study-nav [aria-controls="study-search"]')!;
+		assert.ok(sidebar.querySelector("#study-search")!.hasAttribute("hidden"));
+		await fixture.click(search);
+		assert.equal(search.getAttribute("aria-expanded"), "true");
+		assert.ok(sidebar.querySelector("#study-search [data-testid=kind-filter-all]"));
 		await fixture.click(toggle);
 		assert.ok(sidebar.hasAttribute("inert"));
 	} finally { await fixture.close(); }
@@ -158,4 +164,44 @@ test("a hosted row in its last week says so in words and is marked for the orang
 	assert.match(html, /Deletes in 5 days/);
 	const kept = renderToStaticMarkup(<SessionRow chat={{ ...chat, pinned: true, warnAt: null, expiresAt: null } as never} active={false} onOpen={() => {}} />);
 	assert.doesNotMatch(kept, /data-expiring|Deletes in/);
+});
+
+const { groupSessions, rowMeta } = await import("../components/hosted/session-list.tsx");
+const { PhoneBar } = await import("../components/hosted/phone-bar.tsx");
+const { UsageMeter } = await import("../components/hosted/sidebar-tools.tsx");
+const sample = {
+	id: "active", title: "Calculus", updatedAt: "2026-12-08T12:00Z", createdAt: "2026-12-01T12:00Z",
+	kind: "teach", phase: "teach", messageCount: 2, compacting: false, pendingProblem: false, busy: false, pendingQuestion: false,
+	plan: { current: "Limits", currentIndex: 1, count: 4 }, course: { code: "1MA013", title: "Calculus" },
+} as const;
+
+test("hosted rows prioritise expiry, a waiting student, writing, step and phase", () => {
+	const waiting = { ...sample, busy: true, pendingQuestion: true };
+	assert.equal(rowMeta(waiting, 2, ""), "Deletes in 2 days");
+	assert.equal(rowMeta(waiting, null, ""), "Your turn");
+	assert.equal(rowMeta({ ...sample, pendingProblem: true }, null, ""), "Your turn");
+	assert.equal(rowMeta({ ...sample, busy: true }, null, ""), "Tutor is writing");
+	assert.equal(rowMeta(sample, null, ""), "Step 2 of 4");
+	assert.equal(rowMeta({ ...sample, plan: undefined }, null, ""), "Teaching");
+	const html = renderToStaticMarkup(<SessionRow chat={waiting} active onOpen={() => {}} />);
+	assert.match(html, /1MA013.*Your turn/);
+	assert.doesNotMatch(html, /Waiting for input|Tutor is writing/);
+});
+
+test("groups keep the 14-day boundary, preserve relative order and move concluded sessions", () => {
+	const now = Date.parse("2026-12-22T12:00Z");
+	const { tree, headings } = groupSessions([{ ...sample, id: "done", concluded: true }, sample,
+		{ ...sample, id: "older", updatedAt: new Date(now - 14 * 86400000 - 1).toISOString() },
+	].map(session => ({ type: "session", session, score: 0 })), now);
+	assert.deepEqual(tree.map(n => n.type === "session" && n.session.id), ["active", "done", "older"]);
+	assert.deepEqual([...headings.values()], [{ label: "In progress", count: 1 }, { label: "Earlier", count: 2 }]);
+});
+
+test("the desk bar continues the waiting topic and allowance shows period spend", () => {
+	const html = renderToStaticMarkup(<PhoneBar sessions={[{ ...sample, updatedAt: new Date().toISOString() }]} />);
+	assert.match(html, /href="\/chat\/active".*Continue Limits.*Start something new/);
+	assert.equal(renderToStaticMarkup(<PhoneBar sessions={[]} />), "");
+	const meter = renderToStaticMarkup(<UsageMeter usage={usageOf(200, { limitUsd: .25, remainingUsd: .19 })} />);
+	assert.match(meter, /AI allowance · \$0.06 of \$0.25/);
+	assert.match(meter, /width:24%/);
 });
