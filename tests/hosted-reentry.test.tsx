@@ -84,3 +84,29 @@ test("the prompt leads, only recall and prediction get chips, and selecting expa
 	assert.doesNotMatch(bar("Probe"), /Probe/);
 	assert.match(bar("Recall"), /Why\?.*Recall/);
 });
+
+test("unlock finish uses the desk pick when available and respects a locked lesson destination", async () => {
+	const now = new Date().toISOString();
+	const sessions = [{ ...session, updatedAt: now, title: "Limits" }, { ...session, id: "b", updatedAt: now, title: "Other", pendingQuestion: false }];
+	const view = (path: string, ready: boolean) => <DeskSessions.Provider value={ready ? sessions : null}>
+		<DeskReturn path={path}>{null}</DeskReturn>
+	</DeskSessions.Provider>;
+	const fixture = await mountPluginChrome({ activate() {} }, view("/", false), {
+		prepareDom({ document }) {
+			const boot = document.createElement("div");
+			boot.id = "uuais-boot";
+			boot.className = "is-open";
+			boot.innerHTML = '<p class="uuais-boot-status">Notebook opened</p>';
+			document.body.append(boot);
+		},
+	});
+	try {
+		const status = fixture.document.querySelector(".uuais-boot-status")!;
+		assert.equal(status.textContent, "Notebook opened");
+		await fixture.render(view("/", true));
+		assert.equal(status.textContent, "Back to (Limits).");
+		assert.equal(status.querySelector("strong")?.textContent, "(Limits)");
+		await fixture.render(view("/chat/b", true));
+		assert.equal(status.textContent, "Back to (Other).");
+	} finally { await fixture.close(); }
+});

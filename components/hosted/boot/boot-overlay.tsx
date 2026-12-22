@@ -18,7 +18,7 @@ export function BootOverlay({ markup, script, opened }: { markup: string; script
 		const root = document.getElementById("uuais-boot");
 		if (!root) return;
 		const status = root.querySelector(".uuais-boot-status");
-		if (status) {
+		if (status && !status.querySelector("strong")) {
 			const line = document.createElement("span");
 			line.textContent = opened; // English only (owner, 2026-12-21)
 			status.replaceChildren(line);

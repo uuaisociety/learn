@@ -472,3 +472,22 @@ html.uuais {
 		& [data-compact-thinking] [role=textbox] { font-size: 13px; padding-inline: 6px; }
 	}
 }
+
+html.uuais .uuais-boot-status:has(strong) {
+	bottom: 50%;
+	transform: translate(-50%, 50%);
+	width: min(28ch, 90%);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+	font: 600 clamp(22px, 4vw, 32px)/1.1 var(--font-ui);
+	letter-spacing: -.032em;
+	color: var(--ub-ink);
+	background: var(--ub-paper);
+	padding: .4em;
+	border-radius: var(--radius-lg);
+	& strong { color: var(--ub-red); font-weight: inherit; }
+}
+@media (prefers-color-scheme: dark) {
+	html.uuais .uuais-boot-status strong { color: oklch(.72 .17 27.5); }
+}

@@ -124,3 +124,10 @@ test("hosted session keeps context and hides dictation and charges", () => {
 	assert.match(html, /stats-context/);
 	assert.doesNotMatch(html, /Dictate|stats-cost|\$0\.0000/);
 });
+
+test("the gateway's 423 unlock URL returns to the open lesson including its query and anchor", () => {
+	const lesson = new URL("/chat/abc?view=1#answer", current);
+	const unlock = new URL(accessTarget(423, "/gw/unlock", lesson)!, lesson);
+	assert.equal(unlock.pathname, "/gw/unlock");
+	assert.equal(new URL(unlock.searchParams.get("next")!, unlock).href, lesson.href);
+});
