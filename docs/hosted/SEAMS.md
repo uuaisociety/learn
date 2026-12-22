@@ -6,7 +6,7 @@ Use this checklist when merging upstream LearnHarness. Review the sections match
 
 | Review area | What to preserve |
 | --- | --- |
-| [Build configuration](../../next.config.ts), [scripts](../../package.json) and [hosted image](../../Dockerfile.hosted) | Build with Webpack and `tsconfig.hosted.json`. Expose `LH_HOSTED` and `LH_UUAIS_UI` only for hosted builds. Keep the custom Node entry and its runtime dependencies. |
+| [Build configuration](../../next.config.ts), [scripts](../../package.json) and [hosted image](../../Dockerfile.hosted) | Build with Webpack and `tsconfig.hosted.json`. Keep the hosted [lazy map views](../../components/hosted/map-views.ts) alias for [desktop graph imports](../../components/home-views.ts). Expose `LH_HOSTED` and `LH_UUAIS_UI` only for hosted builds. Keep the custom Node entry and its runtime dependencies. |
 | [Node guard](../../src/hosted/entry.ts), [identity checks](../../src/hosted/auth.ts), [allowed routes](../../src/hosted/routes.ts) and [Next proxy](../../proxy.ts) | Check signed identity before Next, remove the data key header and reject unreviewed routes. Keep backup authentication separate. Only authenticated build assets under `/_next/static/` inherit Next's immutable cache policy. |
 | [Startup](../../instrumentation.ts), [plugin runtime](../../src/server/plugins.ts) and [streamed document access](../../src/server/desktop-access.ts) | Skip desktop startup and plugin execution. Check routes excluded from the Next matcher separately. |
 | [Client instrumentation](../../instrumentation-client.ts), [session access](../../components/hosted/session-access.ts) and [event subscriptions](../../components/server-events.tsx) | Install the access guard before hydration. Probe a keyed route when EventSource hides the HTTP failure. Restore an unsent draft once, only for the same account. |
@@ -34,6 +34,8 @@ Use this checklist when merging upstream LearnHarness. Review the sections match
 
 | Surface | Regression checks |
 | --- | --- |
+| [Study desk](../../app/page.tsx), [home](../../components/home.tsx), [server exports](../../src/server/index.ts) and [sidebar](../../components/sidebar.tsx) | Hosted home passes course progress with the page and shares the sidebar’s unfiltered chat snapshot. Keep the existing composer and picker, avoiding focus theft, transcript prefetch and graph layout on the desk. |
+| [Map](../../app/map/page.tsx), [graph](../../components/graph-view.tsx) and [minimal view](../../components/minimal-home.tsx) | Keep the hosted sidebar link and private GET/HEAD page gate in the [entry](../../src/hosted/entry.ts). Preserve rendering preferences, Reasoning chains and hosted empty copy. Desktop retains its original home. |
 | [Layout](../../app/layout.tsx), [styles](../../app/uuais.css) and [themes](../../src/core/uuais-themes.ts) | Check the boot screen, Paper and Ink themes, reduced motion and keyboard focus. Keep the hosted skin scoped to `html.uuais`. |
 | [Sidebar](../../components/sidebar.tsx) and [session controls](../../components/hosted-session-controls.tsx) | Check phone navigation, keyboard access, expiry warnings, Keep, Markdown export, Feedback and the allowance meter. |
 | [Settings](../../components/settings/settings-dialog.tsx) and [shortcuts](../../src/core/keyboard.ts) | Check preference saves during the first read, Account export and deep links. Keep desktop providers, plugin management, dictation and model controls unavailable. |

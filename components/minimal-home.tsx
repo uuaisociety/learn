@@ -73,7 +73,7 @@ export function KnowledgeSummary({
 			</p>
 			{empty && (
 				<div className="pt-2 font-ui text-xs text-muted-foreground/70">
-					<p>Start a session to begin learning.</p>
+					<p>{process.env.LH_HOSTED === "1" ? "Your map grows as you study with the tutor." : "Start a session to begin learning."}</p>
 					<p className="mt-1">Attach your material with the paperclip or drag and drop.</p>
 				</div>
 			)}
@@ -165,7 +165,7 @@ export function MinimalHome({
 								className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 							>
 								<ListTreeIcon className="size-3" />
-								Chains
+								{process.env.LH_HOSTED === "1" ? "Reasoning chains" : "Chains"}
 							</button>
 						</Hint>
 					</div>

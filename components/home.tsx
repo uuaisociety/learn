@@ -2,13 +2,15 @@
 
 import { registerDraft } from "./hosted/session-access";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { RightPanelRegion, RightPanelRevealButton } from "./right-panel";
 import { DumbbellIcon } from "lucide-react";
-import { GraphView } from "@/components/graph-view";
-import { MinimalHome } from "@/components/minimal-home";
+import { GraphView, MinimalHome } from "./home-views";
+import type { CoursesState } from "@/lib/hosted-courses";
+import { HomeDesk } from "./hosted/home-desk";
+import { DeskSessions, resumeSession } from "./hosted/desk-session";
 import { SetupDialog } from "@/components/setup-dialog";
 import { ComposerActions, NodePickerControl } from "@/components/composer-actions";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
@@ -34,20 +36,27 @@ const TOP_ROW = "pointer-events-none absolute inset-x-0 top-0 flex items-center 
 export function Home({
 	initialConfigured,
 	rendering = true,
+	map = false,
+	progress,
 }: {
+	map?: boolean;
+	progress?: CoursesState["progress"];
 	initialConfigured: boolean;
 	/** GRAPH RENDERING off (owner, 2026-10-06): the home's main view is
 	 * the chains view, not the canvas. Read server-side per navigation —
 	 * changing the setting applies on the next visit home. */
 	rendering?: boolean;
 }) {
+	const desk = process.env.LH_HOSTED === "1" && !map;
+	const sessions = useContext(DeskSessions);
+	const resume = desk && sessions ? resumeSession(sessions, Date.now()) : undefined;
 	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
 	const pathname = usePathname();
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const frameRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLElement>(null);
-	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/", viewKey: "/", bodyRef, frameRef, panelRef, panelView: ["home"] });
+	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === (map ? "/map" : "/"), viewKey: map ? "/map" : "/", bodyRef, frameRef, panelRef, panelView: ["home"] });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
 	const [folderFilterSlot, setFolderFilterSlot] = useState<HTMLElement | null>(null);
 	const [topic, setTopic] = useState("");
@@ -112,6 +121,9 @@ export function Home({
 	 *  the composer opens the picker; the picks seed the opening prompt).
 	 *  Not enforcing any input format — the picks are a convenience. */
 	const [mode, setMode] = useState<"teach" | "practice">("teach");
+	const placeholder = resume ? "Or start something new…"
+		: desk ? (mode === "practice" ? "What do you want to practise?" : "Enter a topic or question…")
+		: mode === "practice" ? "What do you want to practice?" : "What do you want to learn?";
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
@@ -203,9 +215,12 @@ export function Home({
 			    chrome's survivors; data, extraction, and the pick flow are
 			    untouched, and the chain table stays behind its button. */}
 			<div ref={bodyRef} data-page-main-body="" className="absolute inset-0 flex">
-			<div className="relative min-w-0 flex-1">
-			<main className="absolute inset-0">
-				{rendering ? (
+			<div className={desk ? "uuais-study" : "relative min-w-0 flex-1"}>
+			<main className={desk ? "desk-main" : "absolute inset-0"}>
+				{desk ? (
+					<HomeDesk session={resume} loading={!sessions} progress={progress}
+						picking={chainSelectOpen} selection={pickedIds} onSelect={setPracticeProps} onClose={() => setChainSelectOpen(false)} />
+				) : rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
 						chainSelectOpen={chainSelectOpen}
@@ -227,7 +242,7 @@ export function Home({
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			<div className="pointer-events-none absolute inset-x-0 bottom-0 pb-5">
+			<div className={desk ? "desk-compose" : "pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
 				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
@@ -275,8 +290,8 @@ export function Home({
 							canSend={!!topic.trim() || dictation.active}
 							sendLabel="Start session"
 							onEscape={dictation.active ? dictation.cancel : undefined}
-							placeholder={mode === "practice" ? "What do you want to practice?" : "What do you want to learn?"}
-							autoFocus
+							placeholder={placeholder}
+							autoFocus={!desk || (!!sessions && !resume)}
 						/>
 					</div>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
@@ -293,6 +308,7 @@ export function Home({
 										key={m}
 										type="button"
 										data-testid={`home-mode-${m}`}
+										aria-pressed={desk ? mode === m : undefined}
 										onClick={() => setMode(m)}
 										className={
 											"flex items-center gap-1 rounded-sm px-2 py-0.5 text-[11px] uppercase tracking-wider transition-colors " +
@@ -302,7 +318,7 @@ export function Home({
 										}
 									>
 										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? "Teach" : "Practice"}
+										{m === "teach" ? "Teach" : desk ? "Practise" : "Practice"}
 									</button>
 								))}
 							</div>
@@ -313,7 +329,7 @@ export function Home({
 
 			{/* Match the header's geometry and paint order over the composer,
 			    without raising the trigger above native graph overlays. */}
-			{rendering && (
+			{!desk && rendering && (
 				<div className={TOP_ROW}>
 					<SidebarToggleSpacer />
 					<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />

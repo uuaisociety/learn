@@ -861,7 +861,7 @@ export function GraphChromeRow({
 							className="flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
 						>
 							<ListTreeIcon className="size-3" />
-							Chains
+							{process.env.LH_HOSTED === "1" ? "Reasoning chains" : "Chains"}
 						</button>
 					</Hint>
 				</div>
@@ -898,8 +898,8 @@ export function GraphEmptyState() {
 				<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
 				<div className="text-lg font-medium text-foreground">Knowledge graph</div>
 				<div className="max-w-sm text-sm">
-					<p>Start a session to begin learning.</p>
-					<p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>
+					<p>{process.env.LH_HOSTED === "1" ? "Your map grows as you study with the tutor." : "Start a session to begin learning."}</p>
+					{process.env.LH_HOSTED !== "1" && <p className="mt-1 text-xs">Attach your material with the paperclip or drag and drop.</p>}
 				</div>
 			</div>
 		</div>

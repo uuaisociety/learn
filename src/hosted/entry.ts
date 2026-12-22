@@ -92,7 +92,7 @@ export function guarded(handle: NextHandler) {
 				return await handle(req, res);
 			}
 			const own = rawPath.startsWith("/api/hosted/");
-			const page = safeRead && /^\/(?:settings|courses|tutorial|chat\/[a-zA-Z0-9_-]+)?$/.test(rawPath);
+			const page = safeRead && /^\/(?:settings|courses|tutorial|map|chat\/[a-zA-Z0-9_-]+)?$/.test(rawPath);
 			if (!own && !page && !allowedApi(rawPath, method)) return await refuse(403, "forbidden");
 			const key = dataKey(scrubKey(req));
 			if (!key) return await refuse(423, "locked");

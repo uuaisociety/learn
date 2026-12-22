@@ -8,7 +8,7 @@ import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteD
 import { hostedError } from "@/lib/hosted-errors";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { CircleHelpIcon, DumbbellIcon, FolderPlusIcon, GraduationCapIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { CircleHelpIcon, DumbbellIcon, FolderPlusIcon, GraduationCapIcon, MapIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { countdownText, HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
+import { DeskSessions } from "./hosted/desk-session";
 import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
 import { useSourceDirectory } from "@/components/source-directory";
@@ -454,11 +455,12 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
 export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
 
-function SessionsSidebar() {
+function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | null) => void }) {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, toggle } = useSidebar();
 	const [chats, setChats] = useState<ChatListItem[] | null>(null);
+	useEffect(() => { onSnapshot?.(chats); }, [chats, onSnapshot]);
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	useEffect(() => {
@@ -951,6 +953,15 @@ function SessionsSidebar() {
 						<GraduationCapIcon className="size-3 shrink-0" />
 						<span className="min-w-0 truncate">Course selector</span>
 					</button>}
+					{process.env.LH_HOSTED === "1" && <button
+						type="button"
+						data-testid="study-map"
+						onClick={() => router.push("/map")}
+						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+					>
+						<MapIcon className="size-3 shrink-0" />
+						<span className="min-w-0 truncate">Map</span>
+					</button>}
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
@@ -1283,14 +1294,17 @@ function SessionsSidebar() {
 
 /** The app frame: sidebar inline + content. Rendered once in the root layout. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+	const [snapshot, setSnapshot] = useState<ChatListItem[] | null>(null);
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
-				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				<SessionsSidebar onSnapshot={process.env.LH_HOSTED === "1" ? setSnapshot : undefined} />
+				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>
+					{process.env.LH_HOSTED === "1" ? <DeskSessions.Provider value={snapshot}>{children}</DeskSessions.Provider> : children}
+				</FilePathDropZone>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

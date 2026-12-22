@@ -47,11 +47,6 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 	/** The document y the transcript's tail must keep reaching (card bottom). */
 	const heldBottom = useRef<number | null>(null);
 	const holding = useRef<MutationObserver | null>(null);
-	const answerId = useId();
-	const rating = useRef<HTMLButtonElement>(null);
-	useLayoutEffect(() => {
-		if (revealed) rating.current?.focus({ preventScroll: true });
-	}, [revealed]);
 
 	const release = () => {
 		holding.current?.disconnect();
@@ -177,32 +172,48 @@ export function RecallWhileYouWait({ chatId, waiting }: { chatId: string; waitin
 					className={`uuais-recall mt-[calc(0.5*var(--lh-transcript-line))] w-full max-w-[34rem] rounded-lg border border-border bg-card/85 px-3.5 pb-3 pt-3 font-ui text-foreground shadow-[0_1px_2px_oklch(0_0_0/5%),0_12px_32px_-8px_oklch(0_0_0/12%)] backdrop-blur-md backdrop-saturate-150${leaving ? " absolute inset-x-0 top-0" : ""}`}
 				>
 					<p className="text-xs text-foreground/75">While the tutor thinks, try to recall:</p>
-					<ToolContentResponse mode="static" className={`${CARD_TYPE} mt-1 font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.4]`}>
-						{item.cue}
-					</ToolContentResponse>
-					<div id={answerId} className="uuais-recall-answer grid" data-open={revealed || undefined} aria-hidden={!revealed} inert={!revealed}>
-						<div className="min-h-0 overflow-hidden">
-							<ToolContentResponse mode="static" className={`${CARD_TYPE} pt-2 text-foreground/75 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.6]`}>
-								{item.answer}
-							</ToolContentResponse>
-						</div>
-					</div>
-					<div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-						{!revealed ? (
-							<Button type="button" size="xs" variant="outline" aria-expanded={false} aria-controls={answerId} onClick={() => setRevealed(true)}>
-								Reveal
-							</Button>
-						) : (
-							<div role="group" aria-label="How well did you recall it?" className="flex flex-wrap gap-1.5">
-								<Button ref={rating} type="button" size="xs" variant="outline" onClick={rate}>Again</Button>
-								<Button type="button" size="xs" variant="outline" onClick={rate}>Hard</Button>
-								<Button type="button" size="xs" variant="outline" onClick={rate}>Got it</Button>
-							</div>
-						)}
-						<span className="ml-auto text-[11px] text-foreground/75">From your map</span>
-					</div>
+					<RecallBody item={item} revealed={revealed} onReveal={() => setRevealed(true)} rate={rate} />
 				</section>
 			)}
 		</div>
+	);
+}
+
+
+export function RecallBody({ item, revealed, onReveal, rate, desk = false }: {
+	item: RecallItem; revealed: boolean; onReveal: () => void; rate: () => void; desk?: boolean;
+}) {
+	const answerId = useId();
+	const rating = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (revealed) rating.current?.focus({ preventScroll: true });
+	}, [revealed]);
+	return (
+		<>
+			<ToolContentResponse mode="static" className={`${CARD_TYPE} mt-1 font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.4]`}>
+				{item.cue}
+			</ToolContentResponse>
+			<div id={answerId} className="uuais-recall-answer grid" data-open={revealed || undefined} aria-hidden={!revealed} inert={!revealed}>
+				<div className="min-h-0 overflow-hidden">
+					<ToolContentResponse mode="static" className={`${CARD_TYPE} pt-2 text-foreground/75 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.6]`}>
+						{item.answer}
+					</ToolContentResponse>
+				</div>
+			</div>
+			<div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+				{!revealed ? (
+					<Button type="button" size="xs" variant="outline" aria-expanded={false} aria-controls={answerId} onClick={onReveal}>
+						Reveal
+					</Button>
+				) : (
+					<div role="group" aria-label="How well did you recall it?" className="flex flex-wrap gap-1.5">
+						<Button ref={rating} type="button" size="xs" variant="outline" onClick={rate}>{desk ? "Didn’t know" : "Again"}</Button>
+						<Button type="button" size="xs" variant="outline" onClick={rate}>{desk ? "Partly" : "Hard"}</Button>
+						<Button type="button" size="xs" variant="outline" onClick={rate}>{desk ? "Knew it" : "Got it"}</Button>
+					</div>
+				)}
+				{!desk && <span className="ml-auto text-[11px] text-foreground/75">From your map</span>}
+			</div>
+		</>
 	);
 }

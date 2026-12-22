@@ -176,6 +176,21 @@ test("strict gateway headers, time bounds, locked requests and closed route surf
 	}
 });
 
+test("Map is a private hosted page and only accepts authenticated reads", async t => {
+	const React = await import("react");
+	const { default: MapPage } = await import("../app/map/page.tsx");
+	const { Home } = await import("../components/home.tsx");
+	Object.assign(globalThis, { React });
+	t.after(() => { Reflect.deleteProperty(globalThis, "React"); });
+	const page = await as("alice", MapPage);
+	assert.equal(page.props.children.type, Home);
+	assert.equal(page.props.children.props.map, true);
+	const headers = auth("alice");
+	assert.equal((await fetch(origin + "/map", { headers })).status, 200);
+	assert.equal((await fetch(origin + "/map", { headers: { "x-uuais-identity": headers["x-uuais-identity"] } })).status, 423);
+	assert.equal((await fetch(origin + "/map", { headers, method: "POST" })).status, 403);
+});
+
 test("a stale page cannot read or submit a draft under a different student cookie", async () => {
 	const { draftScope } = await import("../src/hosted/draft-scope.ts");
 	const page = { "x-lh-page-scope": await as("alice", draftScope) };

@@ -1,7 +1,8 @@
+import "@/components/hosted/home-desk.css";
 import { Home } from "@/components/home";
 import { ComposerModelDisplay } from "@/components/model-picker";
 import { redirect } from "next/navigation";
-import { firstComposerModel, readSettingsRecord } from "@/src/server";
+import { coursesState, firstComposerModel, readSettingsRecord } from "@/src/server";
 import { resolveSettings, slotsConfigured } from "@/src/core";
 
 // Dynamic: the configured state is server-rendered into the page (the
@@ -26,9 +27,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 	// the chains view. Resolved through the one core resolver (missing
 	// section / absent key → factory default on); re-read per navigation.
 	const rendering = resolveSettings(record ?? null).graph.rendering;
+	const progress = process.env.UUAIS_HOSTED === "1" ? (await coursesState()).progress : undefined;
 	return (
 		<ComposerModelDisplay seed={firstComposerModel(record?.models)}>
-			<Home initialConfigured={slotsConfigured(record?.models)} rendering={rendering} />
+			<Home progress={progress} initialConfigured={slotsConfigured(record?.models)} rendering={rendering} />
 		</ComposerModelDisplay>
 	);
 }

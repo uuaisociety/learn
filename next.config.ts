@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import type { NextConfig } from "next";
 import { MAX_IMPORT_BODY_BYTES } from "./lib/notes-import-limits.ts";
@@ -10,6 +11,8 @@ const nextConfig: NextConfig = {
 		// The browser barrel re-exports server-only coverage helpers. Webpack
 		// tries resolving node:crypto before eliminating those unused exports.
 		webpack(config, { isServer }) {
+			// Only /map loads the graph renderer in hosted builds.
+			config.resolve.alias["./home-views$"] = resolve("components/hosted/map-views.ts");
 			if (!isServer) config.resolve.alias["./coverage.ts$"] = false;
 			return config;
 		},

@@ -66,6 +66,7 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 		});
 	try {
 		const sidebar = fixture.document.querySelector("aside")!;
+		assert.equal(sidebar.querySelector('[data-testid="study-map"]')?.textContent, "Map");
 		assert.ok(sidebar.hasAttribute("inert"));
 		assert.doesNotMatch(sidebar.querySelector('[data-testid="session-search"]')!.className, /placeholder:text-muted-foreground\//);
 		const label = [...sidebar.querySelectorAll("span")].find(el => el.textContent === "Sessions")!;
