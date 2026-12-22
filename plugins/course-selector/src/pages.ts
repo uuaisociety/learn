@@ -16,8 +16,10 @@ import {
   kindLabel,
   planLabel,
   statusLabel,
+  type LangMap,
   type Outcome,
 } from "./atlas.ts";
+import { curriculumView, groupLabel, memberRow, type Selection } from "./curriculum.ts";
 import { el, errorText, externalLink, plainButton, progressBar } from "./dom.ts";
 import type { CourseView, Hit, SchoolView } from "./protocol.ts";
 import type { Shell } from "./shell.ts";
@@ -295,6 +297,72 @@ export function renderCourse(page: Page, ref: string, term: string | null | unde
   load(page, container, () => shell.call<CourseView>("course", { ref, term: term ?? null }), (view) => courseBody(page, view, container));
 }
 
+function programmeCourses(page: Page, view: CourseView, parent: HTMLElement) {
+  const { shell } = page;
+  const lang = shell.lang;
+  const host = el("section");
+  parent.append(host);
+  let region = new AbortController();
+  page.signal.addEventListener("abort", () => region.abort(), { once: true });
+
+  function render(choice: Selection, focus?: string) {
+    region.abort();
+    region = new AbortController();
+    const { signal } = region;
+    const plan = curriculumView(view.curricula ?? [], lang, choice);
+    const controls = el("div", { className: "lh-ca-actions" });
+    host.replaceChildren(el("h2", { className: "lh-ca-h3", text: plan.prose ? t(shell, "Utbildningsplan", "Curriculum") : t(shell, "Kurser", "Courses") }), controls);
+    function select(name: string, label: string, options: Map<string, string>, value: string, change: (key: string) => Selection) {
+      const field = el("select", { className: "lh-ca-select", attrs: { name } });
+      for (const [key, text] of options) field.append(el("option", { text, attrs: { value: key } }));
+      field.value = value;
+      field.addEventListener("change", () => render(change(field.value), name), { signal });
+      controls.append(el("label", { className: "lh-ca-field" }, label, field));
+    }
+    if (plan.tracks.size) select("track", t(shell, "Inriktning", "Track"), plan.tracks, plan.active!,
+      track => ({ track, showDiscontinued: choice.showDiscontinued }));
+    if (plan.selected) select("revision", t(shell, "Planversion", "Plan revision"), new Map(plan.options.map(o => [o.key, o.label])), plan.selected.key,
+      revision => ({ ...choice, revision }));
+    if (plan.discontinued) {
+      const check = el("input", { attrs: { type: "checkbox", name: "discontinued" } });
+      check.checked = !!choice.showDiscontinued;
+      check.addEventListener("change", () => render({ ...choice, track: plan.active, showDiscontinued: check.checked }, check.name), { signal });
+      controls.append(el("label", { className: "lh-ca-muted" }, check, t(shell, " Visa nedlagda inriktningar", " Show discontinued tracks")));
+    }
+    if (focus) controls.querySelector<HTMLElement>(`[name="${focus}"]`)?.focus({ preventScroll: true });
+    if (plan.snapshot) host.append(el("p", { className: "lh-ca-muted", text: t(shell, "Enligt UU den ", "As listed by UU on ") + plan.snapshot }));
+    if (!plan.semesters.size) {
+      host.append(el("p", { className: "lh-ca-muted", text: t(shell, "Kurslista saknas", "Course list not available") }));
+    }
+    function original(map: LangMap) {
+      if (lang === "en" && !map.en) host.append(el("span", { className: "lh-ca-chip", text: "Swedish original" }));
+      markdown({ ...page, signal }, host, pick(map, lang));
+    }
+    if (plan.prose) original(plan.prose);
+    for (const [semester, groups] of plan.semesters) {
+      if (semester) host.append(el("h3", { className: "lh-ca-h3", text: t(shell, "Termin ", "Semester ") + semester }));
+      for (const group of groups) {
+        const label = groupLabel(group, lang);
+        if (label) host.append(el("h4", { className: "lh-ca-group", text: label }));
+        if (group.requirement) original(group.requirement);
+        const list = el("ul", { className: "lh-ca-list" });
+        for (const entry of group.entries) {
+          const row = memberRow(entry, lang);
+          const title = row.ref
+            ? plainButton("lh-ca-link", () => page.go({ page: "course", ref: row.ref! }), signal, row.title)
+            : externalLink(row.url, row.title + " ↗");
+          list.append(el("li", { className: "lh-ca-member" },
+            el("div", {}, title, el("div", { className: "lh-ca-muted", text: [row.code, row.credits].filter(Boolean).join(" · ") })),
+            row.status && el("span", { className: "lh-ca-chip", text: row.status })));
+        }
+        host.append(list);
+      }
+    }
+    if (plan.url && !plan.snapshot) host.append(externalLink(plan.url, t(shell, "Officiell plan hos UU", "Official curriculum at UU")));
+  }
+  render({});
+}
+
 function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   const { shell } = page;
   const lang = shell.lang;
@@ -326,11 +394,18 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   const url = pick(view.record.urls, lang);
   if (view.record.kind !== "course") {
     if (url) container.append(externalLink(url, t(shell, "Officiell sida", "Official page")));
+    programmeCourses(page, view, container);
     description();
     eligibility();
-    // Stage B2 replaces this line with the programme or package curriculum.
-    container.append(el("p", { className: "lh-ca-muted", text: t(shell, "Kurslistan kommer senare.", "The course list is coming.") }));
     return;
+  }
+  if (view.partOf?.length) {
+    const parents = el("p", { className: "lh-ca-muted", text: t(shell, "Ingår i ", "Part of ") });
+    for (const [i, parent] of view.partOf.entries()) {
+      if (i) parents.append(", ");
+      parents.append(plainButton("lh-ca-link", () => page.go({ page: "course", ref: parent.ref }), page.signal, pick(parent.title, lang)));
+    }
+    container.append(parents);
   }
   const plan = view.plans.find(p => p.key === view.term);
   const current = view.plans.find(p => p.status === "Current");

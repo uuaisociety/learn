@@ -2,6 +2,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import YAML from "yaml";
+import { curriculumReader } from "./curriculum-files.ts";
 import {
   authorityName,
   fold,
@@ -21,6 +22,7 @@ import {
 async function readYaml<T>(file: string): Promise<T> {
   return YAML.parse(await fs.readFile(file, "utf8")) as T;
 }
+export const curricula = curriculumReader(readYaml);
 const exists = (file: string) => fs.stat(file).then(() => true, () => false);
 
 export function courseDir(root: string, r: Ref): string {

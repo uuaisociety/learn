@@ -16,7 +16,7 @@ test("a folder must be an absolute checkout with data/", async () => {
   assert.equal(checkFolder(FIXTURE), null);
   const snap = await folderSnapshot(FIXTURE);
   assert.equal(snap.root, FIXTURE);
-  assert.match(snap.revision, /^folder:14:\d+$/);
+  assert.match(snap.revision, /^folder:15:\d+$/);
 });
 
 test("only data/*.yaml is extracted from an archive; traversal and other files are skipped", () => {
@@ -26,7 +26,7 @@ test("only data/*.yaml is extracted from an archive; traversal and other files a
     "course-atlas-abc/src/atlas/cli.py": "print()",
     "course-atlas-abc/data/notes.txt": "not yaml",
   });
-  assert.equal(extractData(zip, path.join(target, "out")), 14, "every fixture data file, nothing else");
+  assert.equal(extractData(zip, path.join(target, "out")), 15, "every fixture data file, nothing else");
   assert.ok(fs.existsSync(path.join(target, "out/data/se/uu/courses/1MA013/course.yaml")));
   assert.ok(!fs.existsSync(path.join(target, "evil.yaml")) && !fs.existsSync(path.join(target, "out/src")));
 });

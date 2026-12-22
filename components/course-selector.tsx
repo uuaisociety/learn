@@ -39,8 +39,9 @@ import {
 	uncertainFields,
 	type Outcome,
 } from "@/plugins/course-selector/src/atlas.ts";
-import type { CourseView, Hit, SchoolView } from "@/plugins/course-selector/src/protocol.ts";
-import type { CoursesState } from "@/lib/hosted-courses.ts";
+import { curriculumView, groupLabel, memberRow, type Selection } from "@/plugins/course-selector/src/curriculum.ts";
+import type { Hit, SchoolView } from "@/plugins/course-selector/src/protocol.ts";
+import type { CourseView, CoursesState } from "@/lib/hosted-courses.ts";
 
 type Route = { page: "home" } | { page: "course"; ref: string; term?: string | null } | { page: "school"; ref: string };
 type Scope = "all" | "university" | "school";
@@ -400,6 +401,69 @@ function CatalogueSection({ title, text }: { title: string; text?: CourseView["r
 	</section>;
 }
 
+function ProgrammeCourses({ shell, view }: { shell: Shell; view: CourseView }) {
+	const [choice, setChoice] = useState<Selection>({});
+	const plan = curriculumView(view.curricula ?? [], "en", choice);
+	return <section className="my-5">
+		<h2 className={H2}>{plan.prose ? "Curriculum" : "Courses"}</h2>
+		<div className="flex flex-wrap items-end gap-3 text-sm">
+			{plan.tracks.size > 0 && <label className="flex min-w-0 flex-col gap-1">
+				Track
+				<select className={SELECT} value={plan.active}
+					onChange={event => setChoice({ showDiscontinued: choice.showDiscontinued, track: event.target.value })}>
+					{[...plan.tracks].map(([code, label]) => <option value={code} key={code}>{label}</option>)}
+				</select>
+			</label>}
+			{plan.selected && <label className="flex min-w-0 flex-col gap-1">
+				Plan revision
+				<select className={SELECT} value={plan.selected.key}
+					onChange={event => setChoice({ ...choice, revision: event.target.value })}>
+					{plan.options.map(({ key, label }) => <option value={key} key={key}>{label}</option>)}
+				</select>
+			</label>}
+			{plan.discontinued && <label className="flex min-h-9 items-center gap-2">
+				<input type="checkbox" checked={!!choice.showDiscontinued}
+					onChange={event => setChoice({ showDiscontinued: event.target.checked, track: plan.active, revision: plan.selected?.key })} />
+				Show discontinued tracks
+			</label>}
+		</div>
+		{plan.snapshot && <p className={MUTED}>As listed by UU on {plan.snapshot}</p>}
+		{!plan.semesters.size && <p className={cn(MUTED, "my-3")}>Course list not available
+			{plan.prose?.sv && !plan.prose.en && <> <span className={CHIP}>Swedish original</span></>}
+		</p>}
+		{plan.prose && <Markdown text={pick(plan.prose, "en")} />}
+		{[...plan.semesters].map(([semester, groups]) => <section key={semester ?? "package"}>
+			{semester && <h3 className="mt-6 mb-2 font-semibold">Semester {semester}</h3>}
+			{groups.map((group, i) => {
+				const label = groupLabel(group, "en");
+				return <div key={i} className="my-3">
+					{label && <h4 className="mb-1 text-sm font-medium">{label}</h4>}
+					{group.requirement && <div className="mb-2">
+						{!group.requirement.en && <span className={CHIP}>Swedish original</span>}
+						<Markdown text={pick(group.requirement, "en")} />
+					</div>}
+					<ul className="divide-y border-y">
+						{group.entries.map((entry, j) => {
+							const row = memberRow(entry, "en");
+							return <li key={j} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
+								<div className="min-w-0 flex-1 basis-52">
+									{row.ref
+										? <button type="button" className="cursor-pointer text-left text-[0.9375rem] font-medium underline-offset-4 hover:underline focus-visible:underline"
+											onClick={() => shell.go({ page: "course", ref: row.ref! })}>{row.title}</button>
+										: <ExternalLink href={row.url}>{row.title} ↗</ExternalLink>}
+									<p className={MUTED}>{[row.code, row.credits].filter(Boolean).join(" · ")}</p>
+								</div>
+								{row.status && <span className={CHIP}>{row.status}</span>}
+							</li>;
+						})}
+					</ul>
+				</div>;
+			})}
+		</section>)}
+		{plan.url && !plan.snapshot && <ExternalLink href={plan.url}>Official curriculum at UU</ExternalLink>}
+	</section>;
+}
+
 function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const s = view.syllabus;
 	const title = courseTitle(view);
@@ -441,14 +505,15 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	if (kind) return <>
 		{header}
 		{url && <ExternalLink href={url}>Official {kind.toLowerCase()} page at {pick(view.ownerName, "en")}</ExternalLink>}
+		<ProgrammeCourses shell={shell} view={view} />
 		{description}
 		{eligibility}
-		{/* Stage B2 replaces this line with the programme or package curriculum. */}
-		<p className={MUTED}>The course list is coming.</p>
 	</>;
 
 	return <>
 		{header}
+		{!!view.partOf?.length && <p className={MUTED}>Part of {view.partOf.map(({ ref, title }, i) =>
+			<span key={ref}>{i > 0 && ", "}<button className={LINK} onClick={() => shell.go({ page: "course", ref })}>{pick(title, "en")}</button></span>)}</p>}
 		{plan && <div className="my-3 flex flex-wrap items-center gap-2">
 			<select aria-label="Syllabus version" className={SELECT} value={view.term ?? ""}
 				onChange={event => shell.go({ page: "course", ref: view.ref, term: event.target.value })}>

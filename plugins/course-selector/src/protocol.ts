@@ -1,5 +1,7 @@
 /** Shapes exchanged between the frontend and the backend through ctx.call. */
 import type { CourseRecord, Plan, EntryKind, LangMap, SchoolRecord, Scope, SyllabusRecord } from "./atlas.ts";
+import type { Curriculum } from "./curriculum.ts";
+import type { ParentProgramme } from "./curriculum-files.ts";
 import type { Progress, Settings } from "./store.ts";
 
 export interface SourceInfo {
@@ -48,6 +50,8 @@ export interface SearchRequest {
 }
 
 export interface CourseView {
+  curricula?: Curriculum[];
+  partOf?: ParentProgramme[];
   ref: string;
   record: CourseRecord;
   ownerName: LangMap;

@@ -382,3 +382,34 @@ test("Stage A hosted reader preserves a legacy plan through a same-term switch a
 		await atlas();
 	}
 });
+
+test("Stage B2 hosted pages load programme tracks, prose, snapshots and reverse links", { skip: !checkout }, async () => {
+	const original = process.env.UUAIS_ATLAS_DIR!;
+	const { curriculumView, memberRow } = await import("../plugins/course-selector/src/curriculum.ts");
+	const page = async (code: string) => (await call("bob", "course", { ref: "se/uu/" + code })).body;
+	try {
+		process.env.UUAIS_ATLAS_DIR = checkout;
+		const chemistry = curriculumView((await page("TKT2Y")).curricula, "en");
+		assert.equal(chemistry.tracks.size, 2);
+		assert.equal(chemistry.selected?.label, "Plan for Autumn 2026");
+		assert.equal(chemistry.semesters.size, 10);
+		const first = memberRow(chemistry.semesters.get(1)![0]!.entries[0]!, "en");
+		assert.equal(first.status, "Compulsory");
+		assert.equal(first.ref, "se/uu/1KB016");
+		assert.ok((await page(first.code)).partOf.some((p: { ref: string }) => p.ref === "se/uu/TKT2Y"));
+		const maths = (await page("TMA2M")).curricula;
+		assert.ok(!curriculumView(maths, "en").tracks.has("TILM"));
+		assert.match(curriculumView(maths, "en", { showDiscontinued: true }).tracks.get("TILM")!, /Discontinued/);
+		assert.match(curriculumView((await page("JJU2Y")).curricula, "en").prose!.sv!, /Juristprogrammet/);
+		const pack = curriculumView((await page("MV001")).curricula, "en");
+		assert.equal(pack.snapshot, "22 December 2026");
+		assert.equal(memberRow(pack.semesters.get(undefined)![0]!.entries[0]!, "en").status, undefined);
+		const medicine = curriculumView((await page("MLA2Y")).curricula, "en");
+		const missing = [...medicine.semesters.values()].flat().flatMap(g => g.entries).find(e => e.code === "3PA025")!;
+		assert.equal(missing.ref, undefined);
+		assert.match(memberRow(missing, "en").url, /uu.se.*3PA025/);
+	} finally {
+		process.env.UUAIS_ATLAS_DIR = original;
+		await atlas();
+	}
+});

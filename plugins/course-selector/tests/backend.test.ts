@@ -216,7 +216,7 @@ test("programme and package pages render catalogue text and no lesson or enrolme
   const { renderCourse } = await import("../src/pages.ts");
   const text: string[] = [];
   const node = () => ({
-    append() {}, remove() {}, setAttribute() {},
+    append() {}, replaceChildren() {}, remove() {}, setAttribute() {},
     set textContent(value: string) { text.push(value); },
   });
   const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
@@ -240,4 +240,13 @@ test("programme and package pages render catalogue text and no lesson or enrolme
   await new Promise(resolve => setImmediate(resolve));
   assert.match(text.join(" "), /Programme.*Official page.*Swedish original.*Beskrivning.*Requirements.*Course package/);
   assert.doesNotMatch(text.join(" "), /Study|Practise|Add to my courses/);
+});
+
+test("the course handler returns the programme excerpt and its reverse link", async () => {
+  const h = harness();
+  const programme = await h.call<CourseView>("course", { ref: "se/uu/TKT2Y" });
+  const entry = programme.curricula?.[0]?.groups?.[0]?.entries[0];
+  assert.equal(entry?.ref, "se/uu/1MA013");
+  const member = await h.call<CourseView>("course", { ref: entry!.ref });
+  assert.equal(member.partOf?.[0]?.ref, programme.ref);
 });

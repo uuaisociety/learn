@@ -8,6 +8,7 @@
  */
 import fs from "node:fs/promises";
 import path from "node:path";
+import { curriculumReader } from "../../plugins/course-selector/src/curriculum-files.ts";
 import { CORE_SCHEMA, load } from "js-yaml";
 import {
 	authorityName,
@@ -133,6 +134,7 @@ export async function buildIndex(root: string, revision: string): Promise<AtlasI
 }
 
 export interface Atlas {
+	curricula: ReturnType<typeof curriculumReader>;
 	root: string;
 	index: AtlasIndex;
 }
@@ -152,7 +154,11 @@ export function atlas(): Promise<Atlas> {
 	const entry: Loading = { root, atlas: (async () => {
 		const stat = await fs.stat(path.join(root, "data")).catch(() => null);
 		if (!stat?.isDirectory()) throw new Error(UNAVAILABLE);
-		return { root, index: await buildIndex(root, "hosted") };
+		const index = await buildIndex(root, "hosted");
+		const curricula = curriculumReader(readYaml);
+		// Warm the reverse links independently of search. Share them across Next bundles.
+		void curricula.parents(root, index);
+		return { root, index, curricula };
 	})() };
 	shared.__uuaisAtlas = entry;
 	entry.atlas.then(done => { entry.done = done; }, () => { entry.error = UNAVAILABLE; });

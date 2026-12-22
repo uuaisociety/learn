@@ -111,10 +111,15 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "TKT2Y");
 	await until("programme result", () => text().includes("TKT2Y"));
 	await click(button(/TKT2Y/));
-	await until("programme page", () => text().includes("The course list is coming."));
+	await until("programme page", () => text().includes("Plan for Autumn 2026"));
+	assert.match(text(), /Semester 2.*Period 4, 3.*Single Variable Calculus.*1MA013 · 10 hp.*Compulsory/);
 	assert.match(text(), /Programme/);
 	assert.ok(document.querySelector('a[href*="uu.se"]'));
 	assert.doesNotMatch(text(), /Study|Practise|Start here|Add to my courses/);
+	await click(button("Single Variable Calculus"));
+	await until("course in a programme", () => text().includes("Part of Master's Programme in Chemical Engineering"));
+	await click(button(/^← Back$/));
+	await until("programme after back", () => text().includes("Plan for Autumn 2026"));
 	await click(button(/^← Back$/));
 	await until("search", () => !!document.querySelector('input[type="search"]'));
 

@@ -246,8 +246,14 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			const owner = typeof i.owner === "string" && i.owner ? i.owner : undefined;
 			return hits((await ready()).index, query, scope, owner, 40);
 		}
-		case "course":
-			return courseView(refOf(i.ref), lang, termOrNull(i.term));
+		case "course": {
+			const r = refOf(i.ref);
+			const view = await courseView(r, lang, termOrNull(i.term));
+			const { root, index, curricula } = await ready();
+			if (view.record.kind === "course") view.partOf = (await curricula.parents(root, index)).get(view.ref);
+			else view.curricula = await curricula.page(root, r);
+			return view;
+		}
 		case "school":
 			return schoolView(refOf(i.ref));
 		case "enrol": {

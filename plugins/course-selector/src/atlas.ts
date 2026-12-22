@@ -494,7 +494,7 @@ export function courseForModel(args: {
   if (facts.length) lines.push(facts.join(" · "));
   lines.push(`Reference: ${tag(refWithTerm(args.ref, term))}`);
   const kind = kindLabel(course.kind);
-  if (kind) lines.push(kind + ". Catalogue information only. The course list is coming.");
+  if (kind) lines.push(kind + ". Read-only catalogue entry.");
   if (course.discontinued) lines.push("Discontinued");
   if (term) {
     const plan = args.plans?.find(p => p.key === term);

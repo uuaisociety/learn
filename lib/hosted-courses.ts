@@ -2,6 +2,7 @@
  * src/hosted/courses.ts and components/course-selector.tsx. */
 import type { Enrolment, OutcomeMark } from "../plugins/course-selector/src/store.ts";
 
+export type { CourseView } from "../plugins/course-selector/src/protocol.ts";
 export type CoursesLang = "sv" | "en";
 
 /** What the Course selector page reads. */

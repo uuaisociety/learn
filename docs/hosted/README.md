@@ -67,7 +67,7 @@ The [upload quota](../../src/hosted/quota.ts) counts derived Markdown and stored
 
 ## Student experience
 
-- **Course selector** opens at `/courses` or through `/?setup=course`. The [native integration](../../plugins/course-selector/README.md) shares an in-memory syllabus index. Enrolments, outcome progress and session links live in the student's encrypted `courses:0` record. Lessons use the same four `atlas_*` tools and shared instructions before adding student-specific context.
+- **Course selector** opens at `/courses` or through `/?setup=course`. The [native integration](../../plugins/course-selector/README.md) shares an in-memory syllabus index. Programmes and course packages are read-only. Choose a track and plan revision to browse a programme by semester, or open a package to see its latest dated list. Where UU supplies only prose, the page shows the original curriculum and its source. Course titles open the selector or, for unresolved entries, UU. Enrolments, outcome progress and session links live in the student's encrypted `courses:0` record. Lessons use the same four `atlas_*` tools and shared instructions before adding student-specific context.
   - Course pages show the catalogue description and the plan in force unless the student already follows a version. The selector includes upcoming plans and same-term amendments. Switching keeps marks on matching outcomes. Existing lessons keep their original plan.
   - English sections are supplemented with labelled Swedish originals. Unsplit outcome text is readable without tracking.
   - Programmes and packages are read-only catalogue pages. Discontinued courses stay searchable and open to existing students. New enrolments are blocked.

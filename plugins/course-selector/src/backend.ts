@@ -26,7 +26,7 @@ import {
   type Ref,
   type Scope,
 } from "./atlas.ts";
-import { buildIndex, readCourse, readSchool, readSyllabus } from "./data.ts";
+import { buildIndex, curricula, readCourse, readSchool, readSyllabus } from "./data.ts";
 import { enrolmentText, PRACTICE, PROBER, TEACHER } from "./instructions.ts";
 import { CHANGED_TOPIC, type CourseView, type Hit, type SchoolView, type SessionInfo, type State } from "./protocol.ts";
 import {
@@ -124,6 +124,7 @@ export function activate(ctx: PluginBackendContext) {
       if (ctx.signal.aborted) return;
       store.saveIndex(next);
       index = next;
+      void curricula.parents(snap.root, next);
     }
     snapshot = snap;
     checkedFolderAt = Date.now();
@@ -248,9 +249,14 @@ export function activate(ctx: PluginBackendContext) {
     const { idx } = await ready();
     return hits(idx, query, scope, owner, 40);
   });
-  ctx.handle("course", (raw) => {
+  ctx.handle("course", async (raw) => {
     const i = input(raw);
-    return courseView(refOf(i.ref), termOrNull(i.term));
+    const r = refOf(i.ref);
+    const view = await courseView(r, termOrNull(i.term));
+    const { snap, idx } = await ready();
+    if (view.record.kind === "course") view.partOf = (await curricula.parents(snap.root, idx)).get(view.ref);
+    else view.curricula = await curricula.page(snap.root, r);
+    return view;
   });
   ctx.handle("school", (raw) => schoolView(refOf(input(raw).ref)));
   ctx.handle("enrol", async (raw) => {

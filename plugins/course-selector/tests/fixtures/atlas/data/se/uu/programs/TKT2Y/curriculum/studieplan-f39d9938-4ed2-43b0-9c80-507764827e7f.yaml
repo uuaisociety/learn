@@ -1,0 +1,40 @@
+# UU study plan excerpt. Only the group linked to the calculus fixture is included.
+code: TKT2Y
+institution: uu
+kind: program
+valid_from: 2026-HT
+variant: 1
+decided_on: '2025-11-05'
+status: structured
+method: rule
+source:
+  url: https://www.uu.se/utbildning/studieplan?query=f39d9938-4ed2-43b0-9c80-507764827e7f
+  sha256: 0b14fe3e8ff64b2b799fa2060b8c852434a8c8de728254fb86e0f6fa273baf6a
+  type: studieplan
+  id: f39d9938-4ed2-43b0-9c80-507764827e7f
+english_source:
+  url: https://www.uu.se/en/study/outline?query=f39d9938-4ed2-43b0-9c80-507764827e7f
+  sha256: d3be1c1ec0f9fc072efebaeb2299e9f55ed1614f1322ac57653d6fe2e9d5af0f
+groups:
+- semester: 2
+  period: 4, 3
+  heading:
+    sv: Obligatoriska kurser
+  entries:
+  - code: 1MA013
+    title:
+      sv: Envariabelanalys
+      en: Single Variable Calculus
+    credits:
+      value: 10.0
+      system: hp
+    status: compulsory
+    order: 1
+    location: outline.semesters[1].courses[2].education
+    allocations:
+    - period: '4'
+      value: 5
+    - period: '3'
+      value: 5
+    kind: course
+    ref: se/uu/1MA013
