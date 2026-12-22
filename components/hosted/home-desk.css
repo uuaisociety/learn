@@ -34,6 +34,8 @@ html.uuais .uuais-study {
 		height: 100%;
 		pointer-events: none;
 		opacity: .07;
+		/* The map is texture, not content: strongest top-right, gone under the panes' reading line. */
+		mask-image: radial-gradient(ellipse 70% 75% at 88% 12%, #000 0%, #000 30%, transparent 75%);
 		fill: currentColor;
 		stroke: currentColor;
 	}
