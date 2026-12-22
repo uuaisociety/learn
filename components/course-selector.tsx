@@ -71,6 +71,10 @@ async function api<T>(operation: string, input?: unknown, signal?: AbortSignal):
 }
 const errorText = (e: unknown) => (e instanceof CourseRequestError ? e.message : hostedError("").message);
 
+export function courseSessionTitle(subject: Pick<Subject, "title" | "focus">) {
+	return subject.focus?.text.trim() ? `${subject.title} · ${subject.focus.text.trim()}` : subject.title;
+}
+
 export function openingMessage(s: Subject, kind: SessionKind): string {
 	const reference = tag(s.term ? `${s.ref}@${s.term}` : s.ref);
 	const version = s.term ? ` valid from ${termLabel(s.term, "en")}` : "";
@@ -555,7 +559,8 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 		pending.current = controller;
 		const { signal } = controller;
 		try {
-			const target = await starter.current.start(kind === "practice" ? { title: text, kind: "practice" } : { title: text }, fetch, undefined, [], signal);
+			const title = courseSessionTitle(subject);
+			const target = await starter.current.start(kind === "practice" ? { title, kind: "practice" } : { title }, fetch, undefined, [], signal, text);
 			const sessionId = target.slice("/chat/".length);
 			await api("linkSession", { sessionId, ref: subject.ref, term: subject.term, title: subject.title }, signal).catch(() => {});
 			if (signal.aborted) {

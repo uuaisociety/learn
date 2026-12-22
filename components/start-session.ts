@@ -24,9 +24,9 @@ interface SessionCreation {
 export class SessionStarter {
 	private created?: { identity: string; id: string };
 
-	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string, files: readonly File[] = [], signal?: AbortSignal): Promise<string> {
+	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string, files: readonly File[] = [], signal?: AbortSignal, openingText = body.title): Promise<string> {
 		signal?.throwIfAborted();
-		const identity = JSON.stringify([body, settingsIdentity]);
+		const identity = JSON.stringify([body, settingsIdentity, openingText]);
 		if (this.created?.identity !== identity) {
 			if (this.created) clearOpeningPrompt(this.created.id);
 			this.created = undefined;
@@ -54,7 +54,7 @@ export class SessionStarter {
 		// destination owns this opening snapshot across the client navigation.
 		const imageDraft = files.length ? new ClipboardImageDraft() : undefined;
 		imageDraft?.add(files);
-		if (!stashOpeningPrompt(this.created.id, body.title, false, imageDraft)) throw new Error(OPENING_PROMPT_FAILURE);
+		if (!stashOpeningPrompt(this.created.id, openingText, false, imageDraft)) throw new Error(OPENING_PROMPT_FAILURE);
 		return `/chat/${this.created.id}`;
 	}
 }

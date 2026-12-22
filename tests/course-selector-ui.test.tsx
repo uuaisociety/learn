@@ -37,7 +37,7 @@ const { atlas } = await import("../src/hosted/atlas.ts");
 const { stores } = await import("../src/server/index.ts");
 const { InteractionLayersProvider } = await import("../components/interaction-layers.tsx");
 const { ServerEventsProvider } = await import("../components/server-events.tsx");
-const { CourseSelectorScreen, openingMessage } = await import("../components/course-selector.tsx");
+const { CourseSelectorScreen, openingMessage, courseSessionTitle } = await import("../components/course-selector.tsx");
 
 const key = randomBytes(32);
 function as<T>(fn: () => T) {
@@ -187,6 +187,8 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	await until("the lesson to open", () => pushed.length === 1);
 	const sessionId = pushed[0]!.slice("/chat/".length);
 	const link = await as(() => readCourses().sessions[sessionId]);
+	assert.equal(await as(() => stores.chatStore.getChat(sessionId)?.title), enrolment[0]!.title);
+	assert.match(JSON.parse(stored.get("lh.openingPrompt." + sessionId)!).text, /^I'm studying .+ \(1MA013\)/);
 	assert.equal(link?.ref, "se/uu/1MA013");
 	assert.equal(link?.term, term);
 
@@ -195,6 +197,11 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	assert.ok(!text().includes("Uppsala University"));
 	await act(async () => { reactRoot.unmount(); });
 	host.remove();
+});
+
+it("course titles use the outcome only when one is selected", () => {
+	assert.equal(courseSessionTitle({ title: "Calculus" }), "Calculus");
+	assert.equal(courseSessionTitle({ title: "Calculus", focus: { id: "LO2", text: "Find limits" } }), "Calculus · Find limits");
 });
 
 it("opening messages match the plugin's wording", () => {
