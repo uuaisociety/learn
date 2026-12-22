@@ -11,3 +11,14 @@ export function hostedToolLabel(name: string): string {
 	const words = name.replace(/^atlas_/i, "").replace(/[_-]+/g, " ").trim().toLowerCase();
 	return words ? words[0]!.toUpperCase() + words.slice(1) : "Tool";
 }
+
+// These are tutor operations. Questions, learner assessments, problems,
+// plans and prose references have dedicated student-facing renderers.
+const internalTools = new Set([
+	"list_sessions", "list_propositions", "query_sessions", "grep_sessions", "send_to_user",
+	"plan_init", "read", "ls", "find", "grep", ...Object.keys(courseToolLabels),
+]);
+
+export function hiddenToolRow(name: string, state?: string) {
+	return state === "input-streaming" || internalTools.has(name) || name.startsWith("atlas_");
+}

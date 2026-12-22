@@ -119,9 +119,9 @@ test("support, terms and rate notices render plain non-modal guidance", () => {
 	assert.match(render(<SafetyNotice action="rate_limit" />), /wait a minute/);
 });
 
-test("hosted session keeps context and hides dictation and charges", () => {
+test("hosted session omits the entire stats row below the dock", () => {
 	const html = render(<StatsBar chatId="fixture" turns={[]} contextTokens={1000} dictationSlot={<button>Dictate</button>} />);
-	assert.match(html, /stats-context/);
+	assert.doesNotMatch(html, /stats-context|stats-summary|stats-bar|1k/);
 	assert.doesNotMatch(html, /Dictate|stats-cost|\$0\.0000/);
 });
 

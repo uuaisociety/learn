@@ -89,6 +89,7 @@ import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/comp
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
+import { hiddenToolRow } from "@/lib/hosted-tool-labels";
 import { CourseCode, openingQuestion, StepBar, WhereWeWere } from "./hosted/where-we-were";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
@@ -1908,6 +1909,7 @@ export function Chat({
 				? readingThinkingEntry(key, presentation.answer.readingThinking, presentation.answer.images?.readingThinking) : null;
 			return entry(<PluginQuestionPart part={part} chatId={chatId} shownInDock={shownInDock} />, kind, kind === "transient" ? undefined : "question", reading);
 		}
+		if (HOSTED && part.type.startsWith("tool-") && hiddenToolRow(part.type.slice(5), part.state)) return [];
 		if (part.state === "output-error" && part.type.startsWith("tool-") && part.errorText !== "Operation aborted") {
 			return entry(<TranscriptNote align="center" testId="tool-retry">Retrying…</TranscriptNote>, "work", "notice");
 		}
@@ -2049,7 +2051,7 @@ export function Chat({
 		if (m.role !== "user") {
 			// Teaching first begins at the node-tagged quiz's provider step,
 			// not above the earlier PlanBlock if both are in the same group.
-			const teach = m.role === "assistant" && mi > 0 && phases[mi] === "teach" && phases[mi - 1] !== "teach"
+			const teach = !HOSTED && m.role === "assistant" && mi > 0 && phases[mi] === "teach" && phases[mi - 1] !== "teach"
 				? teachStepIndex(m.parts) : null;
 			return {
 				key, actionRail: m.role === "assistant", entries: renderAssistantEntries(m, teach, status === "streaming" && mi === messages.length - 1, key),
@@ -2068,7 +2070,7 @@ export function Chat({
 				<SubagentSteerCard message={m} presentation={presentation} pageTarget={surfaceTarget} demoSourcePending={index === undefined}
 					restoreDemo={restoredDemos.has(m.id)} onDemoOpen={reportDemoOpen} />, presentation.data ? "artifact" : "notice");
 		}
-		if (m.parts.some(part => part.type === "data-probe-handoff")) return single("cut", <PhaseDivider phase="plan" />, "notice");
+		if (m.parts.some(part => part.type === "data-probe-handoff")) return HOSTED ? { key, entries: [] } : single("cut", <PhaseDivider phase="plan" />, "notice");
 		// User-role system markers are not learner prose or empty bubbles.
 		if (m.parts.length && m.parts.every(part => part.type.startsWith("data-"))) {
 			return { key, entries: m.parts.flatMap((part, pi): TranscriptEntry[] => {
@@ -2124,7 +2126,11 @@ export function Chat({
 	// These cues use the spacing of reasoning but may disappear without
 	// leaving a row, so neither can commit a rule.
 	if (compacting) transcriptTail.push({ key: "compacting", kind: "work", provisional: true, node: <TranscriptWorkingNote label="Compacting context" /> });
-	if (status === "submitted" || turnInFlight) transcriptTail.push({ key: "working", kind: "work", provisional: true, node: <PendingTurnIndicator evaluating={evaluating} /> });
+	const waitingForTutor = (status === "submitted" || status === "streaming" || turnInFlight) && !replyStarted(messages);
+	const showWorking = HOSTED
+		? waitingForTutor && !messages.at(-1)?.parts.some(part => part.type === "reasoning")
+		: status === "submitted" || turnInFlight;
+	if (showWorking) transcriptTail.push({ key: "working", kind: "work", provisional: true, node: <PendingTurnIndicator evaluating={evaluating} /> });
 	if (openingError) transcriptTail.push({ key: "opening-error", kind: "block", node: <p role="alert" className="text-sm text-destructive">{openingError}</p> });
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
 		<div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
@@ -2135,7 +2141,7 @@ export function Chat({
 	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
 	// the tail, so whatever arrives when the wait ends lands above its reserve.
 	if (UUAIS_UI) transcriptTail.push({ key: "uuais-recall", kind: "anchor", node: <RecallWhileYouWait chatId={chatId}
-		waiting={(status === "submitted" || status === "streaming" || turnInFlight) && !replyStarted(messages)} /> });
+		waiting={waitingForTutor} /> });
 
 	return (
 		<ChatActionsContext.Provider

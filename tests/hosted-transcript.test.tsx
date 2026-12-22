@@ -64,21 +64,28 @@ test("new and legacy uploads hide only the final extract and keep the original m
 	}
 });
 
-test("hosted disclosure headings use course labels, readable fallbacks and Thinking without changing tool identity", async () => {
+test("hosted tool activity stays hidden while Thinking and course links remain available", async () => {
 	const { ToolCallCard } = await import("../components/artifacts/tool-call-card.tsx");
 	const { Reasoning, ReasoningTrigger } = await import("../components/ai-elements/reasoning.tsx");
 	const { AppearanceProvider } = await import("../components/settings/appearance.tsx");
 	const { DEFAULT_THEME } = await import("../src/core/index.ts");
-	for (const [tool, label] of [
-		["atlas_find_courses", "Search courses"], ["atlas_read_course", "Read course syllabus"],
-		["atlas_read_school_syllabus", "Read school syllabus"], ["atlas_record_outcome", "Record learning outcome"],
-		["atlas_find_programmes", "Find programmes"], ["list_sessions", "List sessions"],
-	] as const) {
-		const part = { type: "tool-" + tool, state: "output-available", toolCallId: "id", output: "unchanged" };
-		const doc = parseHTML(renderToStaticMarkup(<ToolCallCard part={part} />)).document;
-		assert.equal(doc.querySelector("summary")?.textContent, label);
-		assert.equal(doc.querySelector("details")?.getAttribute("data-tool"), tool);
-		assert.equal(doc.querySelector("pre")?.textContent, "unchanged");
+	const { hiddenToolRow } = await import("../lib/hosted-tool-labels.ts");
+	const { replyStarted } = await import("../components/hosted/recall-pick.ts");
+	const { ToolPartRenderer, transcriptToolPresentation } = await import("../components/plugin-renderers.tsx");
+	for (const tool of ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "atlas_record_outcome",
+		"atlas_find_programmes", "list_sessions", "list_propositions", "query_sessions", "grep_sessions", "send_to_user", "plan_init"]) {
+		assert.equal(hiddenToolRow(tool), true);
+		for (const state of ["input-streaming", "output-available"] as const) {
+			const part = { type: "tool-" + tool, state, toolCallId: "id", output: "internal" };
+			assert.equal(renderToStaticMarkup(<ToolCallCard part={part} />), "");
+			assert.equal(renderToStaticMarkup(<ToolPartRenderer part={part} />), "");
+			assert.equal(transcriptToolPresentation(part).visibility, null);
+			assert.equal(replyStarted([{ role: "assistant", parts: [part] }]), false);
+		}
+	}
+	for (const name of ["quiz", "problem", "recall", "conclude", "probe_done"]) {
+		assert.equal(hiddenToolRow(name), false);
+		assert.equal(hiddenToolRow(name, "input-streaming"), true);
 	}
 	const doc = parseHTML(renderToStaticMarkup(<AppearanceProvider initialAppearance={undefined} initialTheme={DEFAULT_THEME}>
 		<Reasoning><ReasoningTrigger /></Reasoning>

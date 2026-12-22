@@ -1,3 +1,4 @@
+import { hiddenToolRow } from "@/lib/hosted-tool-labels";
 import type { GraphSnapshot } from "@/src/core";
 
 /** One retrieval prompt from the student's own knowledge graph. */
@@ -53,16 +54,20 @@ export function pickRecallAny(graph: Pick<PickInput, "propositions">, exclude: R
 
 interface TurnMessage {
 	role: string;
-	parts: ReadonlyArray<{ type: string; text?: string }>;
+	parts: ReadonlyArray<{ type: string; text?: string; state?: string }>;
 }
 
 /**
  * Pure: has the tutor's reply started? The tutor's reasoning ("Thinking"
  * rows) is still the wait; the first visible reply content of any kind
- * (prose with text, a tool row, a plan or question part) ends it.
+ * (prose with text, a plan or question part) ends it.
  */
 export function replyStarted(messages: readonly TurnMessage[]): boolean {
 	const last = messages.at(-1);
 	if (!last || last.role !== "assistant") return false;
-	return last.parts.some(part => part.type !== "reasoning" && part.type !== "step-start" && !(part.type === "text" && !(part.text ?? "").trim()));
+	return last.parts.some(part => {
+		if (part.type.startsWith("tool-")) return !hiddenToolRow(part.type.slice(5), part.state);
+		if (part.type === "text") return !!part.text?.trim();
+		return part.type !== "reasoning" && part.type !== "step-start";
+	});
 }

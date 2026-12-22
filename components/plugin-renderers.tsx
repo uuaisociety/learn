@@ -6,6 +6,7 @@ import { usePlugins } from "@/components/plugins";
 import { type CodeBlockRegistration, type PluginSnapshot, type ToolRendererRegistration, type PluginMount } from "@/components/plugin-manager";
 import { artifactRenderers, artifactTranscriptEntryKind, artifactTranscriptKind, showsSettledArtifact } from "@/components/artifacts";
 import { LiveToolCard } from "@/components/artifacts/live-tool-card";
+import { hiddenToolRow } from "@/lib/hosted-tool-labels";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { JobsContext, pluginJobCallIds } from "@/components/jobs-context";
@@ -93,6 +94,7 @@ export function PluginToolRenderer({ part, fallback: suppliedFallback }: { part:
 		});
 	}, [registration, toolName, part.toolCallId, part.input, part.state, part.output, part.errorText, content, details, isError, pluginId, taskId, status]);
 	if (part.pluginQuestion) return <p role="status" className="text-xs text-muted-foreground">Question unavailable</p>;
+	if (process.env.LH_HOSTED === "1" && hiddenToolRow(toolName, part.state)) return null;
 	const fallback = suppliedFallback ?? (dispatched
 		? <DispatchCard kind="plugin" toolCallId={part.toolCallId ?? ""} />
 		: <ToolCallCard part={toolFallbackPart(part)} />);
@@ -120,6 +122,7 @@ function isToolState(state: unknown): state is PluginToolRenderProps["state"] {
 
 function builtinToolPresentation(part: LhViewPart) {
 	const toolName = part.type.slice("tool-".length);
+	if (process.env.LH_HOSTED === "1" && hiddenToolRow(toolName, part.state)) return { Renderer: null, visibility: null, entryKind: "tool" as const };
 	const Builtin = Object.hasOwn(artifactRenderers, toolName) ? artifactRenderers[toolName] : undefined;
 	const reserved = Builtin || toolName === "plan_init" || (QUESTION_TOOLS as readonly string[]).includes(toolName);
 	if (!reserved) return;

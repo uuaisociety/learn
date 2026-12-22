@@ -87,7 +87,7 @@ export function StatsBar({
 	}));
 	const updateFit = useCallback((modelCells: number, thinkingCells: number) => setFit({ modelCells, thinkingCells }), []);
 	const scope = useId().replace(/[^a-zA-Z0-9-]/g, "");
-	const hasStats = !!(chatId || turns.length);
+	const hasStats = process.env.LH_HOSTED !== "1" && !!(chatId || turns.length);
 	// Query the fixed dock width, not the reflowed row. The row budget is
 	// its padding/gaps, both pills' chrome + borders, and their mono labels
 	// (including the two carets). Then add the mic and stats allowances.
