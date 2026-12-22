@@ -169,3 +169,18 @@ html.uuais .uuais-study {
 @keyframes desk-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 @keyframes desk-land { from { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } }
 @keyframes desk-fade { from { opacity: .8; } }
+
+@media (max-width: 47.99rem) {
+	html.uuais .uuais-study {
+		& .desk-hello p, & .desk-wait a, & .desk-wait:has(a:only-child), & .desk-route svg { display: none; }
+		& .desk-hello h1 { font-size: 30px; }
+		& .desk-resume h2 { font-size: 22px; }
+		& .desk-route { gap: 5px; margin-block: 14px; padding: 0; }
+		& .desk-route li { flex: 1 0 4px; height: 5px; border-radius: 2px; background: var(--border); }
+		& .desk-route li[data-done] { background: var(--foreground); }
+		& .desk-route li[aria-current] { background: var(--lh-accent); }
+		& .desk-route li > span:last-child { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%); }
+		& .desk-wait { padding: 12px 14px; }
+		& .desk-wait small { font: 500 13px/1.35 var(--font-ui); }
+	}
+}

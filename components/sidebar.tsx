@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
 import { PhoneBar } from "./hosted/phone-bar";
-import { groupSessions, RowMeta, StudyNav } from "./hosted/session-list";
+import { groupSessions, RowMeta, searchKeys, StudyNav } from "./hosted/session-list";
 import { DeskSessions } from "./hosted/desk-session";
 import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
@@ -725,7 +725,9 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 	}, [kbdId]);
 
 	useEffect(() => {
-		if (!open) return;
+		// The desk and session header also consume this snapshot when the
+		// phone sheet or a student's saved sidebar preference starts closed.
+		if (!open && (process.env.LH_HOSTED !== "1" || chatsRef.current !== null)) return;
 		void refresh();
 		// Opening + navigation refetch; while open, the events channel owns
 		// freshness (S6) — no interval, nothing standing.
@@ -911,7 +913,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 							aria-label="Home"
 							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
 						>
-							<LhMark className="size-6" />{process.env.LH_HOSTED === "1" && <span className="study-brand">UUAIS Learning</span>}
+							<LhMark className="size-6" />{process.env.LH_HOSTED === "1" && <span className="study-brand">Learning</span>}
 						</Link>
 					</Hint>
 					<Hint label="Close sidebar" action="toggle-sidebar">
@@ -957,7 +959,8 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 					</button>
 				</PluginSidebarActions>}
 
-				<div id={process.env.LH_HOSTED === "1" ? "study-search" : undefined} hidden={!showSearch} className={showSearch ? "contents" : "hidden"}>
+				<div id={process.env.LH_HOSTED === "1" ? "study-search" : undefined} hidden={!showSearch}
+					onKeyDown={process.env.LH_HOSTED === "1" ? searchKeys : undefined} className={showSearch ? "contents" : "hidden"}>
 				<div className="mx-3 mb-2 flex items-center gap-2">
 					<span className={cn("text-xs uppercase tracking-widest", process.env.LH_HOSTED === "1" ? "text-muted-foreground" : "text-muted-foreground/70")}>Sessions</span>
 					<Hint label="Search sessions" action="sessions-search" side="bottom">

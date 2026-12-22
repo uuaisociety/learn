@@ -55,3 +55,25 @@ export function StudyNav({ go, expanded, search, filtered }: {
 		<button type="button" data-testid="study-map" onClick={() => go("/map")}><MapIcon />Map</button>
 	</nav>;
 }
+
+/** The app suppresses native Tab at capture. Give the search shortcut a local
+ * path through all filters before returning to the usual composer cycle. */
+export function searchKeys(event: React.KeyboardEvent<HTMLDivElement>) {
+	if (event.altKey || event.metaKey || event.ctrlKey) return;
+	// Next delegates React events to document, where the dock also listens.
+	// Stop the native sibling listener as well as React propagation.
+	if (event.key === "Enter" || event.key === " ") {
+		event.nativeEvent.stopImmediatePropagation();
+		event.stopPropagation();
+		return;
+	}
+	if (event.key !== "Tab") return;
+	const items = [...event.currentTarget.querySelectorAll<HTMLElement>("input, button:not(:disabled)")];
+	const index = items.indexOf(event.target as HTMLElement);
+	const next = items[index + (event.shiftKey ? -1 : 1)];
+	if (!next) return;
+	event.preventDefault();
+	event.nativeEvent.stopImmediatePropagation();
+	event.stopPropagation();
+	next.focus();
+}

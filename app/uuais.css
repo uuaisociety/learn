@@ -334,8 +334,8 @@ html.uuais .lh-transcript-column [data-older-transcript-row] {
 /* Hosted navigation and the desk share the same session state. */
 html.uuais {
 	& .sidebar-motion { font-family: var(--font-ui); }
-	& .sidebar-motion a:has(.study-brand) { width: auto; gap: 9px; }
-	& .study-brand { font-size: 16px; font-weight: 600; letter-spacing: -.025em; }
+	& .sidebar-motion a:has(.study-brand) { width: auto; gap: 4px; }
+	& .study-brand { font-size: 15px; font-weight: 600; letter-spacing: -.025em; }
 	& .study-nav { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin: 0 12px 8px; }
 	& .study-nav button {
 		display: flex; align-items: center; justify-content: center; gap: 5px;
@@ -395,10 +395,6 @@ html.uuais {
 		& .study-others a { display: block; padding: 12px 48px 12px 16px; font-weight: 550; }
 		& body:has(.study-phone-bar) { --study-clearance: calc(132px + env(safe-area-inset-bottom)); }
 		& .uuais-study:has(.desk-resume) { scroll-padding-bottom: var(--study-clearance); padding-bottom: var(--study-clearance); }
-		& .uuais-study .desk-hello p, & .uuais-study .desk-wait a, & .uuais-study .desk-wait:has(a:only-child) { display: none; }
-		& .uuais-study .desk-route { margin-block: 8px 14px; }
-		& .uuais-study .desk-hello h1 { font-size: 30px; }
-		& .uuais-study .desk-resume h2 { font-size: 22px; }
-		& [data-dock-width], & [data-testid="question-dock"] { padding-bottom: var(--study-clearance, env(safe-area-inset-bottom)); }
+		& [data-dock-viewport] { padding-bottom: var(--study-clearance, env(safe-area-inset-bottom)); }
 	}
 }

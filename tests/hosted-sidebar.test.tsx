@@ -1,4 +1,4 @@
-import React from "react";
+import React, { act } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime.js";
@@ -62,11 +62,15 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 					Reflect.deleteProperty(window.HTMLElement.prototype, "scrollHeight");
 				};
 			},
-			fetch: async () => new Response(null, { status: 503 }),
+			pathname: "/",
+			fetch: async url => String(url) === "/api/chats"
+				? Response.json({ chats: [{ ...sample, updatedAt: new Date().toISOString() }] })
+				: new Response(null, { status: 503 }),
 		});
 	try {
 		const sidebar = fixture.document.querySelector("aside")!;
 		assert.equal(sidebar.querySelector('[data-testid="study-map"]')?.textContent, "Map");
+		assert.equal(fixture.document.querySelector(".study-phone-bar a")?.textContent, "Continue Limits");
 		assert.ok(sidebar.hasAttribute("inert"));
 		assert.doesNotMatch(sidebar.querySelector('[data-testid="session-search"]')!.className, /placeholder:text-muted-foreground\//);
 		const label = [...sidebar.querySelectorAll("span")].find(el => el.textContent === "Sessions")!;
@@ -79,7 +83,16 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 		assert.ok(sidebar.querySelector("#study-search")!.hasAttribute("hidden"));
 		await fixture.click(search);
 		assert.equal(search.getAttribute("aria-expanded"), "true");
-		assert.ok(sidebar.querySelector("#study-search [data-testid=kind-filter-all]"));
+		const input = sidebar.querySelector<HTMLInputElement>("#study-search input")!;
+		const key = (target: HTMLElement, value: string) => act(async () => {
+			target.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: value }));
+		});
+		await key(input, "Tab");
+		assert.equal(fixture.document.activeElement?.getAttribute("data-testid"), "kind-filter-teach");
+		await key(fixture.document.activeElement as HTMLElement, "Tab");
+		assert.equal(fixture.document.activeElement?.getAttribute("data-testid"), "kind-filter-practice");
+		await fixture.click(fixture.document.activeElement as HTMLElement);
+		assert.equal(sidebar.querySelector("[data-session-id]"), null);
 		await fixture.click(toggle);
 		assert.ok(sidebar.hasAttribute("inert"));
 	} finally { await fixture.close(); }

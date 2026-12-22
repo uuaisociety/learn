@@ -45,4 +45,5 @@ Use this checklist when merging upstream LearnHarness. Review the sections match
 
 ## Returning to study
 
-- [Sidebar and AppShell](../../components/sidebar.tsx) use hosted row metadata, per-folder progress groups, sentence-case navigation and a search disclosure. Keep the keyboard walk in displayed order, the search shortcut and the unfiltered snapshot for the home-only phone bar. [Hosted CSS](../../app/uuais.css) switches at 47.99rem and reserves space for the bar.
+- [Sidebar and AppShell](../../components/sidebar.tsx) use hosted row metadata, per-folder progress groups, sentence-case navigation and a search disclosure. Keep the keyboard walk in displayed order, the search shortcut and local Tab path through filters. Load the unfiltered snapshot even when the sidebar starts closed. The phone bar appears only on the desk. [Hosted CSS](../../app/uuais.css) switches at 47.99rem and reserves space for the bar.
+- [Course selector](../../components/course-selector.tsx) supplies the course and outcome as the creation title and passes the edited prompt separately to [SessionStarter](../../components/start-session.ts). Other starts still use the same text for both.
