@@ -147,9 +147,20 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	const enrolment = await as(() => readCourses().enrolments);
 	assert.deepEqual(enrolment.map(e => e.ref), ["se/uu/1MA013"]);
 
+	assert.equal([...document.querySelectorAll("button")].filter(b => b.textContent === "Start here").length, 1);
+	assert.doesNotMatch(text(), /I know this/);
+	const actions = document.querySelector<HTMLElement>('[aria-label="Actions for LO1"]')!;
+	await act(async () => { actions.dispatchEvent(Object.assign(new dom.window.Event("keydown", { bubbles: true }), { key: "ArrowDown" })); });
+	assert.equal(document.activeElement, button("I know this"));
+	await act(async () => { button("I know this").dispatchEvent(Object.assign(new dom.window.Event("keydown", { bubbles: true }), { key: "Escape" })); });
+	assert.equal(document.activeElement, actions);
+	assert.equal(document.querySelector('[role="menu"]'), null);
+	await click(actions);
 	await click(button("I know this"));
 	await until("the mark", () => text().includes(`Learning outcomes · 1 of ${total} shown`));
+	await click(actions);
 	assert.ok(button("Undo"));
+	await click(actions);
 
 	await click(button(/^← Back$/));
 	assert.equal(document.activeElement, document.querySelector('input[type="search"]'));
@@ -172,11 +183,13 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 		assert.equal(stored.has("lh.openingPrompt.abandoned"), false);
 	} finally { globalThis.fetch = request; }
 
-	await click(button("Study"));
+	await click(button("Start here"));
 	const textarea = await (async () => { await until("the start dialog", () => !!document.querySelector("textarea")); return document.querySelector("textarea")!; })();
 	const term = enrolment[0]!.term;
 	// linkedom has no textarea value; React's initial value is kept as defaultValue.
-	assert.match(textarea.value || (textarea as { defaultValue?: string }).defaultValue || "", new RegExp(`^I'm studying .+ \\(1MA013\\)\\. Help me learn it according to the syllabus valid from .+\\. \\[atlas:se/uu/1MA013@${term}\\]$`));
+	const draft = textarea.value || (textarea as { defaultValue?: string }).defaultValue || "";
+	assert.match(draft, /Focus on learning outcome LO2:/);
+	assert.ok(draft.includes("[atlas:se/uu/1MA013@" + term + "]"));
 	try {
 		globalThis.fetch = async () => Response.json({ error: { code: "uuais_storage", message: "private details" } }, { status: 500 });
 		await click(button("Start lesson"));
@@ -187,7 +200,7 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	await until("the lesson to open", () => pushed.length === 1);
 	const sessionId = pushed[0]!.slice("/chat/".length);
 	const link = await as(() => readCourses().sessions[sessionId]);
-	assert.equal(await as(() => stores.chatStore.getChat(sessionId)?.title), enrolment[0]!.title);
+	assert.equal(await as(() => stores.chatStore.getChat(sessionId)?.title), enrolment[0]!.title + " · " + draft.split("LO2: ")[1]);
 	assert.match(JSON.parse(stored.get("lh.openingPrompt." + sessionId)!).text, /^I'm studying .+ \(1MA013\)/);
 	assert.equal(link?.ref, "se/uu/1MA013");
 	assert.equal(link?.term, term);

@@ -10,6 +10,7 @@
  * so the course never goes to the server in a URL.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { nextOpenOutcome, OutcomeMenu } from "./hosted/outcome-menu";
 import { useRouter } from "next/navigation";
 import { HostDialog } from "@/components/host-dialog";
 import { HostMarkdown } from "@/components/host-markdown";
@@ -105,7 +106,7 @@ interface Shell {
 }
 
 const SELECT = "h-9 max-w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30";
-const H2 = "mt-6 mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+const H2 = "mt-6 mb-2 text-base font-semibold text-foreground";
 const MUTED = "text-[0.8125rem] leading-snug text-muted-foreground";
 const NOTICE = "my-3 rounded-lg border border-warning/45 px-3 py-2 text-[0.8125rem] leading-snug";
 const ROW = "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
@@ -190,7 +191,7 @@ export function CourseSelectorScreen() {
 				<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">Course selector</h1>
 				<div className="min-w-4 flex-1" aria-hidden="true" />
 			</TopBar>
-			<div ref={scroller} className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+			<div ref={scroller} data-hosted-course="" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
 				<div className="mx-auto box-border w-full max-w-[54rem] px-6 pt-4 pb-12 max-sm:px-4">
 					{stateError && <p role="alert" className="text-[0.8125rem] text-destructive">{stateError}</p>}
 					{route.page === "home" && <Home shell={shell} ui={ui} setUi={setUi} />}
@@ -400,6 +401,7 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const uncertain = s ? uncertainFields(s) : [];
 	const outcomes = s?.learning_outcomes ?? [];
 	const marks = shell.state?.progress.outcomes[view.term ? `${view.ref}@${view.term}` : view.ref] ?? {};
+	const next = nextOpenOutcome(outcomes, marks);
 	const shownCount = outcomes.filter(o => marks[o.id]?.status === "demonstrated").length;
 	const modules = s ? moduleLines(s.modules) : [];
 	const structured = s?.prerequisites ? requirementsText(s.prerequisites.requirements) : [];
@@ -412,7 +414,7 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 				onChange={event => shell.go({ page: "course", ref: view.ref, term: event.target.value })}>
 				{view.terms.map(term => <option key={term} value={term}>{`Syllabus from ${termLabel(term, "en")}`}</option>)}
 			</select>}
-			<Button onClick={() => shell.startLearning(subject(), "teaching")}>Study</Button>
+			<Button onClick={() => shell.startLearning(subject(next), "teaching")}>{next ? "Start here" : "Study"}</Button>
 			<Button variant="outline" onClick={() => shell.startLearning(subject(), "practice")}>Practise</Button>
 			{enrolled && enrolled.term === view.term
 				? <Button variant="ghost" onClick={() => run("unenrol", { ref: view.ref })}>Remove from my courses</Button>
@@ -450,9 +452,9 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 								state === "shown" ? "bg-success/15 text-success" : "bg-warning/15 text-warning")}>{label}</span>}</span>
 							<span className="flex gap-1 whitespace-nowrap max-sm:col-start-2">
 								<Button variant="link" size="xs" onClick={() => shell.startLearning(subject(o), "teaching")}>Study</Button>
-								<Button variant="link" size="xs" onClick={() => run("mark", { ref: view.ref, term: view.term, id: o.id, status: state === "shown" ? null : "demonstrated" })}>
-									{state === "shown" ? "Undo" : "I know this"}
-								</Button>
+								<OutcomeMenu id={o.id} shown={state === "shown"} onMark={() => run("mark", {
+									ref: view.ref, term: view.term, id: o.id, status: state === "shown" ? null : "demonstrated",
+								})} />
 							</span>
 						</li>;
 					})}

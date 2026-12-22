@@ -127,3 +127,38 @@ for (const reduced of [false, true]) test("step changes fill the previous point 
 		assert.equal(!!bar.querySelector(".step-trail"), !reduced);
 	} finally { await fixture.close(); }
 });
+
+test("hosted options expand in the original shuffled order and keep the non-answer row", async () => {
+	const { optionOverflow } = await import("../components/hosted/question-kind.tsx");
+	assert.equal(optionOverflow(4, false, new Set()), 0);
+	assert.equal(optionOverflow(6, false, new Set()), 2);
+	assert.equal(optionOverflow(6, true, new Set()), 0);
+	assert.equal(optionOverflow(6, false, new Set([5])), 0);
+	const options = [...input.options, ...["two", "three", "four", "five"].map(value => ({ value, label: value }))];
+	const fixture = await mountPluginChrome({ activate() {} }, <QuestionDock toolName="quiz" toolCallId="overflow"
+		input={{ ...input, options }} expanded onExpand={() => {}} onSubmit={() => {}} dictationClaim={false} />, {
+		prepareDom({ window }) { window.HTMLElement.prototype.scrollIntoView = () => {}; },
+	});
+	try {
+		const doc = fixture.document;
+		const labels = () => [...doc.querySelectorAll('[role="radio"]')].map(el => el.textContent);
+		const first = labels();
+		assert.equal(first.length, 4);
+		const more = doc.querySelector<HTMLElement>("[data-show-options]")!;
+		assert.equal(more.textContent, "Show 2 more");
+		await fixture.click(more);
+		assert.deepEqual(labels().slice(0, 4), first);
+		assert.equal(labels().length, 6);
+		assert.match(doc.querySelector("[data-question-options]")!.textContent!, /I don't know/);
+		assert.equal(doc.querySelector("[data-show-options]"), null);
+	} finally { await fixture.close(); }
+});
+
+test("Start here follows syllabus order through needs-work marks and stops at completion", async () => {
+	const { nextOpenOutcome } = await import("../components/hosted/outcome-menu.tsx");
+	const outcomes = ["LO1", "LO2"].map(id => ({ id, text: id }));
+	const shown = { status: "demonstrated" };
+	assert.equal(nextOpenOutcome(outcomes, {}), outcomes[0]);
+	assert.equal(nextOpenOutcome(outcomes, { LO1: shown, LO2: { status: "needs_work" } }), outcomes[1]);
+	assert.equal(nextOpenOutcome(outcomes, { LO1: shown, LO2: shown }), undefined);
+});

@@ -5,7 +5,7 @@ import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-read
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
-import { QuestionKind } from "./hosted/question-kind";
+import { optionOverflow, QuestionKind } from "./hosted/question-kind";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isPluginWidgetLocalKey } from "./plugin-input-focus";
@@ -616,11 +616,21 @@ function QuestionDockForm({
 	// One row past the options is the trailing row: quiz → don't-know,
 	// ask → Other (a question never has both). Text mode (ask/explain)
 	// has no rows — the composer IS the answer surface.
-	const optionCount = qd.mode === "text" ? 0 : qd.options.length;
+	const hosted = process.env.LH_HOSTED === "1";
+	const [revealedId, setRevealedId] = useState<string>();
+	const overflow = hosted ? optionOverflow(qd.options.length, revealedId === toolCallId, sel.selected) : 0;
+	const visibleCount = qd.options.length - overflow;
+	const optionCount = qd.mode === "text" ? 0 : visibleCount + (overflow ? 1 : 0);
+	const showMore = () => {
+		setRevealedId(toolCallId);
+		setKbdIdx(visibleCount);
+		requestAnimationFrame(() => focusRow(visibleCount));
+	};
 	const rowCount = qd.mode === "text" ? 0 : optionCount + 1;
 
 	const kbdAct = (idx: number, event: KeyboardEvent) => {
-		if (idx < optionCount) toggle(idx);
+		if (overflow && idx === visibleCount) showMore();
+		else if (idx < optionCount) toggle(idx);
 		else if (kind === "quiz")
 			setSel((prev) => ({ ...prev, selected: new Set(), otherSelected: false, dontKnow: !prev.dontKnow }));
 		else {
@@ -756,6 +766,11 @@ function QuestionDockForm({
 				if (e.repeat) return;
 				kbdAct(kbdIdx, e);
 			} else if (e.key === "Enter") {
+				if (overflow && (kbdIdx === visibleCount || t?.hasAttribute("data-show-options"))) {
+					e.preventDefault();
+					showMore();
+					return;
+				}
 				if (kbdIdx === null || !canSubmit) return;
 				e.preventDefault();
 				submit();
@@ -863,7 +878,6 @@ function QuestionDockForm({
 
 	// The question part (label, question, context) and the answer list are
 	// shared by both arrangements; the refs feed the layout probe.
-	const hosted = process.env.LH_HOSTED === "1";
 	const compactThinking = hosted && qd.mode !== "text" && !sel.selected.size && !sel.otherSelected && !sel.dontKnow;
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
@@ -886,7 +900,7 @@ function QuestionDockForm({
 	const optionList = qd.mode === "text" ? null : (
 		<div ref={optionsRef} data-question-options="">
 			<div className={QC_OPTION_LIST} role={qd.mode === "multi-select" ? "group" : "radiogroup"}>
-				{qd.options.map((opt, i) => {
+				{qd.options.slice(0, visibleCount).map((opt, i) => {
 					const isSel = sel.selected.has(i);
 					const letter = displayedOptionLetter(qd.optionOrder, i + 1);
 					return (
@@ -909,6 +923,11 @@ function QuestionDockForm({
 					);
 				})}
 
+				{overflow > 0 && <button type="button" data-show-options="" data-kbdrow={visibleCount}
+					onClick={showMore} onFocus={() => setKbdIdx(visibleCount)}
+					className={cn(QC_OPTION_ROW, "justify-center text-foreground focus-visible:outline-2 focus-visible:outline-ring", kbdIdx === visibleCount && "bg-accent")}>
+					Show {overflow} more
+				</button>}
 				{kind === "quiz" && (
 					<button
 						type="button"

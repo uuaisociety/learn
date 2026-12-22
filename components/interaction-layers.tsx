@@ -418,6 +418,8 @@ export function createInteractionLayers() {
 			// a foreground must not expose the background to the same key.
 			snapshotEscape(event);
 			if (event.key !== "Tab") { capturePluginQuestionKey(event); return; }
+			// The course page has ordinary form controls, not a dock field cycle.
+			if (process.env.LH_HOSTED === "1" && !activeModal() && event.target instanceof Element && event.target.closest("[data-hosted-course]")) return;
 			try {
 				// One gate before any host Tab action, including capture and
 				// delegated handlers. A claim consumes this physical keydown.
