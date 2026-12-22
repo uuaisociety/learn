@@ -191,9 +191,9 @@ test("drives every step on the real components, with no AI call and no student w
 		await t.until("the map scene", () => !!t.doc.querySelector('[data-testid="tour-graph"]'));
 		assert.equal(t.doc.querySelector('[data-testid="import-notes"]'), null);
 		// The map's own chain table lists what it holds: the lesson's later ideas arrive after the extraction.
-		await t.until("Chains button", () => t.text().includes("Chains"));
+		await t.until("Reasoning chains button", () => t.text().includes("Reasoning chains"));
 		stored.set("lh.graph.camera.v1", "another-tab");
-		await t.press("Chains");
+		await t.press("Reasoning chains");
 		await t.until("the grown map", () => /4 chains · 6 nodes/.test(t.text()) && t.text().includes("Why is the sky blue?"));
 
 		// The chain table stays open across the refit, even after the old remount delay.
@@ -238,7 +238,7 @@ test("drives every step on the real components, with no AI call and no student w
 		// 10. Finish: no course added and none to choose, so home.
 		await t.next();
 		await t.at("finish");
-		assert.match(t.text(), /Ask about anything you're studying, or pick a UU course in the Course selector\./);
+		assert.match(t.text(), /Ask about anything you're studying, or pick a UU course in My courses\./);
 		await t.press("Go to the home page");
 		assert.deepEqual(t.pushed, ["/"]);
 		assertTourCleared();

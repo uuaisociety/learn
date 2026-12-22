@@ -92,7 +92,7 @@ const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia
 export function finishText(handover: Handover | null): { body: string; action: string } {
 	if (handover?.kind === "course") return { body: `Your first lesson: ${handover.enrolment.title}. You can edit the opening message first.`, action: "Start my first lesson" };
 	if (handover?.kind === "choose") return { body: "Choose the course you're studying.", action: "Choose a course" };
-	return { body: "Ask about anything you're studying, or pick a UU course in the Course selector.", action: "Go to the home page" };
+	return { body: "Ask about anything you're studying, or pick a UU course in My courses.", action: "Go to the home page" };
 }
 
 export function TutorialScreen({ script, chooseCourse, timing = DEFAULT_TIMING }: { script: TutorialScript; chooseCourse: boolean; timing?: TutorialTiming }) {
