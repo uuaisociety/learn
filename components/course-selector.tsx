@@ -41,6 +41,7 @@ import {
 } from "@/plugins/course-selector/src/atlas.ts";
 import { curriculumView, groupLabel, memberRow, type Selection } from "@/plugins/course-selector/src/curriculum.ts";
 import type { Hit, SchoolView } from "@/plugins/course-selector/src/protocol.ts";
+import type { ParentProgramme } from "@/plugins/course-selector/src/curriculum-files.ts";
 import type { CourseView, CoursesState } from "@/lib/hosted-courses.ts";
 
 type Route = { page: "home" } | { page: "course"; ref: string; term?: string | null } | { page: "school"; ref: string };
@@ -512,8 +513,7 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 
 	return <>
 		{header}
-		{!!view.partOf?.length && <p className={MUTED}>Part of {view.partOf.map(({ ref, title }, i) =>
-			<span key={ref}>{i > 0 && ", "}<button className={LINK} onClick={() => shell.go({ page: "course", ref })}>{pick(title, "en")}</button></span>)}</p>}
+		{!!view.partOf?.length && <PartOf shell={shell} parents={view.partOf} />}
 		{plan && <div className="my-3 flex flex-wrap items-center gap-2">
 			<select aria-label="Syllabus version" className={SELECT} value={view.term ?? ""}
 				onChange={event => shell.go({ page: "course", ref: view.ref, term: event.target.value })}>
@@ -746,3 +746,18 @@ export function StudyCourseDialog({ enrolment, onClose, onStarted }: { enrolment
 		: { ref: enrolment.ref, term: enrolment.term, code: parseRef(enrolment.ref)?.code ?? enrolment.ref, title: enrolment.title, school: false };
 	return <StartDialog subject={subject} kind="teaching" onClose={onClose} onStarted={onStarted} />;
 }
+
+/** The programmes and packages that include a course: the first few, the rest behind a toggle so a
+ *  course in many programmes doesn't push its own content down. */
+const PART_OF_SHOWN = 3;
+export function PartOf({ shell, parents }: { shell: Shell; parents: readonly ParentProgramme[] }) {
+	const [open, setOpen] = useState(false);
+	const shown = open ? parents : parents.slice(0, PART_OF_SHOWN);
+	const hidden = parents.length - shown.length;
+	return <p className={MUTED}>Part of {shown.map(({ ref, title }, i) =>
+		<span key={ref}>{i > 0 && ", "}<button className={LINK} onClick={() => shell.go({ page: "course", ref })}>{pick(title, "en")}</button></span>)}
+		{hidden > 0 && <> <button className={LINK} aria-expanded={false} onClick={() => setOpen(true)}>+{hidden} more</button></>}
+		{open && parents.length > PART_OF_SHOWN && <> <button className={LINK} aria-expanded onClick={() => setOpen(false)}>Show fewer</button></>}
+	</p>;
+}
+

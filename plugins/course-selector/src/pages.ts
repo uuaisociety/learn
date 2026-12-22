@@ -400,11 +400,25 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
     return;
   }
   if (view.partOf?.length) {
-    const parents = el("p", { className: "lh-ca-muted", text: t(shell, "Ingår i ", "Part of ") });
-    for (const [i, parent] of view.partOf.entries()) {
-      if (i) parents.append(", ");
-      parents.append(plainButton("lh-ca-link", () => page.go({ page: "course", ref: parent.ref }), page.signal, pick(parent.title, lang)));
-    }
+    // The first few programmes; the rest behind a toggle so a course in many programmes
+    // doesn't push its own content down.
+    const all = view.partOf, shownByDefault = 3;
+    const parents = el("p", { className: "lh-ca-muted" });
+    const render = (open: boolean) => {
+      parents.replaceChildren(t(shell, "Ingår i ", "Part of "));
+      const shown = open ? all : all.slice(0, shownByDefault);
+      for (const [i, parent] of shown.entries()) {
+        if (i) parents.append(", ");
+        parents.append(plainButton("lh-ca-link", () => page.go({ page: "course", ref: parent.ref }), page.signal, pick(parent.title, lang)));
+      }
+      if (all.length > shownByDefault) {
+        parents.append(" ");
+        parents.append(open
+          ? plainButton("lh-ca-link", () => render(false), page.signal, t(shell, "Visa färre", "Show fewer"))
+          : plainButton("lh-ca-link", () => render(true), page.signal, t(shell, `+${all.length - shownByDefault} till`, `+${all.length - shownByDefault} more`)));
+      }
+    };
+    render(false);
     container.append(parents);
   }
   const plan = view.plans.find(p => p.key === view.term);
