@@ -54,7 +54,7 @@ export function nextReset(reset: string | null, now = new Date()): Date | null {
 }
 
 const PERIOD: Record<string, string> = { daily: "today", weekly: "this week", monthly: "this month" };
-const usd = (n: number | null) => n === null ? "–" : `$${n.toFixed(2)}`;
+const usd = (n: number | null) => n === null ? "–" : n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`;
 const when = (d: Date) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 const LOW = 0.85;
 

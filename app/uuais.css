@@ -157,6 +157,20 @@ html.uuais .lh-prose :where(strong, b) { font-weight: 600; }
    part of the sentence; display maths keeps the same size. */
 html.uuais .lh-prose .katex { font-size: 1.12em; }
 
+/* The same waiting prompt appears on the desk and in a lesson without a plan. */
+html.uuais .study-waiting-question {
+	min-width: 0;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 3;
+	max-height: 5.5em;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	& .lh-prose { display: contents; font: inherit; }
+	& .lh-prose > p, & .katex-display, & .katex-display > .katex { display: inline; margin: 0; }
+	& .lh-prose .katex { font-size: 1em; }
+}
+
 /* Quotes: a 1px hairline, never a thick side-tab (uuais Don'ts). */
 html.uuais :is(blockquote[data-streamdown="blockquote"], .lh-prose.cm-content [data-lh-md-quote]) {
 	border-left-width: 1px;

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pickRecallAny } from "../components/hosted/recall-pick.ts";
-import { deskSummary, sessionCourse } from "../src/hosted/desk-summary.ts";
+import { deskSummary, questionSummary, sessionCourse } from "../src/hosted/desk-summary.ts";
 import { outcomeTotals } from "../src/hosted/courses.ts";
 import { closeDatabases, readChatIndex, write } from "../src/hosted/db.ts";
 import { lease } from "../src/hosted/tenant.ts";
@@ -72,4 +72,20 @@ test("any-session recall skips unusable and already rated propositions", () => {
 	assert.equal(pickRecallAny(graph, new Set())?.id, "b");
 	assert.equal(pickRecallAny(graph, new Set(["b"]))?.id, "c");
 	assert.equal(pickRecallAny(graph, new Set(["b", "c", "d"])), null);
+});
+
+test("the 140-character summary ends before a cut formula, including a standalone environment", () => {
+	const lead = "🙂".repeat(132) + " ";
+	for (const formula of [
+		"$x + y + z$", "$$x + y + z$$", "`$\\lim_{x \\to 0} f(x)$`", String.raw`\(x + y + z\)`, String.raw`\[x + y + z\]`,
+		String.raw`\begin{cases}x & x<0\\ y & x\ge 0\end{cases}`,
+		String.raw`$f(x)=\begin{cases}x & x<0\\ y & x\ge 0\end{cases}$`,
+	]) {
+		assert.equal(questionSummary(lead + formula + " now?"), lead.trimEnd() + "…");
+		assert.equal(questionSummary("Find " + formula), "Find " + formula);
+	}
+	const exact = "a".repeat(137) + "$x$";
+	assert.equal(questionSummary(exact + " more"), exact);
+	assert.equal(questionSummary("a".repeat(139) + "$x$"), "a".repeat(139) + "…");
+	assert.equal(questionSummary("a".repeat(141)), "a".repeat(140));
 });

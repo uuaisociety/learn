@@ -191,7 +191,7 @@ test("Quick recap streams a side question inline without submitting or replacing
 		assert.equal(posts.length, 1);
 		const { url, body } = posts[0]!;
 		assert.equal(url, "/api/chats/c/side-chats");
-		assert.equal(body.text, "Quick recap: summarise where we were in this lesson in three sentences, then restate the open question without answering it.");
+		assert.equal(body.text, "Quick recap: summarise where we were in this lesson in at most three sentences and end with one sentence naming what the open question asks, without listing its answer options and without answering it.");
 		assert.equal((body.anchor as { messageId: string }).messageId, "b");
 		const thread = { id: "side_b", anchor: body.anchor, messages: [{ role: "user", text: body.text, id: body.requestId }] };
 		await act(async () => {

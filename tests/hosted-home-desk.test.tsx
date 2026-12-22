@@ -91,3 +91,22 @@ test("desk growth picks one real line per new idea once, at most three, scoped t
 		assert.deepEqual([...values.values()], [String(now + 6), String(now + 5)]);
 	} finally { Reflect.deleteProperty(globalThis, "localStorage"); await fixture.close(); }
 });
+
+test("the waiting question typesets both a piecewise function and its limit", async () => {
+	const lastQuestion = String.raw`Let $f(x)=\begin{cases}x+1,& x<0\\ x^2,& x\ge 0\end{cases}$. What is $\lim_{x\to 0}f(x)$?`;
+	const view = (question: string) => <HomeDesk session={{ ...session, lastQuestion: question }} loading={false}
+		picking={false} selection={new Set()} onClose={() => {}} onSelect={() => {}} />;
+	const fixture = await mountPluginChrome({ activate() {} }, view(lastQuestion), {
+		pathname: "/",
+		fetch: async () => Response.json({ propositions: [], logicalEdges: [] }),
+	});
+	try {
+		const wait = fixture.document.querySelector(".desk-wait")!;
+		assert.equal(wait.querySelectorAll(".katex").length, 2);
+		assert.ok(wait.querySelector(".katex .mtable"));
+		assert.doesNotMatch(wait.textContent!, /\$|\\begin|\\lim/);
+		await fixture.render(view(String.raw`Find \(x\) in \begin{matrix}1 & x\end{matrix}`));
+		assert.equal(wait.querySelectorAll(".katex").length, 2);
+		assert.equal(wait.querySelector(".katex-error"), null);
+	} finally { await fixture.close(); }
+});

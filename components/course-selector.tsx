@@ -9,7 +9,7 @@
  * is stays in memory. An incoming transcript link uses a one-shot fragment
  * so the course never goes to the server in a URL.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { nextOpenOutcome, OutcomeMenu } from "./hosted/outcome-menu";
 import { useRouter } from "next/navigation";
 import { HostDialog } from "@/components/host-dialog";
@@ -264,6 +264,11 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 	const { state: s } = shell;
 	const [hits, setHits] = useState<{ hits?: Hit[]; error?: string } | null>(null);
 	const [query, setQuery] = useState(ui.query);
+	const search = useRef<HTMLInputElement>(null);
+	// A browser edit can precede React's change listener and the first state fetch.
+	useLayoutEffect(() => {
+		if (search.current) setQuery(search.current.value);
+	}, []);
 	useEffect(() => {
 		const controller = new AbortController();
 		setHits(null);
@@ -291,7 +296,7 @@ function Home({ shell, ui, setUi }: { shell: Shell; ui: { query: string; scope: 
 			</>}
 		</div>
 		<div className="my-3 flex flex-wrap gap-2">
-			<input type="search" aria-label="Search" value={query} onChange={event => setQuery(event.target.value)}
+			<input ref={search} type="search" aria-label="Search" value={query} onChange={event => setQuery(event.target.value)}
 				placeholder="Search a code or name, e.g. 1MA013 or calculus"
 				className={cn(SELECT, "min-w-0 flex-[1_1_18rem] placeholder:text-muted-foreground")} />
 			<select aria-label="Scope" className={SELECT} value={ui.scope} onChange={event => setUi({ ...ui, query, scope: event.target.value as Scope })}>

@@ -9,6 +9,7 @@ import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { usePlanProgressMotion } from "./plan-progress";
 import { prefersLiteMotion } from "./boot/paint";
 import { useQuickRecap } from "./quick-recap";
+import { WaitingQuestion } from "./waiting-question";
 import { studyTime } from "./study-time";
 import { DeskSessions } from "./desk-session";
 import { UnlockedSession } from "./desk-return";
@@ -99,7 +100,9 @@ function ReturnBlock({ session, tree, messages }: { session: ChatListItem; tree:
 			{recap?.done.map(({ id, title, checks }) => <li key={id}><CheckIcon /><span>{title}
 				{checks && <> · {checks.right} of {checks.total} {checks.total === 1 ? "check" : "checks"} right{checks.confidence.length > 0 && `, ${[...new Set(checks.confidence)].join("%, ")}% sure`}</>}
 			</span></li>)}
-			<li><CircleDotIcon className="study-current" /><span>{recap ? `${recap.current} · one question open` : session.lastQuestion || session.title}</span></li>
+			<li><CircleDotIcon className="study-current" />{!recap && session.lastQuestion
+				? <WaitingQuestion question={session.lastQuestion} />
+				: <span>{recap ? `${recap.current} · one question open` : session.title}</span>}</li>
 			{!!recap?.next.length && <li className="study-next"><ArrowRightIcon /><span>Next · {recap.next.join(", ")}</span></li>}
 		</ul>
 		<div><button ref={button} type="button" onClick={answer} aria-keyshortcuts="Enter">Answer the open question <kbd aria-hidden>↵</kbd></button>

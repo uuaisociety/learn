@@ -330,11 +330,19 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 				for (const action of afterComposition.splice(0)) action();
 			});
 		}
+		// An empty server-rendered composer is editable before React attaches.
+		// Publish that edit on the initial sync, before painting the empty prop.
+		let adopt = process.env.LH_HOSTED === "1" && !current && !!root.textContent;
 		const controller: Controller = {
 			remember,
 			isComposing: () => composing.current,
 			afterComposition: (action) => { if (composing.current) afterComposition.push(action); else action(); },
 			external(next) {
+				if (adopt) {
+					adopt = false;
+					input();
+					return;
+				}
 				next = normalizePathInputValue(next, callbacks.current.singleLine);
 				if (composing.current) { pendingExternal = next; return; }
 				if (next === current) return;
@@ -357,8 +365,8 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 		};
 		controllerRef.current = controller;
 		editors.set(root, controller);
-		paint(saved, false);
-		if (initial.current.autoFocus) { root.focus(); restorePathSelection(root, saved); }
+		if (!adopt) paint(saved, false);
+		if (!adopt && initial.current.autoFocus) { root.focus(); restorePathSelection(root, saved); }
 		root.addEventListener("focus", focusAfterAppend);
 		root.addEventListener("pointerdown", pointerFocus);
 		root.addEventListener(INSERT_FILE_PATHS_EVENT, insertEvent);
@@ -411,6 +419,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			aria-placeholder={placeholder}
 			contentEditable
 			suppressContentEditableWarning
+			suppressHydrationWarning={process.env.LH_HOSTED === "1" && !initial.current.value}
 			data-file-path-input={fileInsertion ? "" : undefined}
 			data-empty={initial.current.value.length === 0 ? "true" : "false"}
 			data-file-path-default={fileInsertion && defaultDropTarget ? "" : undefined}

@@ -263,3 +263,29 @@ it("opens a transcript fragment at its syllabus version and removes the fragment
 		}
 	}
 });
+
+it("adopts a course search typed into the server HTML before hydration", async () => {
+	const { renderToString } = await import("react-dom/server");
+	const { hydrateRoot } = await import("react-dom/client");
+	const router = { bfcacheId: "fixture", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const view = <AppRouterContext.Provider value={router}>
+		<InteractionLayersProvider><ServerEventsProvider connect={() => ({ close() {}, onOpen() {}, onEvent() {} })}>
+			<CourseSelectorScreen />
+		</ServerEventsProvider></InteractionLayersProvider>
+	</AppRouterContext.Provider>;
+	const host = document.createElement("div");
+	document.body.append(host);
+	host.innerHTML = renderToString(view);
+	const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+	search.value = "envariabel";
+	let root!: ReturnType<typeof hydrateRoot>;
+	await act(async () => { root = hydrateRoot(host, view); });
+	try {
+		await until("the pre-hydration search result", () => /1MA013 · /.test(host.textContent!));
+		assert.equal(host.querySelector('input[type="search"]'), search);
+		assert.equal(search.value, "envariabel");
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});

@@ -218,3 +218,13 @@ test("the desk bar continues the waiting topic and allowance shows period spend"
 	assert.match(meter, /AI allowance · \$0.06 of \$0.25/);
 	assert.match(meter, /width:24%/);
 });
+
+test("the allowance distinguishes zero, sub-cent usage and a whole cent in both views", () => {
+	for (const [amount, expected] of [[0, "$0.00"], [.0013, "&lt;$0.01"], [.0099, "&lt;$0.01"], [.01, "$0.01"]] as const) {
+		const usage = usageOf(200, { limitUsd: .25, remainingUsd: .25 - amount });
+		const meter = renderToStaticMarkup(<UsageMeter usage={usage} />);
+		const panel = renderToStaticMarkup(<UsagePanel usage={usage} />);
+		assert.ok(meter.includes(`AI allowance · ${expected} of $0.25`), meter);
+		assert.ok(panel.includes(`>${expected}</dd>`), panel);
+	}
+});

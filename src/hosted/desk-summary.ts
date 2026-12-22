@@ -1,3 +1,4 @@
+import { questionParts } from "../../lib/hosted-question.ts";
 import { studyChecks } from "../../lib/hosted-study-checks.ts";
 import type { ChatRecord, ChatSummary } from "../core/contracts/chat.ts";
 import { derivePlanStatusesLh } from "../core/contracts/plan.ts";
@@ -10,11 +11,31 @@ export function sessionCourse(link?: SessionLink): ChatSummary["course"] {
 	if (ref && typeof link?.title === "string" && link.title.trim()) return { code: ref.code, title: link.title.trim() };
 }
 
+/** Count Unicode code points, but compare the cutoff with source offsets.
+ * Keep the original text when the boundary lands just after a formula. */
+export function questionSummary(question: string) {
+	const prompt = question.trim();
+	const prefix = Array.from(prompt).slice(0, 140).join("");
+	if (prefix.length === prompt.length) return prompt;
+	let start = 0;
+	for (const { kind, raw } of questionParts(prompt)) {
+		const end = start + raw.length;
+		if (end > prefix.length) {
+			if (start < prefix.length && (kind === "math" || kind === "environment")) {
+				return prompt.slice(0, start).trimEnd() + "…";
+			}
+			break;
+		}
+		start = end;
+	}
+	return prefix;
+}
+
 /** Only graded answers count. A tool id can recur, so join by physical pose. */
 export function deskSummary(record: ChatRecord, input?: unknown): Partial<ChatSummary> {
 	const prompt = (input as { question?: unknown } | undefined)?.question;
 	const fields: Partial<ChatSummary> = {};
-	if (typeof prompt === "string" && prompt.trim()) fields.lastQuestion = Array.from(prompt.trim()).slice(0, 140).join("");
+	if (typeof prompt === "string" && prompt.trim()) fields.lastQuestion = questionSummary(prompt);
 	try {
 		const { tree, messages } = record;
 		if (record.kind === "practice") {

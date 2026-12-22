@@ -7,7 +7,7 @@ import { MessageResponse } from "../ai-elements/message";
 import { TranscriptWorkingLabel } from "../transcript-entry";
 import { useSideThread } from "../use-side-thread";
 
-const prompt = "Quick recap: summarise where we were in this lesson in three sentences, then restate the open question without answering it.";
+const prompt = "Quick recap: summarise where we were in this lesson in at most three sentences and end with one sentence naming what the open question asks, without listing its answer options and without answering it.";
 
 /** A separate view of the same durable side conversation. Never open the
  * companion, consume its selection or send the student's unfinished work. */

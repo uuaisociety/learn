@@ -108,9 +108,9 @@ html.uuais .uuais-study {
 		background: var(--card);
 	}
 	& .desk-wait:has(a:only-child) { background: transparent; padding: 22px 0 0; border: 0; }
-	& .desk-wait > div { flex: 1 1 190px; }
-	& .desk-wait p { font-weight: 600; letter-spacing: -.015em; margin-top: 3px; }
-	& .desk-wait a {
+	& .desk-wait > div { flex: 1 1 190px; min-width: 0; }
+	& .desk-wait .study-waiting-question { font-weight: 600; letter-spacing: -.015em; margin-top: 3px; }
+	& .desk-wait > a {
 		display: inline-flex;
 		align-items: center;
 		gap: 8px;
@@ -122,7 +122,7 @@ html.uuais .uuais-study {
 		color: var(--background);
 		box-shadow: inset 0 1px 0 var(--uuais-specular), 0 6px 16px -8px color-mix(in oklab, var(--lh-accent) 70%, transparent);
 	}
-	& .desk-wait a:hover { text-decoration: underline; text-underline-offset: 3px; }
+	& .desk-wait > a:hover { text-decoration: underline; text-underline-offset: 3px; }
 	& kbd { font: 500 11px/1 var(--font-mono); border-radius: var(--radius-sm); }
 	& :focus-visible { outline: 2px solid var(--foreground); outline-offset: 3px; }
 	& .desk-side { display: grid; align-content: start; gap: 16px; }
@@ -188,7 +188,7 @@ html.uuais .desk-growth {
 
 @media (max-width: 47.99rem) {
 	html.uuais .uuais-study {
-		& .desk-hello p, & .desk-wait a, & .desk-wait:has(a:only-child), & .desk-route svg { display: none; }
+		& .desk-hello p, & .desk-wait > a, & .desk-wait:has(a:only-child), & .desk-route svg { display: none; }
 		& .desk-hello h1 { font-size: 30px; }
 		& .desk-resume h2 { font-size: 22px; }
 		& .desk-route { gap: 5px; margin-block: 14px; padding: 0; }

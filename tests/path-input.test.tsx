@@ -2,7 +2,7 @@ import React, { act } from "react";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { parseHTML } from "linkedom";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { PathInput, INSERT_CITATION_EVENT, INSERT_FILE_PATHS_EVENT, UPDATE_CITATION_EVENT } from "../components/path-input.tsx";
 import {
 	PATH_CARET_ATTRIBUTE, PATH_SOURCE_ATTRIBUTE, PathInputHistory, adjacentPathRange, atomicPathRange,
@@ -963,4 +963,36 @@ test("Backspace after a citation chip deletes the whole link", async () => {
 	f.select(2 + link.length);
 	await f.event("keydown", { key: "Backspace" });
 	assert.equal(f.value, "a ");
+});
+
+test("hosted composers publish pre-hydration text to the draft and still accept later resets", async () => {
+	const previous = process.env.LH_HOSTED;
+	process.env.LH_HOSTED = "1";
+	try {
+		const { doc } = await fixture("");
+		const { hydrateRoot } = await import("react-dom/client");
+		const host = doc.createElement("div");
+		doc.body.append(host);
+		function Draft() {
+			const [value, setValue] = React.useState("");
+			return <><PathInput value={value} onValueChange={setValue} />
+				<button disabled={!value} onClick={() => setValue("")}>{value}</button></>;
+		}
+		host.innerHTML = renderToString(<Draft />);
+		const editor = host.querySelector("[role=textbox]")!;
+		editor.textContent = "Teach me limits";
+		let root!: ReturnType<typeof hydrateRoot>;
+		await act(async () => { root = hydrateRoot(host, <Draft />); });
+		try {
+			const button = host.querySelector("button")!;
+			assert.equal(host.querySelector("[role=textbox]"), editor);
+			assert.equal(editor.textContent, "Teach me limits");
+			assert.equal(button.textContent, "Teach me limits");
+			await act(async () => button.click());
+			assert.equal(editor.textContent, "");
+		} finally { await act(async () => root.unmount()); }
+	} finally {
+		if (previous === undefined) delete process.env.LH_HOSTED;
+		else process.env.LH_HOSTED = previous;
+	}
 });

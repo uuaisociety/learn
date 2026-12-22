@@ -9,6 +9,7 @@ import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { prefersLiteMotion, watchFrames } from "./boot/paint";
 import { deskVisit } from "./desk-growth";
+import { WaitingQuestion } from "./waiting-question";
 import { studyTime } from "./study-time";
 import { DeskSessions } from "./desk-session";
 import { RowMeta } from "./session-list";
@@ -180,7 +181,7 @@ function Resume({ session }: { session: ChatListItem }) {
 			<div className="desk-wait">
 				{(lastQuestion || session.pendingProblem || session.pendingQuestion) && <div>
 					<small>Waiting for you · {session.pendingProblem ? "a practice problem" : "a question from the tutor"}</small>
-					{lastQuestion && <p>{lastQuestion}</p>}
+					{lastQuestion && <WaitingQuestion question={lastQuestion} />}
 				</div>}
 				<Link ref={link} prefetch={false} href={"/chat/" + session.id} aria-keyshortcuts="Enter">
 					Continue <kbd aria-hidden="true">↵</kbd>
