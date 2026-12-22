@@ -1,3 +1,4 @@
+import { studyChecks } from "../../lib/hosted-study-checks.ts";
 import type { ChatRecord, ChatSummary } from "../core/contracts/chat.ts";
 import { derivePlanStatusesLh } from "../core/contracts/plan.ts";
 import { projectSessionEvidence } from "../core/session-evidence.ts";
@@ -24,7 +25,7 @@ export function deskSummary(record: ChatRecord, input?: unknown): Partial<ChatSu
 			!tree.nodes.every(n => typeof n?.id === "string" && n.id && typeof n.title === "string" && n.title.trim())) return fields;
 		const { current, visited } = derivePlanStatusesLh(tree, messages);
 		const currentIndex = tree.nodes.findIndex(n => n.id === current);
-		if (currentIndex < 0) return fields;
+		if (!current || currentIndex < 0) return fields;
 		const titles = tree.nodes.map(n => Array.from(n.title.trim()).slice(0, 60).join(""));
 		// Only carry the extra route labels when compact. Long plans still
 		// have the current and next titles and a numbered route.
@@ -33,24 +34,11 @@ export function deskSummary(record: ChatRecord, input?: unknown): Partial<ChatSu
 		fields.plan = { count: titles.length, currentIndex, current: titles[currentIndex]!, ...(titles[currentIndex + 1] ? { next: titles[currentIndex + 1] } : {}) };
 		// In-order visits are implicit. Preserve jumps and revisits without a second tree.
 		if (done.length !== currentIndex || done.some((n, i) => n !== i)) fields.visitedSteps = done;
-		const events = projectSessionEvidence(record)?.events;
-		if (!events) return fields;
-		const poses = new Map<string, string>();
-		let previous: string | undefined;
-		const ids = new Set(tree.nodes.map(n => n.id));
-		for (const e of events) {
-			if (e.kind !== "question" || !e.nodeId || !ids.has(e.nodeId)) continue;
-			poses.set(e.messageIndex + ":" + e.partIndex, e.nodeId);
-			if (e.nodeId !== current) previous = e.nodeId;
-		}
-		let right = 0, total = 0;
-		for (const e of events) {
-			if (e.kind !== "answer" || !e.pose || typeof e.correct !== "boolean") continue;
-			const node = poses.get(e.pose.messageIndex + ":" + e.pose.partIndex);
-			if (!node || (node !== current && node !== previous)) continue;
-			total++;
-			if (e.correct) right++;
-		}
+		const { checks, previous } = studyChecks(record, new Set(tree.nodes.map(n => n.id)), current);
+		const here = checks.get(current);
+		const before = previous ? checks.get(previous) : undefined;
+		const right = (here?.right ?? 0) + (before?.right ?? 0);
+		const total = (here?.total ?? 0) + (before?.total ?? 0);
 		if (total) fields.checks = { right, total };
 	} catch { /* A malformed optional projection must not hide a session. */ }
 	return fields;

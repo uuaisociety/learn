@@ -398,3 +398,77 @@ html.uuais {
 		& [data-dock-viewport] { padding-bottom: var(--study-clearance, env(safe-area-inset-bottom)); }
 	}
 }
+
+/* Shorten the dock's 96px fade and its matching transcript reserve together
+   while the return pane is present. The pane stays in the scrollable flow. */
+html.uuais .lh-chat-session-layout:has(.study-return) {
+	--study-fade-trim: 80px;
+	& .lh-chat-dock-overlay > div:first-child { height: calc(96px - var(--study-fade-trim)); }
+}
+
+/* Lesson header, plan and return to an open question. */
+html.uuais {
+	& [data-session-surface] header .study-code { flex: none; }
+	& [data-session-surface] header [data-plugin-chrome-title] { font-size: 22px; }
+	& [data-session-surface] header [data-testid="plan-chip"] {
+		flex: 0 1 auto; min-width: 0; max-width: 52%; padding: 8px; border: 0;
+		font: 500 13px/1.35 var(--font-ui); text-transform: none; letter-spacing: normal; border-radius: var(--radius-md);
+	}
+	& .study-steps, & .study-steps > span:first-child { display: flex; align-items: center; gap: 5px; }
+	& .study-steps { min-width: 0; gap: 12px; }
+	& .study-steps > span:first-child { flex: 1 0 92px; max-width: 144px; }
+	& .study-steps i { flex: 1; height: 5px; background: var(--border); border-radius: 2px; }
+	& .study-steps i[data-step=done] { background: var(--foreground); }
+	& .study-steps i[data-step=current] { background: var(--lh-accent); }
+	& .study-steps > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	& .study-return {
+		margin: 16px 0 8px; padding: 20px 22px; border: 1px solid var(--border);
+		border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--uuais-shadow);
+		color: var(--foreground); font: 450 15px/1.45 var(--font-ui); overflow-wrap: anywhere;
+	}
+	& .study-return h2 { font: 600 21px/1.2 var(--font-ui); letter-spacing: -.025em; }
+	& .study-return ul { display: grid; gap: 7px; margin-block: 14px 18px; }
+	& .study-return li { display: flex; gap: 10px; }
+	& .study-return .study-next { color: var(--muted-foreground); }
+	& .study-return svg { width: 16px; height: 16px; flex: none; margin-top: 3px; }
+	& .study-current { color: var(--lh-accent); }
+	& .study-return > div { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
+	& .study-return button {
+		padding: 10px 14px; min-height: 44px; border-radius: var(--radius-md);
+		background: var(--lh-accent); color: var(--background); font: 600 14px/1.25 var(--font-ui);
+	}
+	& .study-return kbd { margin-left: 6px; }
+	& .study-return small { font-size: 12px; color: var(--muted-foreground); }
+	& .study-kind { display: inline-block; padding: 2px 6px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: 500 12px/1.3 var(--font-ui); text-transform: none; letter-spacing: normal; }
+	& [data-question-part] [role=heading] { --lh-prose-size: 18px; font-weight: 600; letter-spacing: -.015em; }
+	& [data-question-confidence] .uppercase, & [data-testid="thinking-field"] > .uppercase { font: 500 13px/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; }
+	& [data-compact-thinking] { display: flex; align-items: center; }
+	& [data-compact-thinking] > .uppercase, & [data-compact-thinking] > div:last-child > span[aria-hidden] { display: none; }
+	& [data-compact-thinking] [role=textbox] { flex: 1; min-height: 40px; font-size: 14px; }
+	& [data-compact-thinking] > div:last-child { flex: none; }
+	& :is(.study-return, [data-session-surface] header, [data-testid="question-dock"]) :focus-visible { outline: 2px solid var(--foreground); outline-offset: -2px; }
+}
+@media (max-width: 59.99rem) {
+	html.uuais {
+		& [data-session-surface] header:has(.study-steps) { height: auto; min-height: 88px; flex-wrap: wrap; gap: 0 6px; }
+		& [data-session-surface] header [data-top-bar-flow]:has(.study-steps) { display: contents; }
+		& [data-session-surface] header:has(.study-steps) [data-testid="plan-chip"] { order: 2; flex: 1 0 100%; max-width: 100%; padding: 0 6px; }
+		& [data-session-surface] header [data-plugin-chrome-title] { font-size: 18px; }
+		& [data-session-surface] header button { min-height: 44px; }
+		& .study-steps { width: 100%; }
+	}
+}
+@media (max-width: 47.99rem) {
+	html.uuais {
+		& .study-steps > span:last-child span { display: none; }
+		& .study-return { margin-inline: -16px; padding: 14px 16px; font-size: 13.5px; }
+		& .study-return h2 { font-size: 18px; }
+		& .study-return small, & .study-return .study-next { display: none; }
+		& .lh-chat-dock { padding-inline: 12px; }
+		& [data-testid="confidence-track"] { height: 44px; }
+		& [data-question-confidence] { padding-block: 0; }
+		& .study-return ul { margin-block: 10px; }
+		& .study-return button { width: 100%; }
+		& [data-compact-thinking] [role=textbox] { font-size: 13px; padding-inline: 6px; }
+	}
+}

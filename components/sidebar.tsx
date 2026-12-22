@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
+import { DeskReturn } from "./hosted/desk-return";
 import { PhoneBar } from "./hosted/phone-bar";
 import { groupSessions, RowMeta, searchKeys, StudyNav } from "./hosted/session-list";
 import { DeskSessions } from "./hosted/desk-session";
@@ -1302,7 +1303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 			<InteractionLayersProvider><SettingsDialogProvider>
 				<SessionsSidebar onSnapshot={process.env.LH_HOSTED === "1" ? setSnapshot : undefined} />
 				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>
-					{process.env.LH_HOSTED === "1" ? <DeskSessions.Provider value={snapshot}>{children}</DeskSessions.Provider> : children}
+					{process.env.LH_HOSTED === "1" ? <DeskSessions.Provider value={snapshot}><DeskReturn path={pathname}>{children}</DeskReturn></DeskSessions.Provider> : children}
 				</FilePathDropZone>
 				{process.env.LH_HOSTED === "1" && pathname === "/" && <PhoneBar sessions={snapshot} />}
 				{/* The single document-level keydown listener (keyboard wave A) —

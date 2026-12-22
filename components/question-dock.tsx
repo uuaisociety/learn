@@ -5,6 +5,7 @@ import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-read
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
+import { QuestionKind } from "./hosted/question-kind";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isPluginWidgetLocalKey } from "./plugin-input-focus";
@@ -359,14 +360,15 @@ export function QuestionDockBar({
 			onClick={onExpand}
 			className="dock-variant flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm transition-colors hover:bg-accent/40"
 		>
-			<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			{process.env.LH_HOSTED !== "1" && <span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				{label ??
 							toolLabel ??
 							(toolName === "quiz" ? "Check" : toolName === "explain" ? "Explain" : "Question")}
-			</span>
+			</span>}
 			<span className="min-w-0 flex-1 text-muted-foreground">
 				<QuestionPreview>{question}</QuestionPreview>
 			</span>
+			{process.env.LH_HOSTED === "1" && <QuestionKind label={label ?? toolLabel} />}
 			<span className="flex shrink-0 items-center gap-1 text-xs font-medium">
 				Answer <ArrowDownIcon className="size-3.5" />
 			</span>
@@ -861,15 +863,19 @@ function QuestionDockForm({
 
 	// The question part (label, question, context) and the answer list are
 	// shared by both arrangements; the refs feed the layout probe.
+	const hosted = process.env.LH_HOSTED === "1";
+	const compactThinking = hosted && qd.mode !== "text" && !sel.selected.size && !sel.otherSelected && !sel.dontKnow;
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
-			<div className={QC_LABEL}>
+			{!hosted && <div className={QC_LABEL}>
 				{questionCardLabel(toolName, kind, qd.questionType)}
 				{qd.mode === "multi-select" && " · select all that apply"}
-			</div>
-			<div className={QC_QUESTION}>
+			</div>}
+			<div className={QC_QUESTION} role={hosted ? "heading" : undefined} aria-level={hosted ? 2 : undefined}>
 				<ToolContentResponse>{qd.question}</ToolContentResponse>
 			</div>
+			{hosted && <QuestionKind label={qd.questionType === "predict" ? "Prediction" : questionCardLabel(toolName, kind, qd.questionType)} />}
+			{hosted && qd.mode === "multi-select" && <p className="mb-2 text-sm text-muted-foreground">Select all that apply</p>}
 			{qd.context && (
 				<div className={QC_CONTEXT}>
 					<ToolContentResponse>{qd.context}</ToolContentResponse>
@@ -1039,10 +1045,11 @@ function QuestionDockForm({
 			>
 				<div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
+					data-compact-thinking={compactThinking || undefined}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
+						{qd.mode === "text" ? "Your answer" : hosted ? "Your thinking (optional)" : "YOUR THINKING"}
 					</div>
 					<LearnerImageStrip clipboard={clipboard} />
 					{qd.mode === "text" ? (
@@ -1104,7 +1111,7 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Why this answer? Whatever comes to mind."
+							placeholder={compactThinking ? "Your thinking (optional)" : "Why this answer? Whatever comes to mind."}
 							className={cn(
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,

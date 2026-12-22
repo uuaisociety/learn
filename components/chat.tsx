@@ -89,6 +89,7 @@ import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/comp
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
 import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
+import { CourseCode, openingQuestion, StepBar, WhereWeWere } from "./hosted/where-we-were";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDockContent } from "./plugin-question-dock";
 import { PluginQuestionPart, pluginQuestionTranscript } from "./plugin-question-part";
@@ -2115,6 +2116,9 @@ export function Chat({
 	};
 
 	const transcriptTail: TranscriptEntry[] = [];
+	if (HOSTED && openingQuestion(initialMessages, nativeMessages, pendingQuestionId, busy || !!initiallyInFlight)) {
+		transcriptTail.push({ key: "return", kind: "anchor", node: <WhereWeWere id={chatId} tree={planTree} messages={initialMessages} /> });
+	}
 	if (messages.length === 0 && !busy) transcriptTail.push({ key: "empty", kind: "block", node: <ConversationEmptyState
 		title="New session" description="The teacher will open by probing what you already know." /> });
 	// These cues use the spacing of reasoning but may disappear without
@@ -2186,6 +2190,7 @@ export function Chat({
 						if (renaming && e.target !== titleInputRef.current) titleInputRef.current?.blur();
 					}}
 				>
+					{HOSTED && <CourseCode id={chatId} />}
 					{renaming ? (
 						<>
 							<input
@@ -2260,8 +2265,7 @@ export function Chat({
 										: "border-border/80 text-muted-foreground hover:border-border hover:text-foreground",
 								)}
 							>
-								<WaypointsIcon className="size-3.5 text-primary" aria-hidden />
-								{HOSTED ? <span className="max-sm:sr-only">Plan</span> : "Plan"}
+								{HOSTED ? <StepBar tree={planTree} messages={nativeMessages} /> : <><WaypointsIcon className="size-3.5 text-primary" aria-hidden />Plan</>}
 							</button>
 						</Hint>
 					)}
@@ -2272,10 +2276,10 @@ export function Chat({
 					{/* Practice (owner, 2026-10-04): the coverage ring hides —
 				    practice never extracts, so an ever-filling ring with no
 				    run behind it would lie. */}
-					{kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
+					{!HOSTED && kind !== "practice" && <CoverageRing chatId={chatId} refreshKey={coverageTick} />}
 					{/* Practice sessions: no phase arc — a quiet Practice tag
 					    instead of the phase chip. */}
-					{kind === "practice" ? (
+					{!HOSTED && (kind === "practice" ? (
 						<span
 							data-testid="phase-chip"
 							data-phase="practice"
@@ -2287,7 +2291,7 @@ export function Chat({
 						</span>
 					) : (
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
-					)}
+					))}
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 
@@ -2306,7 +2310,7 @@ export function Chat({
 						    the overlay — the flow-space replacement for the old
 						    sticky dock. Zero only pre-measurement (the first layout
 						    effect reports before paint). */}
-						<div aria-hidden data-testid="dock-spacer" style={{ height: dockReserve }} />
+						<div aria-hidden data-testid="dock-spacer" style={{ height: HOSTED ? `calc(${dockReserve}px - var(--study-fade-trim, 0px))` : dockReserve }} />
 				</ConversationContent>
 				{/* The dock: an overlay sibling of the scroller (the
 				    use-stick-to-bottom pattern). The scroll-down button lives
