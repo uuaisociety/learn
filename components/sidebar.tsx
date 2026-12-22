@@ -1061,7 +1061,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 									: "text-muted-foreground hover:text-foreground",
 							)}
 						>
-							{f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice"}
+							{f === "teach" ? process.env.LH_HOSTED === "1" ? "Teach" : "Teaching" : f === "all" ? "All" : "Practice"}
 						</button>
 					))}
 				</div>

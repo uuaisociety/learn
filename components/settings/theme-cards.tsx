@@ -129,7 +129,7 @@ export function ThemeCards({
 				<span className="min-w-0">
 					<span className="block font-prose text-(length:--lh-prose-size)">Theme</span>
 					<span data-testid="theme-hint" className="block text-xs text-muted-foreground/70">
-						{active.name} · {active.mode} · sets every color below
+						{active.name} · {active.mode} · sets every {process.env.LH_HOSTED === "1" ? "colour" : "color"} below
 					</span>
 				</span>
 				<button
@@ -194,7 +194,7 @@ export function ThemeCards({
 					{importError ? (
 						<span data-testid="theme-import-error" className="text-error">{importError}</span>
 					) : (
-						<span className="text-muted-foreground/70">name · mode · colors</span>
+						<span className="text-muted-foreground/70">name · mode · {process.env.LH_HOSTED === "1" ? "colours" : "colors"}</span>
 					)}
 				</button>
 				<input

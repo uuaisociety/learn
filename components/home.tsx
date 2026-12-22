@@ -122,8 +122,8 @@ export function Home({
 	 *  Not enforcing any input format — the picks are a convenience. */
 	const [mode, setMode] = useState<"teach" | "practice">("teach");
 	const placeholder = resume ? "Or start something new…"
-		: desk ? (mode === "practice" ? "What do you want to practise?" : "Enter a topic or question…")
-		: mode === "practice" ? "What do you want to practice?" : "What do you want to learn?";
+		: mode === "practice" ? (process.env.LH_HOSTED === "1" ? "What do you want to practise?" : "What do you want to practice?")
+		: desk ? "Enter a topic or question…" : "What do you want to learn?";
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
@@ -318,7 +318,7 @@ export function Home({
 										}
 									>
 										{m === "practice" ? <DumbbellIcon aria-hidden="true" className="size-3" /> : null}
-										{m === "teach" ? "Teach" : desk ? "Practise" : "Practice"}
+										{m === "teach" ? "Teach" : process.env.LH_HOSTED === "1" ? "Practise" : "Practice"}
 									</button>
 								))}
 							</div>

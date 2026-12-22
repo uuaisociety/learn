@@ -545,7 +545,7 @@ function GraphSettingsControl({
 								Regions
 							</span>
 							<label className="flex cursor-pointer items-center justify-between text-[11px] text-muted-foreground">
-								<span>Background colors</span>
+								<span>{process.env.LH_HOSTED === "1" ? "Background colours" : "Background colors"}</span>
 								<input
 									type="checkbox"
 									checked={settings.regions.enabled}
