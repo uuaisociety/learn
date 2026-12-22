@@ -1,4 +1,4 @@
-import React from "react";
+import React, { act } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -7,6 +7,7 @@ import { DeskSessions } from "../components/hosted/desk-session.ts";
 import { DeskReturn, UnlockedSession } from "../components/hosted/desk-return.tsx";
 import { CourseCode, openingQuestion, StepBar, WhereWeWere, returnDue, whereWeWere } from "../components/hosted/where-we-were.tsx";
 import { QuestionDock, QuestionDockBar } from "../components/question-dock.tsx";
+import { ServerEventsProvider } from "../components/server-events.tsx";
 import { mountPluginChrome } from "./helpers/plugin-chrome.tsx";
 
 Object.assign(globalThis, { React });
@@ -45,7 +46,7 @@ test("a break must exceed an hour, unless the desk followed an unlock", () => {
 	assert.equal(returnDue(session.updatedAt, at + 3600001, false), true);
 	const view = (updatedAt: string, unlocked: string | null) => renderToStaticMarkup(
 		<DeskSessions.Provider value={[{ ...session, updatedAt }]}><UnlockedSession.Provider value={unlocked}>
-			<WhereWeWere id="c" tree={tree} messages={messages} />
+			<ServerEventsProvider><WhereWeWere id="c" tree={tree} messages={messages} /></ServerEventsProvider>
 		</UnlockedSession.Provider></DeskSessions.Provider>);
 	assert.match(view(session.updatedAt, null), /Where we were.*1 of 1 check right.*70% sure.*Limits.*Continuity.*Answer the open question/);
 	assert.equal(view(new Date().toISOString(), "other"), "");
@@ -161,4 +162,61 @@ test("Start here follows syllabus order through needs-work marks and stops at co
 	assert.equal(nextOpenOutcome(outcomes, {}), outcomes[0]);
 	assert.equal(nextOpenOutcome(outcomes, { LO1: shown, LO2: { status: "needs_work" } }), outcomes[1]);
 	assert.equal(nextOpenOutcome(outcomes, { LO1: shown, LO2: shown }), undefined);
+});
+
+test("Quick recap streams a side question inline without submitting or replacing the open question", async () => {
+	const before = structuredClone(messages);
+	const posts: { url: string; body: Record<string, unknown> }[] = [];
+	let stream!: ReadableStreamDefaultController<Uint8Array>;
+	const send = (event: unknown) => stream.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+	const fixture = await mountPluginChrome({ activate() {} }, <DeskSessions.Provider value={[session]}>
+		<WhereWeWere id="c" tree={tree} messages={messages} />
+		<QuestionDock toolName="quiz" toolCallId="same" input={input} expanded onExpand={() => {}} onSubmit={() => assert.fail("main answer")} dictationClaim={false} />
+	</DeskSessions.Provider>, {
+		fetch: async (url, init) => {
+			if (init?.method !== "POST") return Response.json({ threads: [], answering: {} });
+			posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
+			return new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+		},
+	});
+	try {
+		const doc = fixture.document;
+		const button = doc.querySelector<HTMLButtonElement>(".study-recap-button")!;
+		const question = doc.querySelector("[data-question-part]")!;
+		assert.equal(button.textContent, "Quick recap");
+		assert.ok(!button.disabled && question.textContent?.includes(input.question));
+		await fixture.click(button);
+		assert.equal(button.disabled, true);
+		assert.ok(doc.querySelector('.study-recap [role=status][aria-label=Thinking]'));
+		assert.equal(posts.length, 1);
+		const { url, body } = posts[0]!;
+		assert.equal(url, "/api/chats/c/side-chats");
+		assert.equal(body.text, "Quick recap: summarise where we were in this lesson in three sentences, then restate the open question without answering it.");
+		assert.equal((body.anchor as { messageId: string }).messageId, "b");
+		const thread = { id: "side_b", anchor: body.anchor, messages: [{ role: "user", text: body.text, id: body.requestId }] };
+		await act(async () => {
+			send({ type: "thread", thread });
+			send({ type: "text", text: "A **limit**" });
+		});
+		assert.equal(doc.querySelector(".study-return + .study-recap .lh-prose strong")?.textContent, "limit");
+		assert.equal(button.disabled, true);
+		await act(async () => {
+			send({ type: "done", thread: { ...thread, messages: [...thread.messages, { role: "assistant", text: "A **limit** describes behaviour nearby." }] } });
+			stream.close();
+		});
+		assert.equal(button.disabled, false);
+		assert.match(doc.querySelector(".study-recap")!.textContent!, /behaviour nearby/);
+		assert.equal(doc.querySelector("[data-question-part]"), question);
+		await fixture.click(doc.querySelector('[aria-label="Dismiss quick recap"]')!);
+		assert.equal(doc.querySelector(".study-recap"), null);
+		assert.equal(doc.querySelector("[data-question-part]"), question);
+		assert.deepEqual(messages, before);
+		await fixture.click(button);
+		assert.equal(posts.length, 2);
+		await fixture.click(doc.querySelector('[aria-label="Dismiss quick recap"]')!);
+		assert.equal(button.disabled, true);
+		await act(async () => { send({ type: "error", error: "failed" }); stream.close(); });
+		assert.equal(button.disabled, false);
+		assert.equal(doc.querySelector(".study-recap"), null);
+	} finally { await fixture.close(); }
 });

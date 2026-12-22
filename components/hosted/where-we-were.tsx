@@ -7,6 +7,7 @@ import { studyChecks } from "@/lib/hosted-study-checks";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { usePlanProgressMotion } from "./plan-progress";
+import { useQuickRecap } from "./quick-recap";
 import { DeskSessions } from "./desk-session";
 import { UnlockedSession } from "./desk-return";
 
@@ -55,7 +56,13 @@ export function WhereWeWere({ id, tree, messages }: { id: string; tree: PlanTree
 	const unlocked = useContext(UnlockedSession) === id;
 	const [opened] = useState(Date.now);
 	const due = session && returnDue(session.updatedAt, opened, unlocked);
-	const recap = useMemo(() => due && session ? whereWeWere(session, tree, messages) : null, [session, due, tree, messages]);
+	if (!session || !due) return null;
+	return <ReturnBlock key={id} session={session} tree={tree} messages={messages} />;
+}
+
+function ReturnBlock({ session, tree, messages }: { session: ChatListItem; tree: PlanTree | null; messages: LhMessage[] }) {
+	const recap = useMemo(() => whereWeWere(session, tree, messages), [session, tree, messages]);
+	const quick = useQuickRecap(session.id, messages);
 	const button = useRef<HTMLButtonElement>(null);
 	const controller = useOptionalInteractionLayers();
 	function answer() {
@@ -65,7 +72,6 @@ export function WhereWeWere({ id, tree, messages }: { id: string; tree: PlanTree
 		requestAnimationFrame(() => dock.querySelector<HTMLElement>('[data-kbdrow="0"], [data-testid="answer-field"] [role=textbox], [data-testid="plugin-question-dock"] [role=textbox]')?.focus());
 	}
 	useEffect(() => {
-		if (!due) return;
 		const enter = (event: KeyboardEvent) => {
 			if (event.key !== "Enter" || event.repeat || event.isComposing || event.defaultPrevented ||
 				event.ctrlKey || event.shiftKey || event.metaKey || event.altKey || event.target !== document.body ||
@@ -75,9 +81,8 @@ export function WhereWeWere({ id, tree, messages }: { id: string; tree: PlanTree
 		};
 		document.addEventListener("keydown", enter, true);
 		return () => document.removeEventListener("keydown", enter, true);
-	}, [due, controller]);
-	if (!session || !due) return null;
-	return <section className="study-return">
+	}, [controller]);
+	return <><section className="study-return">
 		<h2>Where we were</h2>
 		<ul>
 			{recap?.done.map(({ id, title, checks }) => <li key={id}><CheckIcon /><span>{title}
@@ -87,7 +92,9 @@ export function WhereWeWere({ id, tree, messages }: { id: string; tree: PlanTree
 			{!!recap?.next.length && <li className="study-next"><ArrowRightIcon /><span>Next · {recap.next.join(", ")}</span></li>}
 		</ul>
 		<div><button ref={button} type="button" onClick={answer} aria-keyshortcuts="Enter">Answer the open question <kbd aria-hidden>↵</kbd></button>
+			{quick.button}
 			<small>Last studied <time dateTime={session.updatedAt}>{new Date(session.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</time></small>
 		</div>
-	</section>;
+	</section>
+	{quick.answer}</>;
 }
