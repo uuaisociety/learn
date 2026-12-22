@@ -10,16 +10,21 @@ const lastCurrent = new Map<string, string>();
 
 export function usePlanProgressMotion(ref: RefObject<SVGSVGElement | HTMLSpanElement | null>, nodeIds: readonly string[], currentId: string | null | undefined, enabled: boolean) {
 	const key = JSON.stringify(nodeIds);
-	const previous = useRef<{ key: string; id: string } | null>(null);
+	const move = useRef<{ key: string; id: string; from?: string } | null>(null);
 	useLayoutEffect(() => {
 		const root = ref.current;
 		if (!enabled || !root || !currentId) return;
 		const diagram = root.tagName.toLowerCase() === "svg";
 		if (diagram && !UUAIS_UI) return;
 		const plan = (window.location?.pathname ?? "") + key;
-		const from = previous.current?.key === plan ? previous.current.id : diagram ? lastCurrent.get(plan) : undefined;
-		previous.current = { key: plan, id: currentId };
-		if (diagram) lastCurrent.set(plan, currentId);
+		// Strict Mode replays mount effects. Keep the same transition until
+		// the actual position changes, including across marginalia remounts.
+		if (move.current?.key !== plan || move.current.id !== currentId) {
+			const from = move.current?.key === plan ? move.current.id : diagram ? lastCurrent.get(plan) : undefined;
+			move.current = { key: plan, id: currentId, from };
+			if (diagram) lastCurrent.set(plan, currentId);
+		}
+		const { from } = move.current;
 		root.setAttribute("data-uuais-motion", "");
 		if (!from || from === currentId) return;
 
