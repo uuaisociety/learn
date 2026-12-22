@@ -7,7 +7,9 @@ import { studyChecks } from "@/lib/hosted-study-checks";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { usePlanProgressMotion } from "./plan-progress";
+import { prefersLiteMotion } from "./boot/paint";
 import { useQuickRecap } from "./quick-recap";
+import { studyTime } from "./study-time";
 import { DeskSessions } from "./desk-session";
 import { UnlockedSession } from "./desk-return";
 
@@ -69,7 +71,16 @@ function ReturnBlock({ session, tree, messages }: { session: ChatListItem; tree:
 		const dock = button.current?.closest("[data-session-surface]")?.querySelector<HTMLElement>("[data-dock-viewport]");
 		if (!dock) return;
 		dock.querySelector<HTMLButtonElement>('[data-testid="teach-check-reveal"], [data-testid="question-dock-bar"]')?.click();
-		requestAnimationFrame(() => dock.querySelector<HTMLElement>('[data-kbdrow="0"], [data-testid="answer-field"] [role=textbox], [data-testid="plugin-question-dock"] [role=textbox]')?.focus());
+		requestAnimationFrame(() => {
+			const card = dock.querySelector<HTMLElement>(".study-question");
+			if (!card) return;
+			const behavior = prefersLiteMotion() ? "instant" : "smooth";
+			const first = card.querySelector<HTMLElement>('[data-kbdrow="0"], [data-testid="answer-field"] [role=textbox], [data-plugin-answer] :is([role=textbox], [role=radio], [role=checkbox], input, textarea, button):not(:disabled)');
+			card.scrollIntoView({ behavior, block: "nearest" });
+			// A tall question can also have its own scrolled answer list.
+			first?.scrollIntoView({ behavior, block: "nearest" });
+			first?.focus({ preventScroll: true });
+		});
 	}
 	useEffect(() => {
 		const enter = (event: KeyboardEvent) => {
@@ -93,7 +104,7 @@ function ReturnBlock({ session, tree, messages }: { session: ChatListItem; tree:
 		</ul>
 		<div><button ref={button} type="button" onClick={answer} aria-keyshortcuts="Enter">Answer the open question <kbd aria-hidden>↵</kbd></button>
 			{quick.button}
-			<small>Last studied <time dateTime={session.updatedAt}>{new Date(session.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</time></small>
+			<small>Last studied <time dateTime={session.updatedAt}>{studyTime(session.updatedAt, new Date())}</time></small>
 		</div>
 	</section>
 	{quick.answer}</>;

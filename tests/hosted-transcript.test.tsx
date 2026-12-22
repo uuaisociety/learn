@@ -128,3 +128,15 @@ test("hosted verdicts follow the question, preserve abstentions and never grade 
 		assert.equal(card.querySelector(".study-kind")?.closest(".uppercase") ?? null, null);
 	}
 });
+
+test("the hosted answered confidence record uses ink and keeps the submitted percentage", async () => {
+	const { AnsweredCard } = await import("../components/answered-card.tsx");
+	const { buildAnswer, normalizeOptions } = await import("../src/core/question-core.ts");
+	const options = normalizeOptions([{ label: "Zero" }, { label: "One" }]);
+	const answer = buildAnswer({ kind: "quiz", id: "q", question: "Which number?", mode: "single-select", options,
+		correctIndices: [1], createdAt: new Date().toISOString() }, { values: ["Zero"], confidence: 90 });
+	const doc = parseHTML(renderToStaticMarkup(<AnsweredCard answer={answer} />)).document;
+	const record = doc.querySelector('[data-testid="answered-confidence"]')!;
+	assert.equal(record.textContent, "90%");
+	assert.match(record.querySelector('[data-testid="confidence-rail"]')!.getAttribute("style")!, /var\(--foreground\) 90%/);
+});

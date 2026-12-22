@@ -143,7 +143,7 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 	useEffect(() => { onMicAvailable(micAvailable); return () => onMicAvailable(false); }, [micAvailable, onMicAvailable]);
 	const unavailable = canonicalReady && (!available || !registration || failed);
 	const canSubmit = canonicalReady && ready && available && !!registration && leaseRegistration.current === registration && leaseKey.current === key && !failed && !!lease.current?.ready && draft.answer.status === "ready" && !submitting;
-	return <div ref={root} data-testid="plugin-question-dock">
+	return <div ref={root} data-testid="plugin-question-dock" className={process.env.LH_HOSTED === "1" ? "study-question" : undefined}>
 		{!expanded && <QuestionDockBar toolName="explain" question={snapshot.input.question} toolLabel={snapshot.label} label={process.env.LH_HOSTED === "1" && snapshot.input.type === "predict" ? "Prediction" : undefined} variant={reveal ? "reveal" : "collapsed"} onExpand={() => { void finishDictation().then(onExpand, () => {}); }} />}
 		<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
 			<div className="space-y-3 px-4 py-3">
@@ -152,7 +152,7 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 				{process.env.LH_HOSTED === "1" && <QuestionKind label={snapshot.input.type === "predict" ? "Prediction" : snapshot.label} />}
 				{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground">Preparing question…</p>}
 				{unavailable && <p role="status" className="text-sm text-muted-foreground">Question unavailable</p>}
-				<div ref={editor} className={unavailable || failed ? "hidden" : "min-w-0"} />
+				<div ref={editor} data-plugin-answer={process.env.LH_HOSTED === "1" || undefined} className={unavailable || failed ? "hidden" : "min-w-0"} />
 			</div>
 			{/* Plugin DOM is intentionally outside the footer's native form. */}
 			<form onSubmit={event => { event.preventDefault(); void submit(); }} className="border-t border-border/60 p-1.5">
@@ -169,7 +169,9 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>
 						{unavailable && <Button type="button" variant="ghost" disabled={!ready || submitting} onClick={() => { if (latch.current) return; latch.current = true; void finishDictation().then(dismiss).catch(() => {}).finally(() => { latch.current = false; }); }}>Dismiss question</Button>}
-						<Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">Submit answer</Button>
+						<Button type="submit" disabled={!canSubmit} className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium">
+							{process.env.LH_HOSTED === "1" && !canSubmit ? "Pick an answer" : "Submit answer"}
+						</Button>
 					</div>
 				</div>
 			</form>

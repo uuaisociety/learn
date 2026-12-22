@@ -220,3 +220,81 @@ test("Quick recap streams a side question inline without submitting or replacing
 		assert.equal(doc.querySelector(".study-recap"), null);
 	} finally { await fixture.close(); }
 });
+
+test("hosted selection enables Submit and untouched confidence still submits 50", async () => {
+	const submitted: (number | undefined)[] = [];
+	const fixture = await mountPluginChrome({ activate() {} }, <QuestionDock toolName="quiz" toolCallId="confidence"
+		input={input} expanded onExpand={() => {}} onSubmit={answer => submitted.push(answer.confidence)} dictationClaim={false} />, {
+		prepareDom({ window }) { window.HTMLElement.prototype.scrollIntoView = () => {}; },
+	});
+	try {
+		const doc = fixture.document;
+		const button = doc.querySelector<HTMLButtonElement>('.study-question button[type="submit"]')!;
+		const first = doc.querySelector<HTMLButtonElement>('.study-option[role="radio"]')!;
+		const slider = doc.querySelector<HTMLInputElement>('[data-testid="confidence-slider"]')!;
+		const value = doc.querySelector('[data-testid="confidence-value"]')!;
+		const rail = doc.querySelector<HTMLElement>('[data-testid="confidence-rail"]')!;
+		const send = () => act(async () => { button.closest("form")!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+		assert.equal(button.disabled, true);
+		assert.equal(button.textContent, "Pick an answer");
+		assert.equal(first.getAttribute("aria-checked"), "false");
+		assert.equal(first.querySelector("[data-option-letter]")?.textContent, "A");
+		await fixture.click(first);
+		assert.equal(first.getAttribute("aria-checked"), "true");
+		assert.equal(button.disabled, false);
+		assert.equal(button.textContent, "Submit answer");
+		assert.ok(slider.closest("[data-unset]"));
+		assert.equal(value.textContent, "Set how sure you are");
+		assert.equal(slider.getAttribute("aria-valuetext"), value.textContent);
+		assert.match(rail.style.backgroundImage, /var\(--foreground\) 0%/);
+		await send();
+		assert.deepEqual(submitted, [50]);
+		for (const [key, expected] of [["ArrowRight", 70], ["ArrowLeft", 50]] as const) {
+			await act(async () => { doc.body.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true }), { key })); });
+			assert.equal(slider.closest("[data-unset]"), null);
+			assert.equal(value.textContent, expected + "% sure");
+			assert.equal(slider.getAttribute("aria-valuetext"), value.textContent);
+			assert.ok(rail.style.backgroundImage.includes("var(--foreground) " + expected + "%"));
+			await send();
+		}
+		assert.deepEqual(submitted, [50, 70, 50]);
+		await fixture.click(doc.querySelector<HTMLButtonElement>("[data-kbdrow][aria-pressed]")!);
+		assert.equal(slider.disabled, true);
+		await send();
+		assert.deepEqual(submitted, [50, 70, 50, undefined]);
+	} finally { await fixture.close(); }
+});
+
+for (const reduced of [false, true]) test("return " + (reduced ? "Enter" : "click") + " scrolls to the question and focuses its first answer", async () => {
+	const scrolls: [HTMLElement, ScrollIntoViewOptions][] = [];
+	function ReturningDock() {
+		const [expanded, setExpanded] = React.useState(false);
+		return <QuestionDock toolName="quiz" toolCallId="same" input={input} expanded={expanded} reveal={!expanded && reduced}
+			onExpand={() => setExpanded(true)} onSubmit={() => assert.fail("unexpected submission")} dictationClaim={false} />;
+	}
+	const fixture = await mountPluginChrome({ activate() {} }, <DeskSessions.Provider value={[session]}>
+		<div data-session-surface="">
+			<WhereWeWere id="c" tree={tree} messages={messages} />
+			<div data-dock-viewport=""><ReturningDock /></div>
+		</div>
+	</DeskSessions.Provider>, {
+		prepareDom({ window }) {
+			Object.defineProperty(window, "matchMedia", { configurable: true, value: () => ({ matches: reduced }) });
+			window.HTMLElement.prototype.scrollIntoView = function (options) {
+				if (typeof options === "object") scrolls.push([this, options]);
+			};
+		},
+	});
+	try {
+		const doc = fixture.document;
+		const bar = reduced ? '[data-testid="teach-check-reveal"]' : '[data-testid="question-dock-bar"]';
+		assert.ok(doc.querySelector(bar));
+		if (reduced) {
+			await act(async () => { doc.body.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" })); });
+		} else await fixture.click(doc.querySelector<HTMLButtonElement>('.study-return [aria-keyshortcuts="Enter"]')!);
+		await new Promise(resolve => requestAnimationFrame(resolve));
+		assert.equal(doc.querySelector(bar), null);
+		assert.equal(doc.activeElement, doc.querySelector('[data-kbdrow="0"]'));
+		assert.ok(scrolls.some(([target, options]) => target.matches(".study-question") && options.behavior === (reduced ? "instant" : "smooth")));
+	} finally { await fixture.close(); }
+});

@@ -9,6 +9,7 @@ import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
 import { prefersLiteMotion, watchFrames } from "./boot/paint";
 import { deskVisit } from "./desk-growth";
+import { studyTime } from "./study-time";
 import { DeskSessions } from "./desk-session";
 import { RowMeta } from "./session-list";
 import { HostedKeepRow, rowExpiryDays } from "../hosted-session-controls";
@@ -60,7 +61,7 @@ function MapTexture({ graph }: { graph: GraphSnapshot }) {
 				if (i % 2 || b === undefined || a >= 40 || b >= 40) return null;
 				return <line key={i} x1={n[a * 2]! * 500} y1={n[a * 2 + 1]! * 350} x2={n[b * 2]! * 500} y2={n[b * 2 + 1]! * 350} />;
 			})}
-			{n.slice(0, 80).map((x, i) => i % 2 ? null : <circle key={i} cx={x * 500} cy={n[i + 1]! * 350} r="3" />)}
+			{n.slice(0, 80).map((x, i) => i % 2 ? null : <circle key={i} cx={x * 500} cy={n[i + 1]! * 350} r="7" />)}
 		</svg>
 		{growth.length > 0 && <svg className="desk-growth" viewBox="0 0 230 170" data-lite={lite || undefined} aria-hidden="true">
 			{growth.map(({ from, to }) => <line key={to} pathLength="1" x1={at(from).x} y1={at(from).y} x2={at(to).x} y2={at(to).y} />)}
@@ -207,7 +208,7 @@ export function HomeDesk({ session, loading, progress, picking, selection, onSel
 				<div className="desk-grid">
 					<div className="desk-hello">
 						<h1>Back to <span>({session.plan?.current ?? session.title})</span>.</h1>
-						<p>Last studied <time dateTime={session.updatedAt}>{new Date(session.updatedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</time>
+						<p>Last studied <time dateTime={session.updatedAt}>{studyTime(session.updatedAt, new Date())}</time>
 							{course && ` · ${course.code} ${course.title}`}</p>
 					</div>
 					<Resume session={session} />

@@ -524,6 +524,8 @@ export interface QuestionFormDraft {
 	other: string;
 	text: string;
 	confidenceIndex: number;
+	/** Hosted presentation only, restored after a failed submission. */
+	confidenceSet?: boolean;
 }
 
 export interface QuestionDraft {

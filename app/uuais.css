@@ -504,3 +504,68 @@ html.uuais .uuais-boot-status:has(strong) {
 @media (prefers-color-scheme: dark) {
 	html.uuais .uuais-boot-status strong { color: oklch(.72 .17 27.5); }
 }
+
+/* The dock shell owns clipping, elevation and the transition between the
+   invitation and the open question. Keep one surface through that change. */
+html.uuais [data-attachment-composer]:has(.study-question) {
+	background: var(--uuais-glass);
+	backdrop-filter: var(--uuais-glass-filter);
+	box-shadow: inset 0 1px 0 var(--uuais-specular), var(--uuais-shadow);
+	border-radius: var(--radius-xl);
+}
+html.uuais .study-question {
+	& .study-option {
+		gap: 10px;
+		padding: 10px 12px;
+		background: var(--card);
+		align-items: flex-start;
+	}
+	& .study-option:is(:hover, .ring-1) { background: var(--accent); }
+	& .study-option > span:has([data-option-letter]) {
+		width: 26px; height: 22px;
+		border-radius: var(--radius-sm);
+		border-color: var(--border);
+		color: var(--muted-foreground);
+	}
+	& [data-option-letter] { font: 500 11px/1 var(--font-mono); color: inherit; }
+	& :is([aria-checked=true], [aria-pressed=true])[data-kbdrow] {
+		background: var(--card);
+		border-color: var(--lh-accent);
+		box-shadow: 0 0 0 3px color-mix(in oklab, var(--lh-accent) 10%, transparent);
+	}
+	& [aria-checked=true].study-option > span:first-child {
+		background: var(--lh-accent); border-color: transparent; color: white;
+	}
+	& form button[type=submit] {
+		background: var(--foreground); color: var(--background); font-weight: 600;
+	}
+	& form button[type=submit]:disabled {
+		opacity: 1; background: var(--accent); color: var(--muted-foreground);
+	}
+	& form button[type=submit]:enabled:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
+/* Darken Ink's brighter red just on the chip for white 11px type. */
+html.uuais.dark .study-question [aria-checked=true].study-option > span:first-child {
+	background: color-mix(in oklab, var(--lh-accent) 90%, black);
+}
+
+html.uuais [data-question-confidence] { container-type: inline-size; }
+html.uuais .study-confidence {
+	/* Keep the thumb in place as the hint becomes a percentage mid-drag. */
+	& [data-testid=confidence-value] {
+		width: 11em; text-align: right; color: var(--foreground);
+		font: 500 13px/1.3 var(--font-ui); font-variant-numeric: tabular-nums;
+	}
+	& > span:first-child { color: var(--muted-foreground); }
+	& [data-testid=confidence-track] { opacity: 1; }
+	& input:disabled { cursor: default; }
+	&[data-unset] input::-webkit-slider-thumb { background: var(--card); border: 2px solid currentColor; }
+	&[data-unset] input::-moz-range-thumb { background: var(--card); border: 2px solid currentColor; box-sizing: border-box; }
+}
+@container (max-width: 400px) {
+	html.uuais .study-confidence {
+		display: grid; grid-template-columns: auto 1fr; row-gap: 0;
+		& [data-testid=confidence-track] { grid-area: 2 / 1 / 3 / -1; }
+		& [data-testid=confidence-value] { width: auto; }
+	}
+}

@@ -24,7 +24,7 @@ export function QuestionOptionRow({ multiple, selected, highlighted, letter, chi
 	multiple: boolean; selected: boolean; highlighted?: boolean; letter?: string; children: ReactNode;
 }) {
 	return <button type="button" role={multiple ? "checkbox" : "radio"} aria-checked={selected} {...props}
-		className={cn(QC_OPTION_ROW, selected ? "border-primary bg-accent" : "hover:bg-accent/50",
+		className={cn(QC_OPTION_ROW, process.env.LH_HOSTED === "1" && "study-option", selected ? "border-primary bg-accent" : "hover:bg-accent/50",
 			highlighted && !selected && "ring-1 ring-border bg-accent/40", className)}>
 		<QuestionOptionMark multiple={multiple} selected={selected} letter={letter} />
 		<span className={QC_OPTION_LABEL}>{children}</span>

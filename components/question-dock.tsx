@@ -479,6 +479,8 @@ function QuestionDockForm({
 	// resting at 50 — a real coin flip by definition, untouched or
 	// deliberate (the same number, the same meaning). The dock unmounts
 	// between questions, so each question starts fresh at 50.
+	const hosted = process.env.LH_HOSTED === "1";
+	const [confidenceSet, setConfidenceSet] = useState(initialDraft?.confidenceSet ?? false);
 	const [confIdx, setConfIdx] = useState<number>(initialDraft?.confidenceIndex ?? DEFAULT_CONFIDENCE_INDEX);
 	const selectMode: SelectMode = qd.mode === "multi-select" ? "multi-select" : "single-select";
 
@@ -518,6 +520,7 @@ function QuestionDockForm({
 			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
 
 	const canSubmit = nativeCanSubmit || hasPendingInput?.(qd) === true;
+	const submitDisabled = !canSubmit || compactionRunning || preparing;
 	const currentQuestion = useRef(qd); currentQuestion.current = qd;
 	const mounted = useRef(true);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -575,6 +578,7 @@ function QuestionDockForm({
 			other,
 			text: answerTextRef.current,
 			confidenceIndex: confIdx,
+			...(hosted ? { confidenceSet } : {}),
 		});
 		return req;
 	};
@@ -616,7 +620,6 @@ function QuestionDockForm({
 	// One row past the options is the trailing row: quiz → don't-know,
 	// ask → Other (a question never has both). Text mode (ask/explain)
 	// has no rows — the composer IS the answer surface.
-	const hosted = process.env.LH_HOSTED === "1";
 	const [revealedId, setRevealedId] = useState<string>();
 	const overflow = hosted ? optionOverflow(qd.options.length, revealedId === toolCallId, sel.selected) : 0;
 	const visibleCount = qd.options.length - overflow;
@@ -751,6 +754,7 @@ function QuestionDockForm({
 				// (the slider grays out and nothing is sent).
 				if (kind !== "quiz" || sel.dontKnow) return;
 				e.preventDefault();
+				if (hosted) setConfidenceSet(true);
 				setConfIdx((i) =>
 					Math.min(
 						CONFIDENCE_STOPS.length - 1,
@@ -872,7 +876,11 @@ function QuestionDockForm({
 				<ConfidenceControl label="Confidence" ariaLabel="Confidence — the probability your selected answer is correct"
 					title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
 					value={CONFIDENCE_STOPS[confIdx]!} disabled={sel.dontKnow}
-					onChange={value => setConfIdx(CONFIDENCE_STOPS.indexOf(value))} />
+					unset={hosted && !confidenceSet}
+					onChange={value => {
+						if (hosted) setConfidenceSet(true);
+						setConfIdx(CONFIDENCE_STOPS.indexOf(value));
+					}} />
 			</div>
 	) : null;
 
@@ -1011,7 +1019,7 @@ function QuestionDockForm({
 	);
 
 	return (
-		<div ref={rootRef} data-testid="question-dock" data-question-layout={columns ? "columns" : "stacked"} className="relative">
+		<div ref={rootRef} data-testid="question-dock" data-question-layout={columns ? "columns" : "stacked"} className={hosted ? "relative study-question" : "relative"}>
 			{/* ONE subtree for both arrangements (identity is what keeps focus,
 			    the Other caret, scroll positions and an active drag across a
 			    layout switch): only classes and attributes change.
@@ -1145,10 +1153,10 @@ function QuestionDockForm({
 						</span>
 						<Button
 							type="submit"
-							disabled={!canSubmit || compactionRunning || preparing}
+							disabled={submitDisabled}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 						>
-							Submit answer
+							{hosted && submitDisabled ? "Pick an answer" : "Submit answer"}
 						</Button>
 					</div>
 				</div>

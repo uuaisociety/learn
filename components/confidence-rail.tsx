@@ -37,6 +37,11 @@ const RAIL_TICK = "color-mix(in oklab, var(--foreground) 35%, transparent)";
 
 /** The rail's paint for a stop value (0–100). */
 export function confidenceRailStyle(value: number): CSSProperties {
+	if (process.env.LH_HOSTED === "1") return {
+		border: "none",
+		backgroundColor: "var(--muted-foreground)",
+		backgroundImage: `linear-gradient(90deg, var(--foreground) ${value}%, transparent ${value}%)`,
+	};
 	const color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] ?? CONFIDENCE_COLORS[2]!;
 	return {
 		backgroundColor: "var(--background)",
@@ -70,22 +75,26 @@ function nearestConfidenceStop(value: number): number {
 
 /** The live rail. The native dock keeps its document keyboard machine; a
  * standalone caller may supply a focused-range keyboard handler instead. */
-export function ConfidenceControl({ label, ariaLabel, title, value, disabled, onChange, onKeyDown }: {
-	label: string; ariaLabel?: string; title?: string; value: number; disabled?: boolean;
+export function ConfidenceControl({ label, ariaLabel, title, value, disabled, unset, onChange, onKeyDown }: {
+	label: string; ariaLabel?: string; title?: string; value: number; disabled?: boolean; unset?: boolean;
 	onChange: (value: number) => void; onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }) {
-	return <div className={QC_CONFIDENCE_ROW}>
+	const hosted = process.env.LH_HOSTED === "1";
+	const description = unset ? "Set how sure you are" : `${value}% sure`;
+	return <div className={cn(QC_CONFIDENCE_ROW, hosted && "study-confidence")} data-unset={unset || undefined}>
 		<span className={cn(QC_CONFIDENCE_LABEL, disabled ? "text-muted-foreground/50" : "text-muted-foreground")}>{label}</span>
 		<div className={cn(QC_CONFIDENCE_TRACK, disabled && "opacity-40")} data-testid="confidence-track">
 			{/* The positioned input follows the rail in DOM order so its thumb paints
 			    above it. The inset is exactly half the thumb's 16px diameter. */}
 			<div aria-hidden data-testid="confidence-rail"
 				className="pointer-events-none absolute top-1/2 left-2 right-2 h-1.5 -translate-y-1/2 rounded-full border border-border"
-				style={confidenceRailStyle(value)} />
+				style={confidenceRailStyle(unset || (hosted && disabled) ? 0 : value)} />
 			<input type="range" min={0} max={100} step={1} value={value} disabled={disabled}
-				aria-label={ariaLabel ?? label} aria-valuetext={`${value} percent`} title={title} data-testid="confidence-slider"
+				aria-label={ariaLabel ?? label} aria-valuetext={hosted ? description : `${value} percent`} title={title} data-testid="confidence-slider"
+				// Pressing the resting thumb can confirm 50 without a native change.
+				onPointerDown={unset ? event => { if (event.button === 0) onChange(value); } : undefined}
 				onChange={event => onChange(nearestConfidenceStop(Number(event.target.value)))} onKeyDown={onKeyDown}
-				style={{ color: CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
+				style={{ color: hosted ? "var(--foreground)" : CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(value)] }}
 				className={cn(
 					"absolute inset-0 h-4 w-full cursor-pointer appearance-none bg-transparent outline-none",
 					"[&::-webkit-slider-runnable-track]:h-4 [&::-webkit-slider-runnable-track]:bg-transparent",
@@ -95,7 +104,7 @@ export function ConfidenceControl({ label, ariaLabel, title, value, disabled, on
 				)} />
 		</div>
 		<span data-testid="confidence-value" className={cn(QC_CONFIDENCE_VALUE, disabled && "text-muted-foreground/50")}>
-			{disabled ? "—" : `${value}%`}
+			{disabled ? "—" : hosted ? description : `${value}%`}
 		</span>
 	</div>;
 }

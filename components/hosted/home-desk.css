@@ -28,16 +28,18 @@ html.uuais .uuais-study {
 	& .desk-side:empty { display: none; }
 	& .desk-map {
 		position: absolute;
-		inset: 0;
+		top: 24px;
+		right: 2%;
 		z-index: -1;
-		width: 100%;
-		height: 100%;
+		width: 42%;
 		pointer-events: none;
-		opacity: .07;
-		/* The map is texture, not content: strongest top-right, gone under the panes' reading line. */
-		mask-image: radial-gradient(ellipse 70% 75% at 88% 12%, #000 0%, #000 30%, transparent 75%);
+		/* Keep even a sparse map in the exposed corner above the panes. */
+		mask-image: radial-gradient(ellipse 78% 92% at 70% 18%, black 45%, transparent 90%);
 		fill: currentColor;
+		fill-opacity: .18;
 		stroke: currentColor;
+		stroke-opacity: .12;
+		stroke-width: 2;
 	}
 	& .desk-start { max-width: 46rem; margin-inline: auto; text-align: center; }
 	& .desk-main:has(.desk-start) { margin-top: auto; }
@@ -147,6 +149,11 @@ html.uuais .uuais-study {
 	& [data-testid="home-mode-switch"] button { font: 500 12px/1 var(--font-ui); letter-spacing: normal; text-transform: none; padding: 7px 10px; }
 	& [data-testid="home-mode-switch"] [aria-pressed="true"] { color: var(--background); background: var(--foreground); }
 	& [data-testid="home-mode-switch"] svg { display: none; }
+}
+@media (min-width: 48rem) {
+	html.uuais .uuais-study .desk-main:has(.desk-grid) + .desk-compose {
+		margin-top: clamp(0px, 12vh - 48px, 96px);
+	}
 }
 @container (min-width: 620px) {
 	html.uuais .desk-compose [data-testid="composer"] .lh-input { padding-right: 160px; }
