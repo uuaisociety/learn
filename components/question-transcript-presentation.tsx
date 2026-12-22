@@ -1,6 +1,6 @@
 "use client";
 
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { useDisclosure } from "@/components/disclosure-store";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
@@ -11,9 +11,10 @@ export const QUESTION_TRANSCRIPT_CARD = "rounded-xl border bg-card text-card-for
 export const QUESTION_NEUTRAL_STATUS_COLOR = "var(--muted-foreground)";
 
 /** The posed content stays readable as Markdown, regardless of the outcome. */
-export function QuestionTranscriptPrompt({ question, details, questionRef, detailsRef }: {
+export function QuestionTranscriptPrompt({ question, details, questionRef, detailsRef, afterQuestion }: {
 	question: string;
 	details?: string;
+	afterQuestion?: ReactNode;
 	questionRef?: Ref<HTMLDivElement>;
 	detailsRef?: Ref<HTMLDivElement>;
 }) {
@@ -21,6 +22,7 @@ export function QuestionTranscriptPrompt({ question, details, questionRef, detai
 		<div ref={questionRef} className="mb-3 font-medium">
 			<ToolContentResponse>{question}</ToolContentResponse>
 		</div>
+		{afterQuestion}
 		{details && <div ref={detailsRef} className="mb-3 text-sm text-muted-foreground">
 			<ToolContentResponse>{details}</ToolContentResponse>
 		</div>}

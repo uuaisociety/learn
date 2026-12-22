@@ -103,7 +103,8 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 		</AppRouterContext.Provider>);
 	});
 	await until("the source line", () => text().includes("Official syllabi from course-atlas: 3 courses at 1 institution, 3 school syllabi."));
-	assert.match(text(), /My courses/);
+	assert.equal(document.querySelector("h1")?.textContent, "My courses");
+	assert.doesNotMatch(text(), /Course selector/);
 	assert.match(text(), /Search for a course you take and choose Add to my courses\./);
 	assert.match(text(), /Course data: course-atlas, CC BY-SA 4\.0; source: UU syllabi\./);
 
@@ -116,9 +117,11 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	await until("the current query's hit", () => /1MA013 · /.test(text()));
 	await click(button(/1MA013 · /));
 	assert.equal(document.activeElement, button(/^← Back$/));
-	await until("the course page", () => /Learning outcomes · 0 of \d+ shown/.test(text()));
-	const total = Number(/Learning outcomes · 0 of (\d+) shown/.exec(text())![1]);
+	await until("the course page", () => /Learning outcomes · 0 of \d+ demonstrated/.test(text()));
+	const total = Number(/Learning outcomes · 0 of (\d+) demonstrated/.exec(text())![1]);
 	assert.ok(total > 0);
+	assert.equal(document.querySelector("h1")?.textContent, "My courses");
+	assert.equal(document.querySelector('[aria-label="Outcomes demonstrated"]')?.getAttribute("aria-valuenow"), "0");
 
 	// A failed mutation must be visible even when the previous state is still loaded.
 	const request = globalThis.fetch;
@@ -157,7 +160,8 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	assert.equal(document.querySelector('[role="menu"]'), null);
 	await click(actions);
 	await click(button("I know this"));
-	await until("the mark", () => text().includes(`Learning outcomes · 1 of ${total} shown`));
+	await until("the mark", () => text().includes(`Learning outcomes · 1 of ${total} demonstrated`));
+	assert.equal(document.querySelector('[aria-label="Outcomes demonstrated"]')?.getAttribute("aria-valuenow"), "1");
 	await click(actions);
 	assert.ok(button("Undo"));
 	await click(actions);
@@ -167,7 +171,7 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	// As in the plugin, the search is kept when going back; clearing it shows My courses.
 	await until("the kept search", () => /1MA013 · /.test(text()));
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "");
-	await until("my course with progress", () => text().includes(`1 of ${total} outcomes shown`));
+	await until("my course with progress", () => text().includes(`1 of ${total} outcomes demonstrated`));
 	await click(button(new RegExp(enrolment[0]!.title)));
 	await until("the course page again", () => text().includes("Remove from my courses"));
 

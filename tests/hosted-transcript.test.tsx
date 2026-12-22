@@ -92,3 +92,39 @@ test("hosted tool activity stays hidden while Thinking and course links remain a
 	</AppearanceProvider>)).document;
 	assert.equal(doc.querySelector("button")?.textContent, "Thinking");
 });
+
+test("hosted student messages keep literal prose in a glass card without the desktop label or rail", async () => {
+	const { Chat } = await import("../components/chat.tsx");
+	const { ServerEventsProvider } = await import("../components/server-events.tsx");
+	const { InteractionLayersProvider } = await import("../components/interaction-layers.tsx");
+	const { PluginsProvider } = await import("../components/plugins.tsx");
+	const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
+	const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime.js");
+	const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
+	const doc = parseHTML(renderToStaticMarkup(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/chat/test">
+		<ServerEventsProvider><PluginsProvider><InteractionLayersProvider>
+			<Chat chatId="test" title="Calculus" kind="teach" initialConfigured initialMessages={[newUserMessage("Why **zero**?")]} />
+		</InteractionLayersProvider></PluginsProvider></ServerEventsProvider>
+	</PathnameContext.Provider></AppRouterContext.Provider>)).document;
+	const row = doc.querySelector('[data-testid="user-message"]')!;
+	assert.equal(row.textContent, "Why **zero**?");
+	assert.match(row.className, /rounded-xl border bg-\(--uuais-glass\)/);
+	assert.doesNotMatch(row.className, /border-l-/);
+});
+
+test("hosted verdicts follow the question, preserve abstentions and never grade an ask", async () => {
+	const { AnsweredCard } = await import("../components/answered-card.tsx");
+	const { buildAnswer, normalizeOptions } = await import("../src/core/question-core.ts");
+	const options = normalizeOptions([{ label: "Zero" }, { label: "One" }]);
+	for (const [kind, value, verdict] of [
+		["quiz", "Zero", "Correct"], ["quiz", "One", "Not quite"], ["quiz", "", "Didn't know"], ["ask", "One", null],
+	] as const) {
+		const answer = buildAnswer({ kind, id: "q", question: "Which number?", mode: "single-select", options, correctIndices: [1],
+			createdAt: new Date().toISOString() }, value ? { values: [value] } : { dontKnow: true });
+		const doc = parseHTML(renderToStaticMarkup(<AnsweredCard answer={answer} />)).document;
+		const card = doc.querySelector('[data-testid="answered-card"]')!;
+		assert.ok(card.textContent?.startsWith("Which number?"));
+		assert.equal(card.querySelector(".study-kind")?.textContent ?? null, verdict);
+		assert.equal(card.querySelector(".study-kind")?.closest(".uppercase") ?? null, null);
+	}
+});

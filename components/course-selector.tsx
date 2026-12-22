@@ -188,7 +188,7 @@ export function CourseSelectorScreen() {
 	return <div data-page-frame="" className="flex h-dvh min-w-0">
 		<div className="flex min-w-0 flex-1 flex-col">
 			<TopBar>
-				<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">Course selector</h1>
+				<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">My courses</h1>
 				<div className="min-w-4 flex-1" aria-hidden="true" />
 			</TopBar>
 			<div ref={scroller} data-hosted-course="" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
@@ -337,9 +337,8 @@ function HitList({ shell, hits }: { shell: Shell; hits: Hit[] }) {
 function MyCourses({ shell }: { shell: Shell }) {
 	const enrolments = shell.state?.progress.enrolments ?? [];
 	return <div>
-		<h2 className={H2}>My courses</h2>
 		{!enrolments.length
-			? <p className="my-4 max-w-xl leading-normal text-muted-foreground">Search for a course you take and choose Add to my courses. Lessons follow its syllabus and track the learning outcomes you've shown.</p>
+			? <p className="my-4 max-w-xl leading-normal text-muted-foreground">Search for a course you take and choose Add to my courses. Lessons follow its syllabus and track the learning outcomes you've demonstrated.</p>
 			: <ul className="flex flex-col gap-0.5">
 				{enrolments.map(e => <li key={e.ref}><MyCourseRow shell={shell} enrolment={e} /></li>)}
 			</ul>}
@@ -361,8 +360,8 @@ function MyCourseRow({ shell, enrolment: e }: { shell: Shell; enrolment: Courses
 		{view === null && <span className={MUTED}>{e.ref}</span>}
 		{view && <span className={MUTED}>{[view.record.code, pick(view.ownerName, "en"), view.term ? `syllabus ${termLabel(view.term, "en")}` : ""].filter(Boolean).join(" · ")}</span>}
 		{view && total > 0 && <span className="mt-1 flex items-center gap-3">
-			<ProgressBar done={shown} total={total} label="Outcomes shown" />
-			<span className={cn(MUTED, "whitespace-nowrap")}>{`${shown} of ${total} outcomes shown`}</span>
+			<ProgressBar done={shown} total={total} label="Outcomes demonstrated" />
+			<span className={cn(MUTED, "whitespace-nowrap")}>{`${shown} of ${total} outcomes demonstrated`}</span>
 		</span>}
 	</button>;
 }
@@ -438,13 +437,13 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 			{uncertain.length > 0 && hasBody(s) && <p className={NOTICE}>{`Some fields were read with less certainty (${uncertain.join(", ")}). Check them against the official syllabus.`}</p>}
 
 			{outcomes.length > 0 && <div>
-				<h2 className={H2}>{`Learning outcomes · ${shownCount} of ${outcomes.length} shown`}</h2>
-				<ProgressBar done={shownCount} total={outcomes.length} label="Outcomes shown" />
+				<h2 className={H2}>{`Learning outcomes · ${shownCount} of ${outcomes.length} demonstrated`}</h2>
+				<ProgressBar done={shownCount} total={outcomes.length} label="Outcomes demonstrated" />
 				<ul className="mt-3 flex flex-col gap-1">
 					{outcomes.map(o => {
 						const mark = marks[o.id];
 						const state = mark?.status === "demonstrated" ? "shown" : mark?.status === "needs_work" ? "work" : "open";
-						const label = state === "shown" ? "Shown" : state === "work" ? "Needs work" : "";
+						const label = state === "shown" ? "Demonstrated" : state === "work" ? "Needs work" : "";
 						return <li key={o.id} className={cn("grid grid-cols-[3rem_1fr_auto] items-baseline gap-2 rounded-lg border-l-[3px] border-transparent px-2 py-1.5 hover:bg-accent max-sm:grid-cols-[2.5rem_1fr]",
 							state === "shown" && "border-success", state === "work" && "border-warning")}>
 							<span className="text-xs font-semibold tabular-nums text-muted-foreground">{o.id}</span>

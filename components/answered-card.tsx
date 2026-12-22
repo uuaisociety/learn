@@ -160,12 +160,11 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 			    card is exactly the stacked one. */}
 			<div className={columns ? "grid" : "contents"} style={columnStyle}>
 			<div ref={questionColRef} className={columns ? "min-w-0 [&>*:last-child]:mb-0" : "contents"}>
-			{process.env.LH_HOSTED === "1" && <QuestionTranscriptPrompt question={answer.questionText} details={parsedDetails} questionRef={questionTextRef} detailsRef={detailsRef} />}
-			<div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+			{process.env.LH_HOSTED !== "1" && <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
 				{/* The tool's OWN name first (owner 2026-10-09): probe-phase
 			    cards label Probe/Recall — the phase boundary visible in the
 			    transcript. No `tool` on old records: kind labels as before. */}
-				{process.env.LH_HOSTED === "1" ? <QuestionKind label={answer.questionType === "predict" ? "Prediction" : label} /> : label}
+				{label}
 				{isQuiz &&
 					(answer.dontKnow ? (
 						<StatusBadge text="Didn't know" color={QUESTION_NEUTRAL_STATUS_COLOR} />
@@ -174,8 +173,12 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 					) : (
 						<StatusBadge text="incorrect" color="var(--lh-error)" />
 					))}
-			</div>
-			{process.env.LH_HOSTED !== "1" && <QuestionTranscriptPrompt question={answer.questionText} details={parsedDetails} questionRef={questionTextRef} detailsRef={detailsRef} />}
+			</div>}
+			<QuestionTranscriptPrompt question={answer.questionText} details={parsedDetails} questionRef={questionTextRef} detailsRef={detailsRef}
+				afterQuestion={process.env.LH_HOSTED === "1" && <div className="flex flex-wrap gap-2 empty:hidden">
+					<QuestionKind label={answer.questionType === "predict" ? "Prediction" : label} />
+					{isQuiz && <span className="study-kind">{answer.dontKnow ? "Didn't know" : answer.correct ? "Correct" : "Not quite"}</span>}
+				</div>} />
 			</div>
 			<div className={columns ? "flex min-w-0 flex-col justify-center" : "contents"}>
 
