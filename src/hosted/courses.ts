@@ -10,10 +10,10 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import {
 	courseForModel,
-	hasBody,
+	kindLabel,
 	parseRef,
 	pick,
-	pickVersion,
+	resolvePlan,
 	refKey,
 	refWithTerm,
 	resolveRef,
@@ -21,8 +21,7 @@ import {
 	schoolTitle,
 	search,
 	tag,
-	TERM,
-	versionTerms,
+	VERSION,
 	type AtlasIndex,
 	type Outcome,
 	type OutcomeStatus,
@@ -31,7 +30,7 @@ import {
 } from "../../plugins/course-selector/src/atlas.ts";
 import { enrolmentText, PRACTICE, PROBER, TEACHER } from "../../plugins/course-selector/src/instructions.ts";
 import type { CourseView, Hit, SchoolView } from "../../plugins/course-selector/src/protocol.ts";
-import type { Enrolment, OutcomeMark, SessionLink } from "../../plugins/course-selector/src/store.ts";
+import { followPlan, readProgress, type Enrolment, type OutcomeMark, type SessionLink } from "../../plugins/course-selector/src/store.ts";
 import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
@@ -46,7 +45,7 @@ export interface CoursesRecord {
 	/** Kept for compatibility with the plugin record. Hosted pages and tools use English. */
 	lang: Lang;
 	enrolments: Enrolment[];
-	/** Keyed by `<ref>@<term>`, then outcome id (LO3). */
+	/** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
 	outcomes: Record<string, Record<string, OutcomeMark>>;
 	/** Session id → the syllabus it is about. */
 	sessions: Record<string, SessionLink>;
@@ -61,7 +60,7 @@ const changed = () => emit("plugin-message", COURSES_EVENT);
 
 export function readCourses(): CoursesRecord {
 	// Older records may still have the desktop plugin's language preference.
-	return { ...emptyCourses(), ...read<Partial<CoursesRecord>>("courses", "0"), lang: "en" };
+	return readProgress({ ...emptyCourses(), ...read<Partial<CoursesRecord>>("courses", "0"), lang: "en" });
 }
 
 /** Read, change and write in one transaction. `change` returns false to write nothing. */
@@ -70,15 +69,6 @@ function update(change: (record: CoursesRecord) => boolean): boolean {
 		const record = readCourses();
 		if (!change(record)) return false;
 		write("courses", "0", record, {}, db);
-		return true;
-	});
-}
-
-function enrol(ref: string, term: string | null, title: string) {
-	update(p => {
-		const existing = p.enrolments.find(e => e.ref === ref);
-		if (existing) Object.assign(existing, { term, title });
-		else p.enrolments.push({ ref, term, title, addedAt: new Date().toISOString() });
 		return true;
 	});
 }
@@ -125,7 +115,7 @@ function linkSession(sessionId: string, link: Omit<SessionLink, "at">): boolean 
 
 const termOrNull = (value: unknown): string | null => {
 	if (value === null || value === undefined || value === "") return null;
-	if (typeof value === "string" && (TERM.test(value) || value === "undated")) return value;
+	if (typeof value === "string" && VERSION.test(value)) return value;
 	throw new CoursesError("Not a term like 2025-HT.");
 };
 const status = (value: unknown): OutcomeStatus | null => {
@@ -153,28 +143,11 @@ async function courseView(r: Ref, lang: Lang, wanted?: string | null): Promise<C
 	const { root, index } = await ready();
 	const found = await readCourse(root, r);
 	if (!found) throw new CoursesError(`The course data has no course ${refKey(r)}.`);
-	const enrolled = wanted ?? r.term ?? readCourses().enrolments.find(e => e.ref === refKey(r))?.term ?? null;
 	const requested = wanted ?? r.term;
-	const version = pickVersion(found.files, lang, requested ?? enrolled);
-	if (requested && version?.term !== requested) throw new CoursesError("That syllabus version is not available.");
-	let syllabus = version ? await readSyllabus(found.dir, version) : null;
-	// A missing English file and a header-only translation both need the original-language note.
-	const untranslated = Boolean(syllabus && (syllabus.lang !== lang || !hasBody(syllabus)));
-	if (version && syllabus?.lang === lang && untranslated) {
-		const originals = found.files.filter(f => f.term === version.term && f.lang !== version.lang);
-		const original = originals.find(f => f.variant === version.variant) ?? originals[0];
-		const other = original ? await readSyllabus(found.dir, original) : null;
-		if (other && hasBody(other)) syllabus = other;
-	}
-	return {
-		ref: refKey(r),
-		record: found.record,
-		ownerName: ownerName(index, r),
-		terms: versionTerms(found.files),
-		term: version?.term ?? null,
-		syllabus,
-		untranslated,
-	};
+	const resolved = await resolvePlan(found.record, found.files, lang, requested ?? readCourses().enrolments.find(e => e.ref === refKey(r))?.term,
+		file => readSyllabus(found.dir, file));
+	if (requested && !resolved.term && found.record.kind === "course") throw new CoursesError("That syllabus version is not available.");
+	return { ref: refKey(r), record: found.record, ownerName: ownerName(index, r), ...resolved };
 }
 
 async function schoolView(r: Ref): Promise<SchoolView> {
@@ -199,6 +172,7 @@ function hits(idx: AtlasIndex, query: string, scope: Scope, owner?: string, limi
 		ownerName: idx.owners[entry.owner]?.name ?? { sv: entry.owner },
 		...(entry.credits !== undefined ? { credits: entry.credits, creditSystem: entry.creditSystem } : {}),
 		...(entry.cycle ? { cycle: entry.cycle } : {}),
+		...(entry.discontinued ? { discontinued: true } : {}),
 		...(entry.syllabi ? { syllabi: entry.syllabi } : {}),
 	}));
 }
@@ -218,7 +192,10 @@ export function outcomeTotals(items: Outcome[] | undefined, marks?: Record<strin
 const outcomeLists = new WeakMap<AtlasIndex, Map<string, Outcome[]>>();
 async function withTotals(index: AtlasIndex | undefined, enrolment: Enrolment, marks: CoursesRecord["outcomes"]) {
 	const ref = parseRef(enrolment.ref);
-	if (!index || !ref || !enrolment.term) return enrolment;
+	if (!index || !ref) return enrolment;
+	const entry = index.entries.find(e => e.ref === enrolment.ref);
+	if (entry && kindLabel(entry.kind)) return { ...enrolment, readOnly: true };
+	if (!enrolment.term) return enrolment;
 	const key = refWithTerm(ref, enrolment.term);
 	let lists = outcomeLists.get(index);
 	if (!lists) outcomeLists.set(index, lists = new Map());
@@ -275,17 +252,30 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			return schoolView(refOf(i.ref));
 		case "enrol": {
 			const view = await courseView(refOf(i.ref), lang, termOrNull(i.term));
-			enrol(view.ref, view.term, pick(view.record.title, lang) || view.syllabus?.title || view.record.code);
+			const existing = readCourses().enrolments.find(e => e.ref === view.ref);
+			if (view.record.kind !== "course") throw new CoursesError("Programmes and course packages are read-only.");
+			if (view.record.discontinued && !existing) throw new CoursesError("This course has been discontinued.");
+			const previous = existing?.term && existing.term !== view.term
+				? await courseView(refOf(view.ref), lang, existing.term) : undefined;
+			const title = pick(view.record.title, lang) || view.syllabus?.title || view.record.code;
+			update(p => {
+				followPlan(p, view, title, previous);
+				return true;
+			});
 			break;
 		}
-		case "unenrol":
-			unenrol(refKey(refOf(i.ref)));
+		case "unenrol": {
+			const ref = refKey(refOf(i.ref));
+			const entry = atlasStatus().atlas?.index.entries.find(e => e.ref === ref);
+			if (entry && kindLabel(entry.kind)) throw new CoursesError("Programmes and course packages are read-only.");
+			unenrol(ref);
 			break;
+		}
 		case "mark": {
 			const r = refOf(i.ref);
 			if (typeof i.id !== "string" || !/^LO\d+$/.test(i.id)) throw new CoursesError("Not a learning outcome id.");
 			const view = await courseView(r, lang, termOrNull(i.term));
-			if (!view.syllabus?.learning_outcomes?.some(outcome => outcome.id === i.id))
+			if (view.record.kind !== "course" || !view.syllabus?.learning_outcomes?.some(outcome => outcome.id === i.id))
 				throw new CoursesError("Not an outcome of this syllabus version.");
 			if (!mark(refWithTerm(r, view.term), i.id, status(i.status), "learner")) return coursesState();
 			break;
@@ -295,7 +285,10 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			// Only this student's own sessions can be linked.
 			if (!ids("chat").includes(sessionId)) throw new CoursesError("Unknown session.");
 			const r = refOf(i.ref);
-			const term = termOrNull(i.term) ?? r.term ?? null;
+			const { index } = await ready();
+			const view = isSchool(index, r) ? null : await courseView(r, lang, termOrNull(i.term));
+			if (view && view.record.kind !== "course") throw new CoursesError("Programmes and course packages are read-only.");
+			const term = view?.term ?? null;
 			if (!linkSession(sessionId, { ref: refKey(r), term, title: String(i.title ?? "").slice(0, 300) })) return coursesState();
 			break;
 		}
@@ -371,7 +364,8 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 						const facts = [
 							pick(h.ownerName, lang),
 							h.credits !== undefined ? `${h.credits} ${h.creditSystem ?? "hp"}` : "",
-							h.syllabi?.length ? `syllabi from ${h.syllabi.join(", ")}` : h.kind.startsWith("school-") ? "" : "no syllabus on file",
+							kindLabel(h.kind), h.discontinued ? "Discontinued" : "",
+							h.syllabi?.length ? `syllabi from ${h.syllabi.join(", ")}` : h.kind !== "course" ? "" : "no syllabus on file",
 						].filter(Boolean);
 						return `- ${pick(h.title, lang)} (${h.code}) ${tag(h.ref)}${mine.has(h.ref) ? " (registered)" : ""}: ${facts.join(" · ")}`;
 					})
@@ -394,14 +388,14 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 			const view = await sessionCourse(r);
 			if (signal?.aborted) throw new Error("Cancelled");
 			const title = pick(view.record.title, lang) || view.syllabus?.title || view.record.code;
-			if (linkSession(context.chatId, { ref: view.ref, term: view.term, title })) changed();
+			if (view.record.kind === "course" && linkSession(context.chatId, { ref: view.ref, term: view.term, title })) changed();
 			return text(
 				courseForModel({
 					ref: r,
 					course: view.record,
 					ownerName: pick(view.ownerName, lang),
 					syllabus: view.syllabus,
-					terms: view.terms,
+					terms: view.terms, term: view.term, plans: view.plans, fallback: view.fallback, originalUrl: view.originalUrl,
 					marks: marksFor(view.ref, view.term),
 					lang,
 					untranslated: view.untranslated,
@@ -445,7 +439,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 			if (!r || isSchool(index, r)) throw new Error("Outcomes are recorded for university courses; pass a course reference.");
 			const view = await sessionCourse(r);
 			const outcome = view.syllabus?.learning_outcomes?.find(o => o.id === params.outcome);
-			if (!outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
+			if (view.record.kind !== "course" || !outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
 			mark(refWithTerm(r, view.term), outcome.id, params.status, "tutor", context.chatId);
 			changed();
 			const marks = marksFor(view.ref, view.term);

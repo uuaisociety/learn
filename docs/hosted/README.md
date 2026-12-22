@@ -68,6 +68,9 @@ The [upload quota](../../src/hosted/quota.ts) counts derived Markdown and stored
 ## Student experience
 
 - **Course selector** opens at `/courses` or through `/?setup=course`. The [native integration](../../plugins/course-selector/README.md) shares an in-memory syllabus index. Enrolments, outcome progress and session links live in the student's encrypted `courses:0` record. Lessons use the same four `atlas_*` tools and shared instructions before adding student-specific context.
+  - Course pages show the catalogue description and the plan in force unless the student already follows a version. The selector includes upcoming plans and same-term amendments. Switching keeps marks on matching outcomes. Existing lessons keep their original plan.
+  - English sections are supplemented with labelled Swedish originals. Unsplit outcome text is readable without tracking.
+  - Programmes and packages are read-only catalogue pages. Discontinued courses stay searchable and open to existing students. New enrolments are blocked.
 - **Tutorial** opens at `/tutorial` or through `/?setup=tutorial`. The [browser transport](../../components/tutorial/transport.ts) simulates lessons, uploads and map changes without calling AI or saving practice work. Feedback still reaches the gateway. Finishing or skipping clears the saved step and offers a lesson for the most recently added course. With no course, `course=choose` leads to Course selector. Otherwise the student returns home.
 - **Sidebar** shows expiry warnings and **Keep** beside sessions. The row menu exports Markdown. **AI allowance** reads `GET /gw/api/ai-keys/usage`. **Feedback** sends a message to `POST /gw/api/feedback`. Page and browser context are opt-in. The app replaces chat IDs in the page path and omits the query string.
 - **Settings → Account** links to `/gw/settings` for account and key management and offers a ZIP of the student's data.

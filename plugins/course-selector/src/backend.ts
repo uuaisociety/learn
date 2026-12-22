@@ -9,10 +9,10 @@ import type { PluginBackendContext, PluginToolContext } from "learnharness-plugi
 import { Type } from "typebox";
 import {
   courseForModel,
-  hasBody,
+  kindLabel,
   parseRef,
   pick,
-  pickVersion,
+  resolvePlan,
   refKey,
   refWithTerm,
   resolveRef,
@@ -20,8 +20,7 @@ import {
   schoolTitle,
   search,
   tag,
-  TERM,
-  versionTerms,
+  VERSION,
   type AtlasIndex,
   type OutcomeStatus,
   type Ref,
@@ -50,7 +49,7 @@ const input = (value: unknown): Record<string, unknown> =>
 const text = (value: string, details: unknown = {}) => ({ content: [{ type: "text" as const, text: value }], details });
 const termOrNull = (value: unknown): string | null => {
   if (value === null || value === undefined || value === "") return null;
-  if (typeof value === "string" && (TERM.test(value) || value === "undated")) return value;
+  if (typeof value === "string" && VERSION.test(value)) return value;
   throw new Error("Not a term like 2025-HT.");
 };
 const status = (value: unknown): OutcomeStatus | null => {
@@ -167,25 +166,11 @@ export function activate(ctx: PluginBackendContext) {
     const { snap, idx } = await ready();
     const found = await readCourse(snap.root, r);
     if (!found) throw new Error(`The course data has no course ${refKey(r)}.`);
-    const version = pickVersion(found.files, settings.lang, wanted ?? r.term ?? enrolmentTerm(refKey(r)));
-    let syllabus = version ? await readSyllabus(snap.root, r, version) : null;
-    // An untranslated version has only the header: show the original of the same term.
-    const untranslated = Boolean(version && syllabus && syllabus.lang === settings.lang && !hasBody(syllabus));
-    if (version && untranslated) {
-      const originals = found.files.filter((f) => f.term === version.term && f.lang !== version.lang);
-      const original = originals.find((f) => f.variant === version.variant) ?? originals[0];
-      const other = original ? await readSyllabus(snap.root, r, original) : null;
-      if (other && hasBody(other)) syllabus = other;
-    }
-    return {
-      ref: refKey(r),
-      record: found.record,
-      ownerName: ownerName(idx, r),
-      terms: versionTerms(found.files),
-      term: version?.term ?? null,
-      syllabus,
-      untranslated,
-    };
+    const requested = wanted ?? r.term;
+    const resolved = await resolvePlan(found.record, found.files, settings.lang, requested ?? enrolmentTerm(refKey(r)),
+      file => readSyllabus(snap.root, r, file));
+    if (requested && !resolved.term && found.record.kind === "course") throw new Error("That syllabus version is not available.");
+    return { ref: refKey(r), record: found.record, ownerName: ownerName(idx, r), ...resolved };
   }
 
   async function schoolView(r: Ref): Promise<SchoolView> {
@@ -212,6 +197,7 @@ export function activate(ctx: PluginBackendContext) {
       ownerName: idx.owners[entry.owner]?.name ?? { sv: entry.owner },
       ...(entry.credits !== undefined ? { credits: entry.credits, creditSystem: entry.creditSystem } : {}),
       ...(entry.cycle ? { cycle: entry.cycle } : {}),
+      ...(entry.discontinued ? { discontinued: true } : {}),
       ...(entry.syllabi ? { syllabi: entry.syllabi } : {}),
     }));
   }
@@ -271,27 +257,40 @@ export function activate(ctx: PluginBackendContext) {
     const i = input(raw);
     const r = refOf(i.ref);
     const view = await courseView(r, termOrNull(i.term));
-    store.enrol(view.ref, termOrNull(i.term), pick(view.record.title, settings.lang) || view.syllabus?.title || view.record.code);
+    const existing = store.progress().enrolments.find(e => e.ref === view.ref);
+    if (view.record.kind !== "course") throw new Error("Programmes and course packages are read-only.");
+    if (view.record.discontinued && !existing) throw new Error("This course has been discontinued.");
+    const previous = existing?.term && existing.term !== view.term
+      ? await courseView(refOf(view.ref), existing.term) : undefined;
+    const title = pick(view.record.title, settings.lang) || view.syllabus?.title || view.record.code;
+    store.enrol(view, title, previous);
     changed();
     return state();
   });
   ctx.handle("unenrol", (raw) => {
-    store.unenrol(refKey(refOf(input(raw).ref)));
+    const ref = refKey(refOf(input(raw).ref));
+    const entry = index?.entries.find(e => e.ref === ref);
+    if (entry && kindLabel(entry.kind)) throw new Error("Programmes and course packages are read-only.");
+    store.unenrol(ref);
     changed();
     return state();
   });
-  ctx.handle("mark", (raw) => {
+  ctx.handle("mark", async (raw) => {
     const i = input(raw);
     const r = refOf(i.ref);
-    const term = termOrNull(i.term);
+    const view = await courseView(r, termOrNull(i.term));
     if (typeof i.id !== "string" || !/^LO\d+$/.test(i.id)) throw new Error("Not a learning outcome id.");
-    if (store.mark(refWithTerm(r, term), i.id, status(i.status), "learner")) changed();
+    if (view.record.kind !== "course" || !view.syllabus?.learning_outcomes?.some(o => o.id === i.id)) throw new Error("Not an outcome of this syllabus version.");
+    if (store.mark(refWithTerm(r, view.term), i.id, status(i.status), "learner")) changed();
     return state();
   });
-  ctx.handle("linkSession", (raw) => {
+  ctx.handle("linkSession", async (raw) => {
     const i = input(raw);
     const r = refOf(i.ref);
-    if (store.linkSession(String(i.sessionId ?? ""), { ref: refKey(r), term: termOrNull(i.term), title: String(i.title ?? "") })) changed();
+    const { idx } = await ready();
+    const view = isSchool(idx, r) ? null : await courseView(r, termOrNull(i.term));
+    if (view && view.record.kind !== "course") throw new Error("Programmes and course packages are read-only.");
+    if (store.linkSession(String(i.sessionId ?? ""), { ref: refKey(r), term: view?.term ?? null, title: String(i.title ?? "") })) changed();
     return state();
   });
   ctx.handle("saveSettings", async (raw) => {
@@ -355,7 +354,8 @@ export function activate(ctx: PluginBackendContext) {
               const facts = [
                 pick(h.ownerName, settings.lang),
                 h.credits !== undefined ? `${h.credits} ${h.creditSystem ?? "hp"}` : "",
-                h.syllabi?.length ? `syllabi from ${h.syllabi.join(", ")}` : h.kind.startsWith("school-") ? "" : "no syllabus on file",
+                kindLabel(h.kind), h.discontinued ? "Discontinued" : "",
+                h.syllabi?.length ? `syllabi from ${h.syllabi.join(", ")}` : h.kind !== "course" ? "" : "no syllabus on file",
               ].filter(Boolean);
               return `- ${pick(h.title, settings.lang)} (${h.code}) ${tag(h.ref)}${mine.has(h.ref) ? " (registered)" : ""}: ${facts.join(" · ")}`;
             })
@@ -375,17 +375,18 @@ export function activate(ctx: PluginBackendContext) {
         const r = resolveRef(idx, params.ref);
         if (!r) throw new Error(`No unique course matches “${params.ref}”; search with atlas_find_courses.`);
         if (isSchool(idx, r)) throw new Error("That is a school syllabus; use atlas_read_school_syllabus.");
-        const view = await courseView(r);
+        const linked = store.progress().sessions[context.chatId];
+        const view = await courseView(r, r.term ?? (linked?.ref === refKey(r) ? linked.term : undefined));
         if (signal?.aborted || ctx.signal.aborted) throw new Error("Cancelled");
         const title = pick(view.record.title, settings.lang) || view.syllabus?.title || view.record.code;
-        if (store.linkSession(context.chatId, { ref: view.ref, term: view.term, title })) notify();
+        if (view.record.kind === "course" && store.linkSession(context.chatId, { ref: view.ref, term: view.term, title })) notify();
         return text(
           courseForModel({
             ref: r,
             course: view.record,
             ownerName: pick(view.ownerName, settings.lang),
             syllabus: view.syllabus,
-            terms: view.terms,
+            terms: view.terms, term: view.term, plans: view.plans, fallback: view.fallback, originalUrl: view.originalUrl,
             marks: marksFor(view.ref, view.term),
             lang: settings.lang,
             untranslated: view.untranslated,
@@ -430,7 +431,7 @@ export function activate(ctx: PluginBackendContext) {
         const linked = store.progress().sessions[context.chatId];
         const view = await courseView(r, r.term ?? (linked?.ref === refKey(r) ? linked.term : undefined));
         const outcome = view.syllabus?.learning_outcomes?.find((o) => o.id === params.outcome);
-        if (!outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
+        if (view.record.kind !== "course" || !outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
         store.mark(refWithTerm(r, view.term), outcome.id, params.status, "tutor", context.chatId);
         changed();
         const marks = marksFor(view.ref, view.term);

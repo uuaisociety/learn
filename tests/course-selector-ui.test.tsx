@@ -108,6 +108,16 @@ it("searches, adds a course, marks an outcome, starts a linked lesson, in Englis
 	assert.match(text(), /Search for a course you take and choose Add to my courses\./);
 	assert.match(text(), /Course data: course-atlas, CC BY-SA 4\.0; source: UU syllabi\./);
 
+	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "TKT2Y");
+	await until("programme result", () => text().includes("TKT2Y"));
+	await click(button(/TKT2Y/));
+	await until("programme page", () => text().includes("The course list is coming."));
+	assert.match(text(), /Programme/);
+	assert.ok(document.querySelector('a[href*="uu.se"]'));
+	assert.doesNotMatch(text(), /Study|Practise|Start here|Add to my courses/);
+	await click(button(/^← Back$/));
+	await until("search", () => !!document.querySelector('input[type="search"]'));
+
 	await change(document.querySelector<HTMLInputElement>('input[type="search"]')!, "envariabel");
 	await until("a search hit", () => /1MA013 · /.test(text()));
 	const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;

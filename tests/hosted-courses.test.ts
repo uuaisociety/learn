@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { strFromU8, unzipSync } from "fflate";
 
+const checkout = process.env.UUAIS_ATLAS_DIR;
 const root = mkdtempSync(join(tmpdir(), "lh-hosted-courses-"));
 const gatewayKey = randomBytes(32);
 const appKey = randomBytes(32);
@@ -305,6 +306,78 @@ test("atlas status follows its configured root and programme syllabi load beside
 		assert.equal(programme.status, 200);
 		assert.equal(programme.body.syllabus.title, "Programme syllabus");
 	} finally {
+		process.env.UUAIS_ATLAS_DIR = original;
+		await atlas();
+	}
+});
+
+test("programmes, packages and discontinued courses remain searchable without allowing new enrolment", async () => {
+	const original = process.env.UUAIS_ATLAS_DIR!;
+	const sample = join(root, "catalogue");
+	const base = join(sample, "data/se/uu");
+	const student = await as("alice", readCourses);
+	try {
+		mkdirSync(base, { recursive: true });
+		writeFileSync(join(base, "institution.yaml"), "name: {en: UU}");
+		for (const kind of ["program", "package", "course"]) {
+			const dir = join(base, kind === "course" ? "courses" : "programs", kind);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, kind === "course" ? "course.yaml" : "program.yaml"), JSON.stringify({
+				code: kind, kind, title: { en: kind }, discontinued: kind === "course",
+			}));
+		}
+		process.env.UUAIS_ATLAS_DIR = sample;
+		for (const kind of ["program", "package", "course"]) {
+			const ref = "se/uu/" + kind;
+			const hit = (await call("alice", "search", { query: kind })).body[0];
+			assert.equal(hit.kind, kind);
+			if (kind === "course") assert.equal(hit.discontinued, true);
+			assert.equal((await call("alice", "enrol", { ref })).status, 400);
+			assert.equal((await call("alice", "course", { ref })).body.record.kind, kind);
+		}
+		await as("alice", () => write("courses", "0", { ...student, enrolments: ["program", "package", "course"].map(code => ({
+			ref: "se/uu/" + code, title: code, term: null, addedAt: "2025-01-01",
+		})) }));
+		const state = (await call("alice", "state")).body;
+		assert.equal(state.progress.enrolments.filter((e: { readOnly?: boolean }) => e.readOnly).length, 2);
+		assert.equal((await call("alice", "unenrol", { ref: "se/uu/program" })).status, 400);
+		assert.equal((await call("alice", "enrol", { ref: "se/uu/course" })).status, 200);
+	} finally {
+		await as("alice", () => write("courses", "0", student));
+		process.env.UUAIS_ATLAS_DIR = original;
+		await atlas();
+	}
+});
+
+test("Stage A hosted reader preserves a legacy plan through a same-term switch and tutor session", { skip: !checkout }, async () => {
+	const original = process.env.UUAIS_ATLAS_DIR!;
+	const student = await as("alice", readCourses);
+	const ref = "se/uu/5AK250";
+	const term = "2026-HT";
+	const amended = term + ".v2";
+	const chatId = await as("alice", () => chatStore.createChat("Amendments").id);
+	try {
+		process.env.UUAIS_ATLAS_DIR = checkout;
+		assert.equal((await call("alice", "course", { ref })).body.term, amended);
+		const old = { ref, term, title: "Classics" };
+		await as("alice", () => write("courses", "0", { ...student, enrolments: [old], sessions: { [chatId]: old },
+			outcomes: { [ref + "@" + term]: { LO1: { status: "demonstrated" } } } }));
+		assert.equal((await call("alice", "course", { ref })).body.term, term);
+		const result = (await call("alice", "enrol", { ref, term: amended })).body.progress;
+		assert.equal(result.enrolments[0].variant, 2);
+		assert.equal(result.outcomes[ref + "@" + amended].LO1.status, "demonstrated");
+		await as("alice", async () => {
+			assert.equal(readCourses().sessions[chatId]?.variant, 1);
+			const tool = hostedCourseContributions({ chatId, agent: "teacher" }, []).tools.find(t => t.name === "atlas_read_course")!;
+			const answer = await tool.execute("read", { ref });
+			assert.match((answer.content[0] as { text: string }).text, /Autumn 2026 · Older/);
+		});
+		await call("alice", "mark", { ref, term: amended, id: "LO1", status: "needs_work" });
+		const back = (await call("alice", "enrol", old)).body.progress;
+		assert.equal(back.outcomes[ref + "@" + term].LO1.status, "demonstrated");
+		assert.equal(back.outcomes[ref + "@" + amended].LO1.status, "needs_work");
+	} finally {
+		await as("alice", () => write("courses", "0", student));
 		process.env.UUAIS_ATLAS_DIR = original;
 		await atlas();
 	}

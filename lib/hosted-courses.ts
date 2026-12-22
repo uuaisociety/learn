@@ -16,8 +16,8 @@ export interface OutcomeTotals {
 export interface CoursesState {
 	lang: CoursesLang;
 	progress: {
-		enrolments: (Enrolment & { totals?: OutcomeTotals })[];
-		/** Keyed by `<ref>@<term>`, then outcome id (LO3). */
+		enrolments: (Enrolment & { readOnly?: boolean; totals?: OutcomeTotals })[];
+		/** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
 		outcomes: Record<string, Record<string, OutcomeMark>>;
 	};
 	source: { label: string; counts: { courses: number; programmes: number; school: number; institutions: number } } | null;

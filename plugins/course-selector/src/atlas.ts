@@ -19,8 +19,15 @@ export interface CourseRecord {
   description?: LangMap;
   eligibility?: LangMap;
   urls?: LangMap;
+  published_syllabi?: {
+    id: string;
+    valid_from: string;
+    variant: number;
+    languages: Record<string, { status: "fetched"; available: boolean } | { status: "failed"; reason: string } | { status: "not_fetched" }>;
+  }[];
   offerings?: { first_seen?: string; last_seen?: string; only_in_program?: boolean; languages?: string[] };
   syllabi?: string[];
+  discontinued?: boolean;
 }
 
 export interface RequirementLeaf {
@@ -102,13 +109,13 @@ export interface Ref {
   code: string;
   term?: string;
 }
-const REF = /^([a-z]{2})\/([a-z0-9][a-z0-9_-]{0,40})\/([\p{L}\p{N}][\p{L}\p{N}_-]{0,30})(?:@(\d{4}-(?:VT|HT)|undated))?$/u;
+const REF = /^([a-z]{2})\/([a-z0-9][a-z0-9_-]{0,40})\/([\p{L}\p{N}][\p{L}\p{N}_-]{0,30})(?:@([^@]+))?$/u;
 export const TERM = /^\d{4}-(?:VT|HT)$/;
 
 export function parseRef(value: unknown): Ref | null {
   if (typeof value !== "string") return null;
   const m = REF.exec(value.trim().replace(/^\[?atlas:/, "").replace(/\]$/, ""));
-  if (!m) return null;
+  if (!m || (m[4] && !VERSION.test(m[4]))) return null;
   return { country: m[1]!, owner: m[2]!, code: m[3]!, ...(m[4] ? { term: m[4] } : {}) };
 }
 export const refKey = (r: Ref) => `${r.country}/${r.owner}/${r.code}`;
@@ -121,10 +128,16 @@ export function termOf(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth() < 6 ? "VT" : "HT"}`;
 }
 export function termSortKey(term: string): number {
+  term = term.split(".")[0]!;
   if (!TERM.test(term)) return 0;
   return Number(term.slice(0, 4)) * 2 + (term.endsWith("HT") ? 1 : 0);
 }
 export function termLabel(term: string, lang: string): string {
+  const variant = variantOf(term);
+  if (variant > 1) {
+    const amended = lang === "sv" ? "ändrad" : "amended";
+    return `${termLabel(term.split(".")[0]!, lang)} (${amended}${variant > 2 ? " " + (variant - 1) : ""})`;
+  }
   if (!TERM.test(term)) return lang === "sv" ? "odaterad" : "undated";
   const year = term.slice(0, 4);
   if (lang === "sv") return `${term.endsWith("HT") ? "hösten" : "våren"} ${year}`;
@@ -150,23 +163,116 @@ export function parseVersionFiles(names: string[]): VersionFile[] {
   return out.sort((a, b) => termSortKey(b.term) - termSortKey(a.term) || b.variant - a.variant || a.lang.localeCompare(b.lang));
 }
 
-/** Distinct terms, newest first. */
-export const versionTerms = (files: VersionFile[]) => [...new Set(files.map((f) => f.term))];
+/** The filename stem is the durable version key. A legacy bare term always
+ * identifies the original, even after an amendment is published. */
+export const VERSION = /^(?:\d{4}-(?:VT|HT)|undated)(?:\.v(?:[2-9]|[1-9]\d+))?$/;
+export const versionKey = (term: string, variant = 1) => variant === 1 ? term : `${term}.v${variant}`;
+export const variantOf = (key: string) => Number(key.split(".v")[1] ?? 1);
 
-/**
- * The syllabus file to read: the wanted term if given, else the newest version already
- * in force today (a later one decided for next term does not apply yet), else the
- * newest. Within a term the latest variant wins; `lang` is preferred, any other accepted.
- */
-export function pickVersion(files: VersionFile[], lang: string, wanted?: string | null, today = new Date()): VersionFile | null {
-  if (!files.length) return null;
-  let term = wanted && files.some((f) => f.term === wanted) ? wanted : null;
-  if (!term) {
-    const now = termSortKey(termOf(today));
-    term = versionTerms(files).find((t) => t !== "undated" && termSortKey(t) <= now) ?? versionTerms(files)[0]!;
+export interface Plan {
+  key: string;
+  status: "Current" | "Older" | "Upcoming" | "Undated";
+  available: boolean;
+}
+
+export function planVersions(course: Pick<CourseRecord, "published_syllabi">, files: VersionFile[], today = new Date()): Plan[] {
+  const local = new Set(files.map(f => versionKey(f.term, f.variant)));
+  const available = new Set(files.filter(f => {
+    const listing = course.published_syllabi?.find(p => p.valid_from === f.term && p.variant === f.variant);
+    const language = listing?.languages[f.lang];
+    return !language || (language.status === "fetched" && language.available);
+  }).map(f => versionKey(f.term, f.variant)));
+  const listed = new Set(course.published_syllabi?.map(p => versionKey(p.valid_from, p.variant)) ?? local);
+  const keys = [...new Set([...listed, ...local])].sort((a, b) =>
+    termSortKey(b) - termSortKey(a) || variantOf(b) - variantOf(a));
+  const now = termSortKey(termOf(today));
+  const current = keys.find(k => listed.has(k) && termSortKey(k) > 0 && termSortKey(k) <= now);
+  return keys.map(key => ({
+    key, available: available.has(key),
+    status: !termSortKey(key) ? "Undated" : key === current ? "Current"
+      : listed.has(key) && termSortKey(key) > now ? "Upcoming" : "Older",
+  }));
+}
+
+export function planLabel(key: string, lang: string): string {
+  const text = termLabel(key, lang);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function statusLabel(status: Plan["status"], lang: string) {
+  return lang === "sv" ? { Current: "Gällande", Older: "Äldre", Upcoming: "Kommande", Undated: "Odaterad" }[status] : status;
+}
+
+export function kindLabel(kind: EntryKind, lang = "en") {
+  if (kind === "program") return lang === "sv" ? "Program" : "Programme";
+  if (kind === "package") return lang === "sv" ? "Kurspaket" : "Course package";
+  return "";
+}
+
+export function catalogueText(map: LangMap | undefined, lang: string) {
+  const text = pick(map, lang);
+  return lang === "en" && !map?.en?.trim() && map?.sv ? `Swedish original\n\n${text}` : text;
+}
+
+function selectPlan(plans: Plan[], wanted?: string | null) {
+  if (wanted) return plans.find(p => p.key === wanted);
+  const current = plans.find(p => p.status === "Current");
+  if (current) return current;
+  // With no plan in force, preview the nearest upcoming term's latest amendment.
+  const next = plans.findLast(p => p.status === "Upcoming");
+  if (!next) return plans[0];
+  return plans.find(p => p.status === "Upcoming" && termSortKey(p.key) === termSortKey(next.key));
+}
+
+/** Never mix languages across amendments. Preserve translated sections even
+ * when assessment is the only body text the publisher translated. */
+export async function resolvePlan(course: CourseRecord, files: VersionFile[], lang: string,
+  wanted: string | null | undefined, read: (file: VersionFile) => Promise<SyllabusRecord>, today = new Date()) {
+  const plans = planVersions(course, files, today);
+  const plan = selectPlan(plans, wanted);
+  const term = plan?.key ?? null;
+  const versions = files.filter(f => versionKey(f.term, f.variant) === term);
+  const preferred = versions.find(f => f.lang === lang);
+  const original = versions.find(f => f.lang === "sv") ?? (preferred ? undefined : versions[0]);
+  const primary = preferred ? await read(preferred) : null;
+  const other = original && original !== preferred ? await read(original) : null;
+  const language = course.published_syllabi?.find(p => versionKey(p.valid_from, p.variant) === term)?.languages[lang];
+  const untranslated = Boolean((other && !primary) || primary?.extraction?.status === "untranslated"
+    || (language?.status === "fetched" && !language.available));
+  const fallback: string[] = [];
+  let syllabus = primary ?? other;
+  if (other?.lang === "sv" && lang === "en") {
+    const translated = untranslated ? undefined : primary;
+    const sections = { ...translated?.sections };
+    const originalOutcomes = !translated?.learning_outcomes?.length && !sections.learning_outcomes?.trim();
+    const entry = primary?.prerequisites?.text || primary?.sections?.entry_requirements;
+    const prerequisites = entry ? primary?.prerequisites ?? { text: entry }
+      : other.prerequisites ?? (other.sections?.entry_requirements ? { text: other.sections.entry_requirements } : undefined);
+    if (!entry && prerequisites) fallback.push("entry_requirements");
+    for (const [key, value] of Object.entries(other.sections ?? {})) {
+      if (key === "entry_requirements" || (key === "learning_outcomes" && !originalOutcomes)) continue;
+      if (!sections[key]?.trim() && value?.trim()) {
+        sections[key] = value;
+        fallback.push(key);
+      }
+    }
+    if (originalOutcomes && other.learning_outcomes?.length) fallback.push("learning_outcomes");
+    const modules = translated?.modules?.length ? translated.modules : other.modules;
+    if (modules?.length && modules === other.modules) fallback.push("modules");
+    syllabus = { ...(translated ?? other), sections, modules, prerequisites,
+      learning_outcomes: originalOutcomes ? other.learning_outcomes : translated?.learning_outcomes };
   }
-  const inTerm = files.filter((f) => f.term === term);
-  return inTerm.find((f) => f.lang === lang) ?? inTerm[0] ?? null;
+  if (syllabus && !syllabus.prerequisites?.text && syllabus.sections?.entry_requirements)
+    syllabus = { ...syllabus, prerequisites: { text: syllabus.sections.entry_requirements } };
+  return { plans, terms: plans.map(p => p.key), term, syllabus, untranslated,
+    fallback: [...new Set(fallback)], originalUrl: fallback.length ? other?.source?.url : undefined };
+}
+
+/** File-only callers use the same selection and exact amendment matching. */
+export function pickVersion(files: VersionFile[], lang: string, wanted?: string | null, today = new Date()): VersionFile | null {
+  const key = selectPlan(planVersions({}, files, today), wanted)?.key;
+  const matching = files.filter(f => versionKey(f.term, f.variant) === key);
+  return matching.find(f => f.lang === lang) ?? matching[0] ?? null;
 }
 
 // ── Index ───────────────────────────────────────────────────────────────────────
@@ -182,6 +288,7 @@ export interface IndexEntry {
   creditSystem?: string;
   cycle?: string;
   syllabi?: string[];
+  discontinued?: boolean;
   lastSeen?: string;
   schoolTypes?: string[];
   validTo?: string;
@@ -189,12 +296,12 @@ export interface IndexEntry {
   haystack: string;
 }
 export interface AtlasIndex {
-  version: 1;
+  version: 2;
   revision: string;
   owners: Record<string, { name: LangMap; national: boolean }>;
   entries: IndexEntry[];
 }
-export const INDEX_VERSION = 1;
+export const INDEX_VERSION = 2;
 
 /** Lower case without diacritics, so "overforing" finds "överföring". */
 export function fold(text: string): string {
@@ -252,16 +359,17 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function resolveRef(index: AtlasIndex, value: string): Ref | null {
   const direct = parseRef(value);
   if (direct) return direct;
-  const [code, term] = value.trim().split("@");
+  const [code, term, extra] = value.trim().split("@");
+  if (extra !== undefined || term === "") return null;
   const matches = index.entries.filter((e) => fold(e.code) === fold(code ?? ""));
   if (matches.length !== 1) return null;
   const r = parseRef(matches[0]!.ref);
-  return r && term && (TERM.test(term) || term === "undated") ? { ...r, term } : r;
+  return term ? parseRef(matches[0]!.ref + "@" + term) : r;
 }
 
 // ── Presentation ────────────────────────────────────────────────────────────────
 
-export const pick = (m: LangMap | undefined, lang: string): string => (m ? m[lang] ?? m.sv ?? m.en ?? Object.values(m)[0] ?? "" : "");
+export const pick = (m: LangMap | undefined, lang: string): string => (m ? [m[lang], m.sv, m.en, ...Object.values(m)].find(v => v?.trim()) ?? "" : "");
 
 const CYCLE: Record<string, [string, string]> = {
   first: ["grundnivå", "first cycle"],
@@ -340,7 +448,7 @@ export function uncertainFields(s: SyllabusRecord): string[] {
  */
 export function hasBody(s: SyllabusRecord): boolean {
   if (s.extraction?.status === "untranslated") return false;
-  return Boolean(s.learning_outcomes?.length || s.sections?.content || s.sections?.assessment);
+  return Boolean(s.learning_outcomes?.length || s.sections?.content?.trim() || s.sections?.learning_outcomes?.trim());
 }
 
 const LANGUAGE: Record<string, string> = { sv: "Swedish", en: "English" };
@@ -363,6 +471,10 @@ export function courseForModel(args: {
   ownerName: string;
   syllabus: SyllabusRecord | null;
   terms: string[];
+  plans?: Plan[];
+  term?: string | null;
+  fallback?: string[];
+  originalUrl?: string;
   marks: Record<string, { status: OutcomeStatus }>;
   lang: string;
   /** True when the learner's language version of this syllabus has no body. */
@@ -371,7 +483,7 @@ export function courseForModel(args: {
 }): string {
   const { course, syllabus, lang } = args;
   const title = pick(course.title, lang) || syllabus?.title || course.code;
-  const term = syllabus?.valid_from;
+  const term = args.term ?? (syllabus?.valid_from ? versionKey(syllabus.valid_from, syllabus.variant) : undefined);
   const lines = [`# ${title} (${course.code}), ${args.ownerName}`];
   const facts = [
     syllabus?.credits ?? course.credits?.value ? `${syllabus?.credits ?? course.credits?.value} ${course.credits?.system ?? "hp"}` : "",
@@ -381,11 +493,18 @@ export function courseForModel(args: {
   ].filter(Boolean);
   if (facts.length) lines.push(facts.join(" · "));
   lines.push(`Reference: ${tag(refWithTerm(args.ref, term))}`);
-  if (!syllabus) {
-    lines.push("", "No syllabus is on file for this course yet; only catalogue facts are available.");
-    const description = pick(course.description, lang);
-    if (description) lines.push("", description);
-    const eligibility = pick(course.eligibility, lang);
+  const kind = kindLabel(course.kind);
+  if (kind) lines.push(kind + ". Catalogue information only. The course list is coming.");
+  if (course.discontinued) lines.push("Discontinued");
+  if (term) {
+    const plan = args.plans?.find(p => p.key === term);
+    lines.push(`Course plan: ${planLabel(term, "en")}${plan ? " · " + plan.status : ""}.`);
+  }
+  const description = catalogueText(course.description, lang);
+  if (description) lines.push("", "## Description", description);
+  if (!syllabus || kind) {
+    if (!kind) lines.push("", "No syllabus is on file for this course plan. Only catalogue facts are available.");
+    const eligibility = catalogueText(course.eligibility, lang);
     if (eligibility) lines.push("", "## Entry requirements", eligibility);
     if (course.urls) lines.push("", `Official page: ${pick(course.urls, lang)}`);
     return lines.join("\n");
@@ -397,6 +516,8 @@ export function courseForModel(args: {
         : `Note: this syllabus has not been translated into ${languageName(lang)}, and its original is not in the course data yet: only the header facts below are known. The official syllabus is at ${syllabus.source.url}.`,
     );
   }
+  if (args.fallback?.length) lines.push("Swedish original: " + args.fallback.map(k => k.replaceAll("_", " ")).join(", ") + ".");
+  if (args.originalUrl && args.originalUrl !== syllabus.source.url) lines.push("Swedish source: " + args.originalUrl);
   const others = args.terms.filter((t) => t !== term);
   lines.push(
     `Syllabus valid from ${term ? termLabel(term, "en") : "an unknown date"}${syllabus.decision?.on ? `, decided ${syllabus.decision.on}` : ""}.` +
@@ -412,6 +533,8 @@ export function courseForModel(args: {
       lines.push(`- ${o.id}${o.category ? ` (${o.category})` : ""}: ${o.text}${status}`);
     }
   }
+  if (!outcomes.length && syllabus.sections?.learning_outcomes)
+    lines.push("", "## Learning outcomes (original text, not tracked)", syllabus.sections.learning_outcomes);
   const modules = moduleLines(syllabus.modules);
   if (modules.length) lines.push("", "## Examination parts", ...modules);
   if (syllabus.prerequisites?.text) {

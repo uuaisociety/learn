@@ -1,5 +1,5 @@
 /** Shapes exchanged between the frontend and the backend through ctx.call. */
-import type { CourseRecord, EntryKind, LangMap, SchoolRecord, Scope, SyllabusRecord } from "./atlas.ts";
+import type { CourseRecord, Plan, EntryKind, LangMap, SchoolRecord, Scope, SyllabusRecord } from "./atlas.ts";
 import type { Progress, Settings } from "./store.ts";
 
 export interface SourceInfo {
@@ -39,6 +39,7 @@ export interface Hit {
   creditSystem?: string;
   cycle?: string;
   syllabi?: string[];
+  discontinued?: boolean;
 }
 export interface SearchRequest {
   query: string;
@@ -50,11 +51,14 @@ export interface CourseView {
   ref: string;
   record: CourseRecord;
   ownerName: LangMap;
-  /** Syllabus versions on file, newest first. */
+  plans: Plan[];
+  fallback: string[];
+  originalUrl?: string;
+  /** Publisher and archived version keys, newest first. */
   terms: string[];
-  /** The version shown, or null when none is on file. */
+  /** Selected filename stem, including any amendment suffix. */
   term: string | null;
-  /** In the learner's language when it has a body, else the original (see `untranslated`). */
+  /** Sections in the preferred language plus labelled originals. */
   syllabus: SyllabusRecord | null;
   /** The learner's language version of this term has only the header (not translated). */
   untranslated: boolean;

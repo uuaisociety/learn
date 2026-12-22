@@ -171,3 +171,73 @@ test("an untranslated English syllabus shows the Swedish original, and says so",
   assert.equal(sv.untranslated, false);
   assert.equal(sv.syllabus?.lang, "sv");
 });
+
+test("original links survive amendments, switches match wording, and catalogue entries stay read-only", async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-plans-"));
+  fs.cpSync(FIXTURE, folder, { recursive: true });
+  const dir = path.join(folder, "data/se/uu/courses/5AK250");
+  fs.mkdirSync(path.join(dir, "syllabus"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "course.yaml"), "code: 5AK250\nkind: course\ntitle: {en: Classics}\n");
+  for (const [term, texts] of [["2026-HT", ["Compare   sources", "Old"]], ["2026-HT.v2", ["New", "compare sources"]]] as const) {
+    fs.writeFileSync(path.join(dir, "syllabus", term + ".en.yaml"), JSON.stringify({
+      lang: "en", valid_from: "2026-HT", source: { url: "https://www.uu.se" }, extraction: { status: "accepted" },
+      learning_outcomes: texts.map((text, i) => ({ id: "LO" + (i + 1), text })),
+    }));
+  }
+  fs.appendFileSync(path.join(dir, "../1MA013/course.yaml"), "\ndiscontinued: true\n");
+  const h = harness({ source: "folder", folder });
+  const ref = "se/uu/5AK250";
+  const old = { ref, term: "2026-HT", title: "Classics" };
+  const amended = { ref, term: "2026-HT.v2" };
+  assert.equal((await h.call<CourseView>("course", { ref })).term, amended.term);
+  fs.writeFileSync(path.join(h.dataDirectory, "progress.json"), JSON.stringify({
+    enrolments: [old, { ref: "se/uu/TKT2Y", term: null }], sessions: { "chat-1": old },
+    outcomes: { [ref + "@" + old.term]: { LO1: { status: "demonstrated" }, LO2: { status: "needs_work" } } },
+  }));
+  assert.equal((await h.call<CourseView>("course", { ref })).term, old.term);
+  const switched = await h.call<State>("enrol", amended);
+  assert.equal(switched.progress.sessions["chat-1"]?.variant, 1);
+  assert.equal(switched.progress.enrolments[0]?.variant, 2);
+  assert.deepEqual(switched.progress.outcomes[ref + "@" + amended.term], { LO2: { status: "demonstrated" } });
+  const tool = h.tools().atlas_read_course!;
+  assert.match((await tool.execute("a", { ref })).content[0]!.text, /Autumn 2026 · Older/);
+  assert.match((await tool.execute("b", { ref: ref + "@" + amended.term })).content[0]!.text, /Autumn 2026 \(amended\) · Current/);
+  await h.call("mark", { ...amended, id: "LO2", status: "needs_work" });
+  const back = await h.call<State>("enrol", old);
+  assert.equal(back.progress.outcomes[ref + "@" + old.term]?.LO1?.status, "demonstrated");
+  assert.equal(back.progress.outcomes[ref + "@" + amended.term]?.LO2?.status, "needs_work");
+  assert.equal((await h.call<CourseView>("course", { ref: "se/uu/TKT2Y" })).record.kind, "program");
+  await assert.rejects(h.call("enrol", { ref: "se/uu/TKT2Y" }), /read-only/);
+  assert.equal((await h.call<Hit[]>("search", { query: "1MA013" }))[0]?.discontinued, true);
+  await assert.rejects(h.call("enrol", { ref: "se/uu/1MA013" }), /discontinued/);
+});
+
+test("programme and package pages render catalogue text and no lesson or enrolment actions", async (t) => {
+  const { renderCourse } = await import("../src/pages.ts");
+  const text: string[] = [];
+  const node = () => ({
+    append() {}, remove() {}, setAttribute() {},
+    set textContent(value: string) { text.push(value); },
+  });
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { createElement: node } });
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, "document", saved);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+  for (const kind of ["program", "package"]) {
+    const page = {
+      signal: new AbortController().signal,
+      live() { assert.fail("catalogue entries must not mount course controls"); },
+      shell: {
+        lang: "en", ctx: { ui: { mountMarkdown(_: unknown, props: { text: string }) { text.push(props.text); } } },
+        call: async () => ({ record: { code: "TEST", title: { en: "Test" }, kind,
+          urls: { sv: "https://www.uu.se" }, description: { sv: "Beskrivning" }, eligibility: { en: "Requirements" } } }),
+      },
+    };
+    renderCourse(page as unknown as Parameters<typeof renderCourse>[0], "se/uu/TEST", null, node() as unknown as HTMLElement, null);
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(text.join(" "), /Programme.*Official page.*Swedish original.*Beskrivning.*Requirements.*Course package/);
+  assert.doesNotMatch(text.join(" "), /Study|Practise|Add to my courses/);
+});

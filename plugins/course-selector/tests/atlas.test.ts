@@ -38,7 +38,8 @@ test("the syllabus in force today is chosen, not one decided for a later term", 
   assert.equal(termOf(today), "2026-HT");
   assert.equal(pickVersion(files, "sv", null, today)?.file, "2025-HT.sv.yaml");
   assert.equal(pickVersion(files, "en", null, today)?.file, "2025-HT.en.yaml");
-  assert.equal(pickVersion(files, "en", "2013-HT", today)?.file, "2013-HT.v2.sv.yaml", "the latest variant, in any language");
+  assert.equal(pickVersion(files, "en", "2013-HT", today)?.file, "2013-HT.sv.yaml", "a legacy term stays on the original");
+  assert.equal(pickVersion(files, "en", "2013-HT.v2", today)?.file, "2013-HT.v2.sv.yaml");
   assert.equal(pickVersion(files, "sv", null, new Date("2028-02-01"))?.file, "2027-HT.sv.yaml");
   assert.equal(pickVersion([], "sv"), null);
 });

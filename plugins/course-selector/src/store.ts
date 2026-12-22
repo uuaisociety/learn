@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AtlasIndex, OutcomeStatus } from "./atlas.ts";
-import { INDEX_VERSION } from "./atlas.ts";
+import type { CourseView } from "./protocol.ts";
+import { INDEX_VERSION, variantOf } from "./atlas.ts";
 
 export type SourceKind = "folder" | "github";
 export interface Settings {
@@ -33,6 +34,7 @@ export interface Enrolment {
   ref: string; // se/uu/1MA013
   /** Syllabus version the learner follows; null means "the one in force". */
   term: string | null;
+  variant?: number;
   title: string;
   addedAt: string;
 }
@@ -45,12 +47,13 @@ export interface OutcomeMark {
 export interface SessionLink {
   ref: string;
   term: string | null;
+  variant?: number;
   title: string;
   at: string;
 }
 export interface Progress {
   enrolments: Enrolment[];
-  /** Keyed by `<ref>@<term>`, then outcome id (LO3). */
+  /** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
   outcomes: Record<string, Record<string, OutcomeMark>>;
   /** LearnHarness session id → the syllabus it is about. */
   sessions: Record<string, SessionLink>;
@@ -64,6 +67,35 @@ export interface GithubState {
 }
 
 const emptyProgress = (): Progress => ({ enrolments: [], outcomes: {}, sessions: {} });
+
+/** Legacy terms are the original filename stem, so outcome keys need no
+ * rewrite. Materialise the variant on links as they enter the application. */
+export function readProgress<T extends Progress>(record: T): T {
+  for (const link of [...record.enrolments, ...Object.values(record.sessions)]) {
+    if (link.term) link.variant = variantOf(link.term);
+  }
+  return record;
+}
+
+const normalise = (text: string) => text.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+
+/** Copy evidence by wording, never by position. Returning to a version
+ * preserves its own marks, including marks changed since the first switch. */
+export function followPlan(p: Progress, view: CourseView, title: string, previous?: CourseView) {
+  const { ref, term } = view;
+  const existing = p.enrolments.find(e => e.ref === ref);
+  if (previous?.term && term && previous.term !== term && existing?.term === previous.term) {
+    const source = p.outcomes[ref + "@" + previous.term] ?? {};
+    const byText = new Map((previous.syllabus?.learning_outcomes ?? []).map(o => [normalise(o.text), source[o.id]]));
+    for (const o of view.syllabus?.learning_outcomes ?? []) {
+      const match = byText.get(normalise(o.text));
+      if (match) (p.outcomes[ref + "@" + term] ??= {})[o.id] ??= { ...match };
+    }
+  }
+  const link = { term, title, variant: term ? variantOf(term) : undefined };
+  if (existing) Object.assign(existing, link);
+  else p.enrolments.push({ ref, ...link, addedAt: new Date().toISOString() });
+}
 
 export class Store {
   constructor(readonly dir: string) {
@@ -96,17 +128,15 @@ export class Store {
   }
 
   progress(): Progress {
-    return { ...emptyProgress(), ...this.read<Partial<Progress>>("progress.json", {}) };
+    return readProgress({ ...emptyProgress(), ...this.read<Partial<Progress>>("progress.json", {}) });
   }
   private saveProgress(progress: Progress) {
     this.write("progress.json", progress);
   }
 
-  enrol(ref: string, term: string | null, title: string): Progress {
+  enrol(view: CourseView, title: string, previous?: CourseView): Progress {
     const p = this.progress();
-    const existing = p.enrolments.find((e) => e.ref === ref);
-    if (existing) Object.assign(existing, { term, title });
-    else p.enrolments.push({ ref, term, title, addedAt: new Date().toISOString() });
+    followPlan(p, view, title, previous);
     this.saveProgress(p);
     return p;
   }

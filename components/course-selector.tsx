@@ -26,7 +26,8 @@ import {
 	cycleLabel,
 	gradingLabel,
 	hasBody,
-	languageName,
+	kindLabel,
+	planLabel,
 	moduleLines,
 	parseRef,
 	refKey,
@@ -100,7 +101,7 @@ export function openingMessage(s: Subject, kind: SessionKind): string {
 interface Shell {
 	state: CoursesState | null;
 	/** Run a backend operation that answers with the new state. */
-	update: (operation: string, input?: unknown) => Promise<void>;
+	update: (operation: string, input?: unknown) => Promise<boolean>;
 	go: (route: Route) => void;
 	startLearning: (subject: Subject, kind: SessionKind) => void;
 }
@@ -110,7 +111,8 @@ const H2 = "mt-6 mb-2 text-base font-semibold text-foreground";
 const MUTED = "text-[0.8125rem] leading-snug text-muted-foreground";
 const NOTICE = "my-3 rounded-lg border border-warning/45 px-3 py-2 text-[0.8125rem] leading-snug";
 const ROW = "flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring";
-const LINK = "text-[0.8125rem] text-primary underline-offset-4 hover:underline";
+const CHIP = "inline-block rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground";
+const LINK = "text-[0.8125rem] text-foreground underline underline-offset-4 hover:underline";
 
 export function CourseSelectorScreen() {
 	const router = useRouter();
@@ -122,11 +124,13 @@ export function CourseSelectorScreen() {
 		const request = ++sequence.current;
 		try {
 			const next = await api<CoursesState>(operation, input);
-			if (request !== sequence.current) return;
+			if (request !== sequence.current) return true;
 			setState(next);
 			setStateError(null);
+			return true;
 		} catch (error) {
 			if (request === sequence.current) setStateError(errorText(error));
+			return false;
 		}
 	}, []);
 	const refresh = useCallback(() => { void update("state"); }, [update]);
@@ -327,11 +331,12 @@ function HitList({ shell, hits }: { shell: Shell; hits: Hit[] }) {
 				pick(h.ownerName, "en"),
 				h.credits !== undefined ? `${h.credits} ${h.creditSystem ?? "hp"}` : "",
 				school ? (h.kind === "school-subject" ? "subject" : "course/level") : cycleLabel(h.cycle, "en"),
-				!school && !h.syllabi?.length ? "no syllabus yet" : "",
+				h.kind === "course" && !h.syllabi?.length ? "no syllabus yet" : "",
 			].filter(Boolean);
 			return <li key={h.ref}>
 				<button type="button" className={ROW} onClick={() => shell.go(school ? { page: "school", ref: h.ref } : { page: "course", ref: h.ref })}>
-					<span className="text-[0.9375rem] font-medium">{pick(h.title, "en")}</span>
+					<span className="text-[0.9375rem] font-medium">{pick(h.title, "en")} {kindLabel(h.kind) && <span className={CHIP}>{kindLabel(h.kind)}</span>}
+						{h.discontinued && <span className={CHIP}>Discontinued</span>}</span>
 					<span className={MUTED}>{meta.join(" · ")}</span>
 				</button>
 			</li>;
@@ -363,7 +368,7 @@ function MyCourseRow({ shell, enrolment: e }: { shell: Shell; enrolment: Courses
 	return <button type="button" className={ROW} onClick={() => shell.go({ page: "course", ref: e.ref, term: e.term })}>
 		<span className="text-[0.9375rem] font-medium">{e.title}</span>
 		{view === null && <span className={MUTED}>{e.ref}</span>}
-		{view && <span className={MUTED}>{[view.record.code, pick(view.ownerName, "en"), view.term ? `syllabus ${termLabel(view.term, "en")}` : ""].filter(Boolean).join(" · ")}</span>}
+		{view && <span className={MUTED}>{[view.record.code, kindLabel(view.record.kind), view.record.discontinued && "Discontinued", pick(view.ownerName, "en"), view.term ? `syllabus ${termLabel(view.term, "en")}` : ""].filter(Boolean).join(" · ")}</span>}
 		{view && total > 0 && <span className="mt-1 flex items-center gap-3">
 			<ProgressBar done={shown} total={total} label="Outcomes demonstrated" />
 			<span className={cn(MUTED, "whitespace-nowrap")}>{`${shown} of ${total} outcomes demonstrated`}</span>
@@ -385,6 +390,14 @@ const courseTitle = (view: CourseView) => pick(view.record.title, "en") || view.
 /** What the Study button on a course page starts a lesson about. */
 function courseSubject(view: CourseView): Subject {
 	return { ref: view.ref, term: view.term, code: view.record.code, title: courseTitle(view), school: false };
+}
+
+function CatalogueSection({ title, text }: { title: string; text?: CourseView["record"]["description"] }) {
+	if (!pick(text, "en")) return null;
+	return <section className="my-4">
+		<h2 className={H2}>{title} {!text?.en?.trim() && text?.sv && <span className={CHIP}>Swedish original</span>}</h2>
+		<Markdown text={pick(text, "en")} />
+	</section>;
 }
 
 function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
@@ -410,39 +423,72 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const modules = s ? moduleLines(s.modules) : [];
 	const structured = s?.prerequisites ? requirementsText(s.prerequisites.requirements) : [];
 
-	return <>
+	const kind = kindLabel(view.record.kind);
+	const plan = view.plans.find(p => p.key === view.term);
+	const current = view.plans.find(p => p.status === "Current");
+	const url = pick(view.record.urls, "en");
+	const original = (key: string) => view.fallback.includes(key) && <span className={CHIP}>Swedish original</span>;
+	const header = <>
 		<h1 className="my-1 font-title text-2xl leading-tight tracking-tight">{title}</h1>
-		<p className={MUTED}>{facts.join(" · ")}</p>
-		<div className="my-2 flex flex-wrap items-center gap-1.5">
-			{view.terms.length > 0 && <select aria-label="Syllabus version" className={SELECT} value={view.term ?? ""}
+		<div className="mb-4 flex flex-wrap items-center gap-2">
+			{kind && <span className={CHIP}>{kind}</span>}
+			{view.record.discontinued && <span className={CHIP}>Discontinued</span>}
+			<span className={MUTED}>{facts.join(" · ")}</span>
+		</div>
+	</>;
+	const description = <CatalogueSection title="Description" text={view.record.description} />;
+	const eligibility = <CatalogueSection title="Entry requirements" text={view.record.eligibility} />;
+	if (kind) return <>
+		{header}
+		{url && <ExternalLink href={url}>Official {kind.toLowerCase()} page at {pick(view.ownerName, "en")}</ExternalLink>}
+		{description}
+		{eligibility}
+		{/* Stage B2 replaces this line with the programme or package curriculum. */}
+		<p className={MUTED}>The course list is coming.</p>
+	</>;
+
+	return <>
+		{header}
+		{plan && <div className="my-3 flex flex-wrap items-center gap-2">
+			<select aria-label="Syllabus version" className={SELECT} value={view.term ?? ""}
 				onChange={event => shell.go({ page: "course", ref: view.ref, term: event.target.value })}>
-				{view.terms.map(term => <option key={term} value={term}>{`Syllabus from ${termLabel(term, "en")}`}</option>)}
-			</select>}
+				{view.plans.map(p => <option key={p.key} value={p.key}>{planLabel(p.key, "en")} · {p.status}{!p.available && " (text unavailable)"}</option>)}
+			</select>
+			<span className={CHIP}>{plan.status}</span>
+			{plan.status === "Upcoming" && <span className={MUTED}>From {planLabel(plan.key, "en")}</span>}
+			{plan.status === "Older" && current && <div className="flex flex-wrap items-center gap-2 text-sm">
+				A newer course plan applies from {planLabel(current.key, "en")}.
+				{enrolled?.term === view.term && <Button variant="outline" size="sm" onClick={async () => {
+					if (!await shell.update("enrol", { ref: view.ref, term: current.key })) return;
+					shell.go({ page: "course", ref: view.ref, term: current.key });
+				}}>Switch?</Button>}
+			</div>}
+		</div>}
+		<div className="my-2 flex flex-wrap items-center gap-1.5">
 			<Button onClick={() => shell.startLearning(subject(next), "teaching")}>{next ? "Start here" : "Study"}</Button>
 			<Button variant="outline" onClick={() => shell.startLearning(subject(), "practice")}>Practise</Button>
 			{enrolled && enrolled.term === view.term
 				? <Button variant="ghost" onClick={() => run("unenrol", { ref: view.ref })}>Remove from my courses</Button>
-				: <Button variant="outline" onClick={() => run("enrol", { ref: view.ref, term: view.term })}>
+				: (enrolled || !view.record.discontinued) && <Button variant="outline" onClick={() => run("enrol", { ref: view.ref, term: view.term })}>
 					{enrolled ? "Follow this version" : "Add to my courses"}
 				</Button>}
 		</div>
-
+		{description}
 		{!s ? <>
-			<p className={NOTICE}>The course data has no syllabus for this course yet.</p>
-			{pick(view.record.description, "en") && <Markdown text={pick(view.record.description, "en")} />}
-			{pick(view.record.eligibility, "en") && <>
-				<h2 className={H2}>Entry requirements</h2>
-				<Markdown text={pick(view.record.eligibility, "en")} />
-			</>}
-			{pick(view.record.urls, "en") && <ExternalLink href={pick(view.record.urls, "en")}>Course page</ExternalLink>}
+			<p className={NOTICE}>The text of this course plan is unavailable.</p>
+			{eligibility}
+			{url && <ExternalLink href={url}>Course page</ExternalLink>}
 		</> : <>
-			{view.untranslated && <p className={NOTICE}>{hasBody(s)
-				? `${pick(view.ownerName, "en")} has not translated this syllabus into English. This is the ${languageName(s.lang)} original.`
-				: "This version has not been translated, and the course data does not have the original yet. See the official syllabus."}</p>}
+			{view.untranslated && !hasBody(s) && <p className={NOTICE}>The original text is unavailable. See the official syllabus.</p>}
 			{uncertain.length > 0 && hasBody(s) && <p className={NOTICE}>{`Some fields were read with less certainty (${uncertain.join(", ")}). Check them against the official syllabus.`}</p>}
 
+			{!outcomes.length && s.sections?.learning_outcomes && <section>
+				<h2 className={H2}>Learning outcomes {original("learning_outcomes")}</h2>
+				<p className={MUTED}>Original text. These outcomes are not tracked individually.</p>
+				<Markdown text={s.sections.learning_outcomes} />
+			</section>}
 			{outcomes.length > 0 && <div>
-				<h2 className={H2}>{`Learning outcomes · ${shownCount} of ${outcomes.length} demonstrated`}</h2>
+				<h2 className={H2}>{`Learning outcomes · ${shownCount} of ${outcomes.length} demonstrated`} {original("learning_outcomes")}</h2>
 				<ProgressBar done={shownCount} total={outcomes.length} label="Outcomes demonstrated" />
 				<ul className="mt-3 flex flex-col gap-1">
 					{outcomes.map(o => {
@@ -465,8 +511,10 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 				</ul>
 			</div>}
 
-			{modules.length > 0 && <Section title="Examination"><Markdown text={modules.join("\n")} /></Section>}
+			{modules.length > 0 && <Section title="Examination">{original("modules")}<Markdown text={modules.join("\n")} /></Section>}
+			{!s.prerequisites?.text && eligibility}
 			{s.prerequisites?.text && <Section title="Entry requirements">
+				{original("entry_requirements")}
 				{structured.length > 0 && <Markdown text={structured.join("\n")} />}
 				<p className={MUTED}>{s.prerequisites.text}</p>
 			</Section>}
@@ -475,10 +523,13 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 				["assessment", "Examination details"],
 				["instruction", "Teaching"],
 				["other_directives", "Other directives"],
+				["reading_list", "Reading list"],
+				["transitional", "Transitional provisions"],
 			] as const).map(([key, en]) => s.sections?.[key]
-				? <Section key={key} title={en} open={key === "content"}><Markdown text={s.sections[key]!} /></Section> : null)}
+				? <Section key={key} title={en} open={key === "content"}>{original(key)}<Markdown text={s.sections[key]!} /></Section> : null)}
 			<p className={cn(MUTED, "mt-6")}>
 				<ExternalLink href={s.source.url}>Official syllabus</ExternalLink>
+				{view.originalUrl && view.originalUrl !== s.source.url && <> · <ExternalLink href={view.originalUrl}>Swedish original</ExternalLink></>}
 				{s.decision?.on ? ` · decided ${s.decision.on}` : ""}
 			</p>
 		</>}
@@ -606,7 +657,7 @@ type Enrolment = CoursesState["progress"]["enrolments"][number];
 
 /** The course most recently added: the one the tour's first lesson is about. */
 export function latestEnrolment(state: CoursesState | null): Enrolment | null {
-	const list = state?.progress.enrolments ?? [];
+	const list = state?.progress.enrolments.filter(e => !e.readOnly) ?? [];
 	return list.reduce<Enrolment | null>((latest, e) => (!latest || e.addedAt > latest.addedAt ? e : latest), null);
 }
 
@@ -624,7 +675,7 @@ export function StudyCourseDialog({ enrolment, onClose, onStarted }: { enrolment
 		api<CourseView>("course", { ref: enrolment.ref, term: enrolment.term }, controller.signal).then(setView, () => { if (!controller.signal.aborted) setView(null); });
 		return () => controller.abort();
 	}, [enrolment.ref, enrolment.term]);
-	if (view === undefined) return null;
+	if (view === undefined || (view && view.record.kind !== "course")) return null;
 	// Without the course data, the enrolment still names the course and its syllabus version.
 	const subject: Subject = view ? courseSubject(view)
 		: { ref: enrolment.ref, term: enrolment.term, code: parseRef(enrolment.ref)?.code ?? enrolment.ref, title: enrolment.title, school: false };

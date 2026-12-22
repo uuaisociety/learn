@@ -13,7 +13,9 @@ import {
   termLabel,
   uncertainFields,
   hasBody,
-  languageName,
+  kindLabel,
+  planLabel,
+  statusLabel,
   type Outcome,
 } from "./atlas.ts";
 import { el, errorText, externalLink, plainButton, progressBar } from "./dom.ts";
@@ -204,10 +206,12 @@ function hitList(page: Page, hits: Hit[]): HTMLElement {
     const school = h.kind.startsWith("school-");
     const meta = [
       h.code,
+      kindLabel(h.kind, shell.lang),
+      h.discontinued && t(shell, "Nedlagd", "Discontinued"),
       pick(h.ownerName, shell.lang),
       h.credits !== undefined ? `${h.credits} ${h.creditSystem ?? "hp"}` : "",
       school ? (h.kind === "school-subject" ? t(shell, "ämne", "subject") : t(shell, "kurs/nivå", "course/level")) : cycleLabel(h.cycle, shell.lang),
-      !school && !h.syllabi?.length ? t(shell, "ingen kursplan ännu", "no syllabus yet") : "",
+      h.kind === "course" && !h.syllabi?.length ? t(shell, "ingen kursplan ännu", "no syllabus yet") : "",
     ].filter(Boolean);
     const go = () => page.go(school ? { page: "school", ref: h.ref } : { page: "course", ref: h.ref });
     list.append(
@@ -263,7 +267,7 @@ function myCourses(page: Page): HTMLElement {
         const total = view.syllabus?.learning_outcomes?.length ?? 0;
         const marks = shell.state?.progress.outcomes[view.term ? `${view.ref}@${view.term}` : view.ref] ?? {};
         const shown = Object.values(marks).filter((m) => m.status === "demonstrated").length;
-        const meta = [view.record.code, pick(view.ownerName, shell.lang), view.term ? `${t(shell, "kursplan", "syllabus")} ${termLabel(view.term, shell.lang)}` : ""];
+        const meta = [view.record.code, kindLabel(view.record.kind, shell.lang), view.record.discontinued && t(shell, "Nedlagd", "Discontinued"), pick(view.ownerName, shell.lang), view.term ? `${t(shell, "kursplan", "syllabus")} ${termLabel(view.term, shell.lang)}` : ""];
         button.append(el("span", { className: "lh-ca-muted", text: meta.filter(Boolean).join(" · ") }));
         if (total) {
           button.append(
@@ -298,6 +302,8 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   const title = pick(view.record.title, lang) || s?.title || view.record.code;
   const facts = [
     view.record.code,
+    kindLabel(view.record.kind, lang),
+    view.record.discontinued && t(shell, "Nedlagd", "Discontinued"),
     pick(view.ownerName, lang),
     s?.credits ?? view.record.credits?.value ? `${s?.credits ?? view.record.credits?.value} ${view.record.credits?.system ?? "hp"}` : "",
     cycleLabel(s?.level?.cycle ?? view.record.cycle, lang),
@@ -306,16 +312,41 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   ].filter(Boolean);
   container.append(el("h1", { className: "lh-ca-h1", text: title }), el("p", { className: "lh-ca-muted", text: facts.join(" · ") }));
 
+  const original = (key: string) => view.fallback.includes(key) ? " · Swedish original" : "";
+  const catalogue = (key: "description" | "eligibility", heading: string) => {
+    const map = view.record[key];
+    const text = pick(map, lang);
+    if (!text) return;
+    const note = lang === "en" && !map?.en?.trim() && map?.sv ? " · Swedish original" : "";
+    container.append(el("h2", { className: "lh-ca-h3", text: heading + note }));
+    markdown(page, container, text);
+  };
+  const description = () => catalogue("description", t(shell, "Beskrivning", "Description"));
+  const eligibility = () => catalogue("eligibility", t(shell, "Behörighet", "Entry requirements"));
+  const url = pick(view.record.urls, lang);
+  if (view.record.kind !== "course") {
+    if (url) container.append(externalLink(url, t(shell, "Officiell sida", "Official page")));
+    description();
+    eligibility();
+    // Stage B2 replaces this line with the programme or package curriculum.
+    container.append(el("p", { className: "lh-ca-muted", text: t(shell, "Kurslistan kommer senare.", "The course list is coming.") }));
+    return;
+  }
+  const plan = view.plans.find(p => p.key === view.term);
+  const current = view.plans.find(p => p.status === "Current");
   // Version picker and actions, re-rendered when the learner registers or changes version.
   const bar = el("div", { className: "lh-ca-actions" });
   container.append(bar);
   if (view.terms.length) {
     const select = el("select", { className: "lh-ca-select", attrs: { "aria-label": t(shell, "Kursplanens version", "Syllabus version") } });
-    for (const term of view.terms)
-      select.append(el("option", { text: `${t(shell, "Kursplan från", "Syllabus from")} ${termLabel(term, lang)}`, attrs: { value: term } }));
+    for (const p of view.plans) {
+      const unavailable = p.available ? "" : t(shell, " (text saknas)", " (text unavailable)");
+      select.append(el("option", { text: planLabel(p.key, lang) + " · " + statusLabel(p.status, lang) + unavailable, attrs: { value: p.key } }));
+    }
     select.value = view.term ?? "";
     select.addEventListener("change", () => page.go({ page: "course", ref: view.ref, term: select.value }), { signal: page.signal });
     bar.append(select);
+    if (plan?.status === "Upcoming") bar.append(el("span", { className: "lh-ca-muted", text: t(shell, "Från ", "From ") + planLabel(plan.key, lang) }));
   }
   const subject = (focus?: Outcome) => ({
     ref: view.ref,
@@ -328,11 +359,20 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   page.live(bar, (signal) => {
     const box = el("span", { className: "lh-ca-actions" });
     const enrolled = shell.state?.progress.enrolments.find((e) => e.ref === view.ref);
+    if (plan?.status === "Older" && current) {
+      const from = planLabel(current.key, lang);
+      box.append(el("span", { className: "lh-ca-muted", text: t(shell, `En nyare kursplan gäller från ${from}.`, `A newer course plan applies from ${from}.`) }));
+      if (enrolled?.term === view.term)
+        shell.ctx.ui.mountButton(box, { label: t(shell, "Byt?", "Switch?"), variant: "outline", onClick: async () => {
+          await shell.update("enrol", { ref: view.ref, term: current.key });
+          page.go({ page: "course", ref: view.ref, term: current.key });
+        } }, { signal });
+    }
     shell.ctx.ui.mountButton(box, { label: t(shell, "Studera", "Study"), variant: "default", onClick: () => shell.startLearning(subject(), "teaching", page.signal) }, { signal });
     shell.ctx.ui.mountButton(box, { label: t(shell, "Öva", "Practise"), variant: "outline", onClick: () => shell.startLearning(subject(), "practice", page.signal) }, { signal });
     if (enrolled && enrolled.term === view.term)
       shell.ctx.ui.mountButton(box, { label: t(shell, "Ta bort från mina kurser", "Remove from my courses"), variant: "ghost", onClick: async () => void (await shell.update("unenrol", { ref: view.ref })) }, { signal });
-    else
+    else if (enrolled || !view.record.discontinued)
       shell.ctx.ui.mountButton(
         box,
         {
@@ -345,39 +385,15 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
     return box;
   });
 
+  description();
   if (!s) {
-    container.append(el("p", { className: "lh-ca-notice", text: t(shell, "Ingen kursplan finns i kursdatan för den här kursen ännu.", "The course data has no syllabus for this course yet.") }));
-    const description = pick(view.record.description, lang);
-    if (description) markdown(page, container, description);
-    const eligibility = pick(view.record.eligibility, lang);
-    if (eligibility) {
-      container.append(el("h2", { className: "lh-ca-h3", text: t(shell, "Behörighet", "Entry requirements") }));
-      markdown(page, container, eligibility);
-    }
-    const url = pick(view.record.urls, lang);
+    container.append(el("p", { className: "lh-ca-notice", text: t(shell, "Kursplanens text saknas.", "The text of this course plan is unavailable.") }));
+    eligibility();
     if (url) container.append(externalLink(url, t(shell, "Kurssidan", "Course page")));
     return;
   }
-
-  if (view.untranslated) {
-    const owner = pick(view.ownerName, lang);
-    container.append(
-      el("p", {
-        className: "lh-ca-notice",
-        text: hasBody(s)
-          ? t(
-              shell,
-              `${owner} har inte översatt den här kursplanen till svenska. Det här är originalet på ${s.lang === "en" ? "engelska" : s.lang}.`,
-              `${owner} has not translated this syllabus into English. This is the ${languageName(s.lang)} original.`,
-            )
-          : t(
-              shell,
-              "Den här versionen är inte översatt, och originalet finns inte i kursdatan ännu. Se den officiella kursplanen.",
-              "This version has not been translated, and the course data does not have the original yet. See the official syllabus.",
-            ),
-      }),
-    );
-  }
+  if (view.untranslated && !hasBody(s))
+    container.append(el("p", { className: "lh-ca-notice", text: t(shell, "Originaltexten saknas. Se den officiella kursplanen.", "The original text is unavailable. See the official syllabus.") }));
 
   const uncertain = uncertainFields(s).map((f) => (lang === "sv" ? (FIELD_SV[f] ?? f) : f));
   if (uncertain.length && hasBody(s))
@@ -394,6 +410,11 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
 
   // Learning outcomes with the learner's progress.
   const outcomes = s.learning_outcomes ?? [];
+  if (!outcomes.length && s.sections?.learning_outcomes) {
+    container.append(el("h2", { className: "lh-ca-h3", text: t(shell, "Lärandemål", "Learning outcomes") + original("learning_outcomes") }));
+    container.append(el("p", { className: "lh-ca-muted", text: t(shell, "Originaltext. Målen följs inte upp individuellt.", "Original text. These outcomes are not tracked individually.") }));
+    markdown(page, container, s.sections.learning_outcomes);
+  }
   if (outcomes.length) {
     const key = view.term ? `${view.ref}@${view.term}` : view.ref;
     const host = el("div");
@@ -403,7 +424,7 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
       const shown = outcomes.filter((o) => marks[o.id]?.status === "demonstrated").length;
       const box = el("div");
       box.append(
-        el("h2", { className: "lh-ca-h3", text: t(shell, `Lärandemål · ${shown} av ${outcomes.length} visade`, `Learning outcomes · ${shown} of ${outcomes.length} shown`) }),
+        el("h2", { className: "lh-ca-h3", text: t(shell, `Lärandemål · ${shown} av ${outcomes.length} visade`, `Learning outcomes · ${shown} of ${outcomes.length} shown`) + original("learning_outcomes") }),
         progressBar(shown, outcomes.length, t(shell, "Visade lärandemål", "Outcomes shown")),
       );
       const list = el("ul", { className: "lh-ca-outcomes" });
@@ -442,12 +463,13 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   const modules = moduleLines(s.modules);
   if (modules.length) {
     const body = el("div");
-    container.append(section(t(shell, "Examination", "Examination"), true, body));
+    container.append(section(t(shell, "Examination", "Examination") + original("modules"), true, body));
     markdown(page, body, modules.join("\n"));
   }
+  if (!s.prerequisites?.text) eligibility();
   if (s.prerequisites?.text) {
     const body = el("div");
-    container.append(section(t(shell, "Behörighet", "Entry requirements"), true, body));
+    container.append(section(t(shell, "Behörighet", "Entry requirements") + original("entry_requirements"), true, body));
     const structured = requirementsText(s.prerequisites.requirements);
     if (structured.length) markdown(page, body, structured.join("\n"));
     body.append(el("p", { className: "lh-ca-muted", text: s.prerequisites.text }));
@@ -457,11 +479,13 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
     ["assessment", "Examinationsformer", "Examination details"],
     ["instruction", "Undervisning", "Teaching"],
     ["other_directives", "Övriga föreskrifter", "Other directives"],
+    ["reading_list", "Litteratur", "Reading list"],
+    ["transitional", "Övergångsbestämmelser", "Transitional provisions"],
   ] as const) {
     const text = s.sections?.[key];
     if (!text) continue;
     const body = el("div");
-    container.append(section(t(shell, sv, en), key === "content", body));
+    container.append(section(t(shell, sv, en) + original(key), key === "content", body));
     markdown(page, body, text);
   }
   container.append(
@@ -469,6 +493,7 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
       "p",
       { className: "lh-ca-muted lh-ca-source" },
       externalLink(s.source.url, t(shell, "Officiell kursplan", "Official syllabus")),
+      view.originalUrl && view.originalUrl !== s.source.url ? externalLink(view.originalUrl, " · Swedish original") : null,
       s.decision?.on ? ` · ${t(shell, "fastställd", "decided")} ${s.decision.on}` : "",
     ),
   );

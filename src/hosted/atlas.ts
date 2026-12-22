@@ -14,6 +14,7 @@ import {
 	fold,
 	INDEX_VERSION,
 	parseVersionFiles,
+	versionKey,
 	schoolTitle,
 	type AtlasIndex,
 	type CourseRecord,
@@ -96,7 +97,8 @@ export async function buildIndex(root: string, revision: string): Promise<AtlasI
 						title: c.title ?? {},
 						...(c.credits ? { credits: c.credits.value, creditSystem: c.credits.system } : {}),
 						...(c.cycle ? { cycle: c.cycle } : {}),
-						...(c.syllabi?.length ? { syllabi: c.syllabi } : {}),
+						...(c.discontinued ? { discontinued: true } : {}),
+						syllabi: c.published_syllabi?.map(p => versionKey(p.valid_from, p.variant)) ?? c.syllabi,
 						...(c.offerings?.last_seen ? { lastSeen: c.offerings.last_seen } : {}),
 						haystack: fold([c.code, ...Object.values(c.title ?? {})].join(" ")),
 					});
