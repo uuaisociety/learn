@@ -19,7 +19,7 @@ const session: ChatListItem = { id: "c", title: "Calculus", course: { code: "1MA
 const input = { question: "What's the limit?", options: [{ label: "Zero", value: "zero" }, { label: "One", value: "one" }], correctAnswer: "one", explanation: "Constant" };
 const pose = (id: string, nodeId: string) => ({ id, role: "assistant", content: [{ type: "toolCall", name: "quiz", id: "same", arguments: { ...input, nodeId } }] });
 const messages = [pose("a", "Intro"), { role: "toolResult", id: "r", toolName: "quiz", toolCallId: "same", isError: false,
-	details: { correct: true, confidence: 70, questionText: input.question } }, pose("b", "Limits")] as LhMessage[];
+	details: { correct: true, confidence: 70, questionText: input.question } }, pose("b", "Limits")] as unknown as LhMessage[];
 
 test("return steps join graded checks to the exact pose and keep revisits current", () => {
 	const recap = whereWeWere(session, tree, messages)!;
