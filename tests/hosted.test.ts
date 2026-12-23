@@ -734,6 +734,48 @@ test("bounded uploads, pin, idle expiry, graph retention and session key deletio
 	} finally { db.close(); }
 });
 
+// The privacy page promises: deleted 30 days after the last message or
+// upload unless pinned; opening a session doesn't reset the timer.
+test("the retention clock starts at the last message or upload, not at opening, renaming or pinning", async t => {
+	const DAY = 86_400_000;
+	const clock = (id: string) => as("alice", () => access(db =>
+		Number(db.prepare("SELECT last_activity_at FROM records WHERE id=?").get("chat:" + id)!.last_activity_at)));
+	const then = Date.now() - 29 * DAY;
+	t.mock.timers.enable({ apis: ["Date"], now: then });
+	const [quiet, messaged, uploaded] = await as("alice", () => ["Quiet", "Messaged", "Uploaded"].map(title => {
+		const { id } = chatStore.createChat(title);
+		chatStore.saveMessages(id, [newUserMessage("Where were we?")]);
+		return id;
+	}));
+	t.mock.timers.reset();
+	assert.equal(await clock(quiet!), then);
+	const pin = (pinned: boolean) => fetch(origin + "/api/hosted/sessions/" + quiet + "/pin",
+		{ headers: auth("alice"), method: "PUT", body: JSON.stringify({ pinned }) });
+	assert.equal((await fetch(origin + "/api/chats/" + quiet, { headers: auth("alice") })).status, 200);
+	await as("alice", () => {
+		chatStore.listChats();
+		chatStore.renameChat(quiet!, "Renamed");
+	});
+	assert.equal((await (await pin(true)).json()).expiresAt, null);
+	assert.equal((await (await pin(false)).json()).expiresAt, new Date(then + 30 * DAY).toISOString());
+	assert.equal(await clock(quiet!), then);
+	const before = Date.now();
+	await as("alice", () => chatStore.saveMessages(messaged!, [...chatStore.getChat(messaged!)!.messages, newUserMessage("Next one")]));
+	const form = new FormData();
+	form.set("file", new File(["notes"], "notes.txt", { type: "text/plain" }));
+	const upload = await fetch(origin + "/api/hosted/sessions/" + uploaded + "/uploads", { method: "POST", body: form, headers: auth("alice") });
+	assert.equal(upload.status, 201);
+	assert.ok(await clock(messaged!) >= before);
+	assert.ok(await clock(uploaded!) >= before);
+	assert.equal(expire(then + 30 * DAY - 1), 0);
+	assert.equal(expire(then + 30 * DAY), 1);
+	await as("alice", () => {
+		assert.equal(chatStore.getChat(quiet!), null);
+		assert.ok(chatStore.getChat(messaged!));
+		assert.ok(chatStore.getChat(uploaded!));
+	});
+});
+
 test("path-bound internal HMAC, separate backup bearer, keyless stats, idempotent erase", async () => {
 	const request = (path: string, method = "GET", signedPath = path) =>
 		fetch(origin + path, { method, headers: { "x-uuais-internal": signed({ path: signedPath }) } });
