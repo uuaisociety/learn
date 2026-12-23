@@ -115,6 +115,17 @@ export function buildTutorialScript(now = Date.now()): TutorialScript {
 		"",
 		"On its way down, sunlight meets the tiny molecules that make up air. They send some of the light off in new directions. This is called **scattering**, and air molecules scatter short waves far more than long ones: blue light is scattered several times more strongly than red.",
 		"",
+		"```plot",
+		JSON.stringify({
+			title: "Relative scattering strength by wavelength (nm)",
+			x: [380, 750],
+			functions: [{ fn: "(450/x)^4", label: "Scattering relative to blue light" }],
+			points: [{ x: 450, y: 1, label: "Blue" }, { x: 650, y: (450 / 650) ** 4, label: "Red" }],
+		}),
+		"```",
+		"",
+		"I'll draw graphs when they help you see a pattern, like how sharply scattering drops from blue to red.",
+		"",
 		"So whichever part of the sky you look at, away from the Sun, you see sunlight that has been scattered toward you, and most of that light is blue. That's why the sky looks blue.",
 	].join("\n");
 	const teaching = {

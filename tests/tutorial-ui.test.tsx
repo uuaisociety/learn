@@ -15,7 +15,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const root = mkdtempSync(join(tmpdir(), "lh-tutorial-ui-"));
 Object.assign(process.env, {
-	UUAIS_HOSTED: "1", LH_HOSTED: "1", UUAIS_DATA_DIR: join(root, "volume"),
+	UUAIS_HOSTED: "1", LH_HOSTED: "1", LH_UUAIS_UI: "1", UUAIS_DATA_DIR: join(root, "volume"),
 	UUAIS_ATLAS_DIR: join(import.meta.dirname, "..", "plugins", "course-selector", "tests", "fixtures", "atlas"),
 	LH_DATA_DIR: join(root, "legacy"), LH_AUTH_FILE: join(root, "auth.json"),
 });
@@ -178,6 +178,8 @@ test("drives every step on the real components, with no AI call and no student w
 		await t.submitDock();
 		await t.at("side");
 		await t.until("the teaching", () => t.text().includes("Yes, blue. Here's why."));
+
+		await t.until("the scattering plot", () => !!t.doc.querySelector('[data-testid="md-figure"] svg[role="img"][aria-label*="Blue"][aria-label*="Red"]'));
 
 		// 5. A side question: Next asks it, and the thread opens beside the lesson.
 		assert.ok(t.doc.querySelector('[data-testid="side-conversation-button"]'), "the side-question button beside the explanation");
