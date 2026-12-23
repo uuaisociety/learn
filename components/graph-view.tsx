@@ -1662,7 +1662,8 @@ export function GraphView({
 			    row so narrow windows can never push it over the composer
 			    the way the old bottom-left stack did; the whole top-right
 			    cluster is one column, right-aligned. */}
-			{costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
+			{/* Hosted: students see their allowance as a share, never dollars. */}
+			{process.env.LH_HOSTED !== "1" && costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
 			{pipelineRuns.map((run) => (
 				<div
 					key={run.id}

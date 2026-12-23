@@ -125,7 +125,9 @@ test("the allowance meter reads the gateway's answer, including its own-key and 
 
 	const panel = (status: number, body: unknown) => renderToStaticMarkup(<UsagePanel usage={usageOf(status, body)} now={thursday} />).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 	(globalThis as { location?: unknown }).location ??= { pathname: "/chat/x" };
-	assert.match(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0.2, limitReset: "weekly" }), /90% used this week .*Used \$1\.80 Left \$0\.20 of \$2\.00 Resets Mon 28 Dec.* Running low\./);
+	assert.match(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0.2, limitReset: "weekly" }), /90% used this week .*Resets Mon 28 Dec.* Running low\./);
+	assert.doesNotMatch(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0.2, limitReset: "weekly" }), /\$/);
+	assert.match(panel(200, { source: "own", limitUsd: null, usageUsd: 3, remainingUsd: null, limitReset: null }), /No limit set Your key/);
 	assert.match(panel(200, { source: "uuais", limitUsd: 2, remainingUsd: 0, limitReset: "weekly" }), /Used up until Mon 28 Dec/);
 	assert.match(panel(200, { source: "own", limitUsd: 10, remainingUsd: 8, limitReset: "monthly" }), /20% used this month Your key.*Manage your key/);
 	assert.match(panel(423, {}), /Unlock your account to see your allowance\. Unlock/);
@@ -210,21 +212,22 @@ test("groups keep the 14-day boundary, preserve relative order and move conclude
 	assert.deepEqual([...headings.values()], [{ label: "In progress", count: 1 }, { label: "Earlier", count: 2 }]);
 });
 
-test("the desk bar continues the waiting topic and allowance shows period spend", () => {
+test("the desk bar continues the waiting topic and allowance shows the period's share", () => {
 	const html = renderToStaticMarkup(<PhoneBar sessions={[{ ...sample, updatedAt: new Date().toISOString() }]} />);
 	assert.match(html, /href="\/chat\/active".*Continue Limits.*Start something new/);
 	assert.equal(renderToStaticMarkup(<PhoneBar sessions={[]} />), "");
 	const meter = renderToStaticMarkup(<UsageMeter usage={usageOf(200, { limitUsd: .25, remainingUsd: .19 })} />);
-	assert.match(meter, /AI allowance · \$0.06 of \$0.25/);
+	assert.match(meter, /AI allowance · 24%/);
+	assert.doesNotMatch(meter, /\$/);
 	assert.match(meter, /width:24%/);
 });
 
-test("the allowance distinguishes zero, sub-cent usage and a whole cent in both views", () => {
-	for (const [amount, expected] of [[0, "$0.00"], [.0013, "&lt;$0.01"], [.0099, "&lt;$0.01"], [.01, "$0.01"]] as const) {
+test("the allowance distinguishes no use, a little use, nearly all and all of it, in both views", () => {
+	for (const [amount, expected] of [[0, "0%"], [.0013, "&lt;1%"], [.0025, "1%"], [.2499, "99%"], [.25, "100%"]] as const) {
 		const usage = usageOf(200, { limitUsd: .25, remainingUsd: .25 - amount });
 		const meter = renderToStaticMarkup(<UsageMeter usage={usage} />);
-		const panel = renderToStaticMarkup(<UsagePanel usage={usage} />);
-		assert.ok(meter.includes(`AI allowance · ${expected} of $0.25`), meter);
-		assert.ok(panel.includes(`>${expected}</dd>`), panel);
+		const panel = renderToStaticMarkup(<UsagePanel usage={usage} />).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+		assert.ok(meter.includes(`AI allowance · ${expected}`), meter);
+		assert.ok(panel.includes(`${expected} used`), panel);
 	}
 });

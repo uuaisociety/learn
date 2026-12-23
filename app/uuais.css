@@ -374,6 +374,8 @@ html.uuais {
 	& .study-writing i { width: 4px; height: 4px; margin-right: 2px; }
 	& .study-footer { border-top: 1px solid var(--border); padding-top: 8px; }
 	& .study-footer > div { flex-wrap: wrap; }
+	/* Tour is a link and stretches; buttons shrink to their label. Every footer row fills the width. */
+	& .study-footer > :is(a, button), & .study-footer > div > button { width: 100%; }
 	& .sidebar-motion :is(.study-footer, #study-search) .uppercase {
 		font: 500 13px/1.3 var(--font-ui); text-transform: none; letter-spacing: normal;
 	}

@@ -54,7 +54,8 @@ export function nextReset(reset: string | null, now = new Date()): Date | null {
 }
 
 const PERIOD: Record<string, string> = { daily: "today", weekly: "this week", monthly: "this month" };
-const usd = (n: number | null) => n === null ? "–" : n > 0 && n < 0.01 ? "<$0.01" : `$${n.toFixed(2)}`;
+/** The share as students see it: never dollars. A little use reads "<1%", and only a spent allowance reads 100%. */
+export const percent = (share: number) => share <= 0 ? "0%" : share < 0.01 ? "<1%" : share < 1 ? `${Math.min(99, Math.round(share * 100))}%` : "100%";
 const when = (d: Date) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 const LOW = 0.85;
 
@@ -71,8 +72,7 @@ async function readUsage(signal?: AbortSignal): Promise<Usage> {
 export function UsageMeter({ usage }: { usage: Usage | null }) {
 	const share = usage && usedShare(usage);
 	return <>
-		<span>AI allowance{usage?.kind === "ok" && usage.usedUsd !== null &&
-			(share === null ? ` · ${usd(usage.usedUsd)} used` : ` · ${usd(usage.usedUsd)} of ${usd(usage.limitUsd)}`)}</span>
+		<span>AI allowance{share !== null && share !== undefined && ` · ${percent(share)}`}</span>
 		{share !== null && <span className="study-meter" aria-hidden><span style={{ width: `${share * 100}%` }} /></span>}
 	</>;
 }
@@ -136,18 +136,14 @@ export function UsagePanel({ usage, now = new Date() }: { usage: Usage | null; n
 	return shell(<>
 		<div className="flex items-baseline justify-between gap-3">
 			<p className="m-0 text-base font-semibold tracking-tight">
-				{share !== null ? `${Math.round(share * 100)}% used` : `${usd(usage.usedUsd)} used`}{period && <span className="font-normal text-muted-foreground"> {period}</span>}
+				{share !== null ? <>{percent(share)} used{period && <span className="font-normal text-muted-foreground"> {period}</span>}</> : "No limit set"}
 			</p>
 			{usage.source === "own" && <span className="shrink-0 font-mono text-xs text-muted-foreground">Your key</span>}
 		</div>
 		{share !== null && <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} aria-label="Allowance used">
 			<div className={cn("uuais-usage-bar h-full origin-left rounded-full", low ? "bg-warning" : "bg-foreground")} style={{ transform: `scaleX(${Math.max(share, 0.01)})` }} />
 		</div>}
-		<dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 font-mono text-xs">
-			<dt className="text-muted-foreground">Used</dt><dd className="m-0 text-right tabular-nums">{usd(usage.usedUsd)}</dd>
-			{usage.limitUsd !== null && <><dt className="text-muted-foreground">Left</dt><dd className="m-0 text-right tabular-nums">{usd(usage.remainingUsd)} of {usd(usage.limitUsd)}</dd></>}
-			{reset && <><dt className="text-muted-foreground">Resets</dt><dd className="m-0 text-right tabular-nums">{when(reset)}</dd></>}
-		</dl>
+		{reset && share !== null && <p className="m-0 font-mono text-xs text-muted-foreground tabular-nums">Resets {when(reset)}</p>}
 		{out ? <p className="m-0 text-sm font-medium text-warning">Used up{reset ? ` until ${when(reset)}` : ""}.</p>
 			: low ? <p className="m-0 text-sm font-medium text-warning">Running low.</p> : null}
 		{usage.source === "own" && <a className="text-sm underline" href="/gw/settings">Manage your key</a>}

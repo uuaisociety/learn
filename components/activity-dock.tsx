@@ -472,7 +472,7 @@ function ActivityBlobRow({
 						)}
 					</span>
 					<span className="flex shrink-0 items-center gap-2 tabular-nums text-muted-foreground">
-						<span data-testid="activity-blob-cost">{planCostLabel(blob.cost, subscriptionLabel(blob.model))}</span>
+						{process.env.LH_HOSTED !== "1" && <span data-testid="activity-blob-cost">{planCostLabel(blob.cost, subscriptionLabel(blob.model))}</span>}
 						<span data-testid="activity-blob-elapsed">{formatElapsed(now - blob.startedAt)}</span>
 					</span>
 				</button>
@@ -506,12 +506,12 @@ function ActivityBlobRow({
 					</div>
 					<div className="flex flex-col gap-1 text-muted-foreground">
 						{blob.activity && <div className="break-words">{blob.activity}</div>}
-						<div className="flex justify-between gap-2">
+						{process.env.LH_HOSTED !== "1" && <div className="flex justify-between gap-2">
 							<span>Cost</span>
 							<span className="tabular-nums text-card-foreground">
 								{planCostLabel(blob.cost, subscriptionLabel(blob.model))}
 							</span>
-						</div>
+						</div>}
 						<div className="flex justify-between gap-2">
 							<span>Context</span>
 							<span className="tabular-nums text-card-foreground" data-testid="activity-blob-context">
