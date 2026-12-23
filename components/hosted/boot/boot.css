@@ -49,11 +49,13 @@
   }
 }
 
-/* The notebook ruling: the uuais "Frosted Society Notebook" motif. */
+/* The notebook ruling, squared: the uuais "Frosted Society Notebook" motif as graph paper. */
 .uuais-boot-rule {
   position: absolute;
   inset: 0;
-  background-image: repeating-linear-gradient(to bottom, transparent 0 27px, var(--ub-hair) 27px 28px);
+  background-image:
+    repeating-linear-gradient(to bottom, transparent 0 27px, var(--ub-hair) 27px 28px),
+    repeating-linear-gradient(to right, transparent 0 27px, var(--ub-hair) 27px 28px);
   opacity: 0.7;
 }
 
