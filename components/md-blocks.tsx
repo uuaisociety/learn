@@ -37,6 +37,8 @@ import {
 } from "streamdown";
 import type { ExtraProps } from "streamdown";
 import { MERMAID_FONT_SIZE, renderMermaid } from "@/components/mermaid-render";
+import { UUAIS_UI } from "@/components/hosted/flags";
+import { FigureInline } from "@/components/hosted/figure/inline";
 import { MermaidError } from "@/components/mermaid-error";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { chartSize, useChartFont, useSessionMermaid } from "@/components/session-overlay";
@@ -258,6 +260,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps & { pass
 
 	// Remote documents use the same code presentation but never dispatch
 	// charts or third-party fence renderers.
+	if (UUAIS_UI && !passive && (language === "plot" || language === "chart")) return <FigureInline kind={language} source={source} getSource={getFence} incomplete={incomplete} displayOnly={displayOnly} corner={<CopyCorner className="absolute top-0 right-0" getText={getFence} label="Copy figure source" />} />;
 	if (language === BUILTIN_MERMAID_LANGUAGE && !passive) return <MermaidInline chart={source} getSource={getFence} />;
 
 	const startMatch = /startLine=(\d+)/.exec(meta);

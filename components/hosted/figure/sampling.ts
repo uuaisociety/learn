@@ -65,7 +65,9 @@ function refine(fn: Curve, xs: number[], ys: number[], range: Range): Segments {
 	return segments;
 }
 
-export function samplePlot(spec: PlotSpec): Result<{ y: Range; curves: Segments[] }> {
+export type SampledPlot = { y: Range; curves: Segments[] };
+
+export function samplePlot(spec: PlotSpec): Result<SampledPlot> {
 	const xs = Array.from({ length: STEPS + 1 }, (_, i) => at(spec.x, i / STEPS));
 	const samples = spec.functions.map(f => xs.map(f.evaluate));
 	const limits = samples.flatMap(extent);

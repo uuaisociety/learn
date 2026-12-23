@@ -430,6 +430,7 @@ export const MessageResponse = memo(
         rehypePlugins={responseRehype}
         remend={streamdownRemend}
         mode={renderMode}
+        isAnimating={hosted && streaming}
         parseIncompleteMarkdown={repair}
         {...props}
       >
