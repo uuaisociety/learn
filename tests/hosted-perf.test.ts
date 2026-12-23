@@ -12,7 +12,7 @@ import { access, closeDatabases, dbPath, evictIdle, read, snapshot, write } from
 import { storageFailure } from "../src/hosted/errors.ts";
 import { backups, erase } from "../src/hosted/maintenance.ts";
 import { drain } from "../src/hosted/shutdown.ts";
-import { lease, Locked, withKey } from "../src/hosted/tenant.ts";
+import { lease, Locked, unlocked, withKey } from "../src/hosted/tenant.ts";
 
 mkdirSync("tmp", { recursive: true });
 const root = mkdtempSync(join(process.cwd(), "tmp", "perf-"));
@@ -54,6 +54,41 @@ test("leases reuse only their own handle, authenticate every hit and evict idle 
 	evictIdle(Date.now() + 6 * 60_000);
 	assert.ok(!alice.isOpen && !bob.isOpen);
 	assert.notEqual(as("alice", handle), alice);
+});
+
+test("the earliest idle deadline closes handles, following touches and explicit closes", t => {
+	const minute = 60_000;
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
+	const alice = as("alice", handle);
+	t.mock.timers.tick(minute);
+	const bob = as("bob", handle);
+	t.mock.timers.tick(minute);
+	assert.equal(as("alice", handle), alice);
+	t.mock.timers.tick(4 * minute - 1);
+	assert.ok(bob.isOpen && alice.isOpen);
+	t.mock.timers.tick(1);
+	assert.ok(!bob.isOpen && alice.isOpen);
+	const next = as("bob", handle);
+	closeDatabases("alice");
+	assert.ok(!alice.isOpen);
+	t.mock.timers.tick(5 * minute - 1);
+	assert.ok(next.isOpen);
+	t.mock.timers.tick(1);
+	assert.ok(!next.isOpen);
+});
+
+test("after suspend an expired lease is wiped at use and idle handles close before reuse", t => {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+	const db = as("alice", handle);
+	const bytes = Buffer.from(key);
+	const scope = lease("alice", bytes, 10 * 60_000);
+	t.mock.timers.tick(10 * 60_000 - 1);
+	assert.equal(scope.run(unlocked).dataKey, bytes);
+	t.mock.timers.tick(1);
+	assert.throws(() => scope.run(unlocked), Locked);
+	assert.ok(bytes.every(byte => byte === 0));
+	assert.notEqual(as("alice", handle), db);
+	assert.ok(!db.isOpen);
 });
 
 test("shredding closes cached connections and erasure revokes leases and removes sidecars", () => {

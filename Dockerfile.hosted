@@ -28,5 +28,5 @@ COPY --from=atlas --chown=node:node /opt/atlas /opt/atlas
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD node -e "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"
+HEALTHCHECK --interval=5m --timeout=5s --start-period=60s --start-interval=5s CMD node -e "require('net').connect(3000,'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))"
 CMD ["node", "--import", "tsx", "src/hosted/server.ts"]

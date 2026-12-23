@@ -16,8 +16,23 @@ const schema = z.object({
 });
 export type Policy = z.infer<typeof schema>;
 export type Role = keyof Policy["models"];
-const shared = globalThis as typeof globalThis & { __uuaisPolicy?: Policy };
-export const policy = () => shared.__uuaisPolicy;
+// The custom server and Next bundles must share both freshness and in-flight work.
+const shared = globalThis as typeof globalThis & {
+	__uuaisPolicy?: Policy;
+	__uuaisPolicyFetchedAt?: number;
+	__uuaisPolicyAttemptAt?: number;
+	__uuaisPolicyFetch?: Promise<Policy>;
+};
+const maxAge = 60_000;
+
+export function policy() {
+	// Synchronous background readers keep the last good value. Avoid starting
+	// another fetch on every record/metric in a batch after a gateway failure.
+	if (!shared.__uuaisPolicyFetch && shared.__uuaisPolicyAttemptAt !== undefined &&
+		Date.now() - shared.__uuaisPolicyAttemptAt >= maxAge)
+		void ensurePolicy();
+	return shared.__uuaisPolicy;
+}
 
 export function gateway() {
 	const url = new URL(process.env.UUAIS_GATEWAY_INTERNAL_URL ?? "");
@@ -36,13 +51,27 @@ export async function callGateway(path: "/internal/policy" | "/internal/events" 
 	return res;
 }
 
-export async function refreshPolicy() {
+async function fetchPolicy() {
 	const next = schema.parse(await (await callGateway("/internal/policy")).json());
 	for (const { id, fallback } of [next.models.tutor, next.models.side, next.models.background, next.models.vision]) {
 		if (!next.allowlist.includes(id) || (fallback && !next.allowlist.includes(fallback))) throw new Error("Invalid policy model");
 	}
 	shared.__uuaisPolicy = next;
+	shared.__uuaisPolicyFetchedAt = Date.now();
 	return next;
+}
+
+export function refreshPolicy() {
+	return shared.__uuaisPolicyFetch ??= fetchPolicy().finally(() => {
+		shared.__uuaisPolicyAttemptAt = Date.now();
+		delete shared.__uuaisPolicyFetch;
+	});
+}
+
+export async function ensurePolicy() {
+	if (Date.now() - (shared.__uuaisPolicyFetchedAt ?? -Infinity) < maxAge) return;
+	try { await refreshPolicy(); }
+	catch { console.warn("Hosted policy unavailable"); }
 }
 
 export function metric(type: "session_started" | "session_ended" | "session_expired" | "export" | "upload_parsed", uid: string, chatId?: string) {

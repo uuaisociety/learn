@@ -5,6 +5,8 @@ import { validUid } from "./auth.ts";
 interface Tenant {
 	uid: string;
 	dataKey?: Buffer;
+	expiresAt: number;
+	release: () => void;
 	chatId?: string;
 	retry?: { name: string; run: () => Promise<unknown> };
 	revoked?: boolean;
@@ -36,7 +38,10 @@ export class Locked extends Error {
 }
 
 export function unlocked() {
-	const dataKey = tenant.getStore()?.dataKey;
+	const scope = tenant.getStore();
+	// A suspend can advance wall time without advancing the lease timeout.
+	if (scope?.dataKey && Date.now() >= scope.expiresAt) scope.release();
+	const dataKey = scope?.dataKey;
 	if (dataKey?.length !== 32) throw new Locked();
 	return { uid: currentUid(), dataKey };
 }
@@ -45,7 +50,7 @@ export function unlocked() {
 // a delayed callback must never encrypt with an all-zero key.
 export function lease(uid: string, dataKey: Buffer, maxMs: number, chatId?: string) {
 	if (!validUid(uid) || dataKey.length !== 32) throw new Locked();
-	const scope: Tenant = { uid, dataKey, chatId };
+	const scope: Tenant = { uid, dataKey, chatId, expiresAt: Date.now() + maxMs, release };
 	const active = state.leases.get(uid) ?? new Set<Tenant>();
 	active.add(scope);
 	state.leases.set(uid, active);

@@ -10,12 +10,12 @@ import { validUid } from "./auth.ts";
 import { open, seal } from "./crypto.ts";
 import { tenant, unlocked } from "./tenant.ts";
 
-function location(kind: "users" | "tmp") {
+function location(kind: "users" | "tmp" | ".") {
 	const root = process.env.UUAIS_DATA_DIR;
 	if (!root || !path.isAbsolute(root)) throw new Error("Set an absolute UUAIS_DATA_DIR");
 	return path.join(/* turbopackIgnore: true */ root, kind);
 }
-export function directory(kind: "users" | "tmp") {
+export function directory(kind: "users" | "tmp" | ".") {
 	const dir = location(kind);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	return dir;
@@ -41,6 +41,7 @@ interface ChatIndex {
 	extractions?: ExtractionRunUsage[];
 }
 interface Handles {
+	idle?: { at: number; timer: NodeJS.Timeout };
 	summaries: WeakMap<DatabaseSync, Map<string, { revision: string; digest: string; sealed: Buffer }>>;
 	cache: Map<string, { db: DatabaseSync; used: number }>;
 	active: WeakMap<object, DatabaseSync>;
@@ -52,6 +53,22 @@ const handles: Handles = shared.__uuaisHandles ??= {
 };
 const limit = 512;
 const idleMs = 5 * 60_000;
+
+// Cache hits move to the back, so the first entry has the next deadline.
+function armIdle() {
+	const first = handles.cache.values().next().value;
+	const at = first && first.used + idleMs;
+	if (at === handles.idle?.at) return;
+	clearTimeout(handles.idle?.timer);
+	delete handles.idle;
+	if (at === undefined) return;
+	// Never keep the current request's tenant scope alive through this timer.
+	const timer = tenant.exit(() => setTimeout(() => {
+		delete handles.idle;
+		evictIdle();
+	}, at - Date.now()).unref());
+	handles.idle = { at, timer };
+}
 
 function evict(file: string) {
 	const entry = handles.cache.get(file);
@@ -70,6 +87,7 @@ export function closeDatabases(uid?: string) {
 	}
 	if (target) evict(target);
 	else for (const file of handles.cache.keys()) evict(file);
+	armIdle();
 }
 
 export function evictIdle(now = Date.now()) {
@@ -77,6 +95,7 @@ export function evictIdle(now = Date.now()) {
 		if (entry.used > now - idleMs && handles.cache.size <= limit) break;
 		if (!entry.db.isTransaction) evict(file);
 	}
+	armIdle();
 }
 
 // Do not load experimental node:sqlite during desktop startup.
@@ -136,15 +155,20 @@ export function openSnapshot(uid: string) {
 }
 
 function acquire(file: string, uid: string) {
+	if (handles.idle && Date.now() >= handles.idle.at) evictIdle();
 	const hit = handles.cache.get(file);
 	if (hit) {
 		handles.cache.delete(file);
 		hit.used = Date.now();
 		handles.cache.set(file, hit);
+		armIdle();
 		return { db: hit.db, temporary: false };
 	}
 	const entry = openFile(uid);
-	if (!entry.temporary) handles.cache.set(file, { db: entry.db, used: Date.now() });
+	if (!entry.temporary) {
+		handles.cache.set(file, { db: entry.db, used: Date.now() });
+		armIdle();
+	}
 	return entry;
 }
 
@@ -207,6 +231,7 @@ export function access<T>(run: (db: DatabaseSync) => T): T {
 	} catch (error) {
 		if (storageFailure(error)) {
 			evict(file); // retry with a writable handle after recovery
+			armIdle();
 			scope.storageError = failureInfo(error);
 		}
 		throw error;

@@ -29,7 +29,7 @@ export function erase(uid: string) {
 
 export function expire(now = Date.now()) {
 	const days = policy()?.sessions.expireDays;
-	if (!days) return 0; // No destructive fallback if the first poll failed.
+	if (!days) return; // Distinguish missing policy from a successful sweep of zero sessions.
 	let count = 0;
 	for (const uid of users()) {
 		const db = connect(uid);

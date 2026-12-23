@@ -8,6 +8,7 @@ import { draftScope } from "./draft-scope.ts";
 import { access } from "./db.ts";
 import { failureInfo, reportFailure } from "./errors.ts";
 import { internal } from "./maintenance.ts";
+import { ensurePolicy } from "./policy.ts";
 import { allowedApi } from "./routes.ts";
 import { student } from "./student.ts";
 import { lease, resume, tenant } from "./tenant.ts";
@@ -55,12 +56,13 @@ function nextErrors(res: ServerResponse, path: string) {
 	} as ServerResponse["end"];
 }
 
-export function guarded(handle: NextHandler) {
+export function guarded(handle: NextHandler, checkMaintenance?: () => void) {
 	return async (req: IncomingMessage, res: ServerResponse) => {
 		const refuse = (status: number, error: string) => send(res, Response.json({ error }, { status }));
 		res.setHeader("Cache-Control", "private, no-store");
 		const rawPath = (req.url ?? "").split("?")[0]!;
 		try {
+			checkMaintenance?.();
 			const staticPath = rawPath.startsWith("/_next/static/") ? rawPath.replace(/%5[bd]/gi, "_") : rawPath;
 			const method = req.method ?? "";
 			// Do not retain the incoming base64 key string across an async boundary.
@@ -69,6 +71,7 @@ export function guarded(handle: NextHandler) {
 			for (const [k, v] of Object.entries(req.headers)) if (k !== keyHeader && typeof v === "string") headers.set(k, v);
 			if (rawPath.startsWith("/internal/")) {
 				if (!internalAuthorized(rawPath, headers)) return await refuse(401, "unauthenticated");
+				if (rawPath === "/internal/stats") await ensurePolicy();
 				return await send(res, internal(rawPath, method));
 			}
 			const uid = identity(headers.get("x-uuais-identity"));
@@ -99,6 +102,8 @@ export function guarded(handle: NextHandler) {
 			const scope = lease(uid, key, 10 * 60_000);
 			res.once("close", scope.release);
 			res.once("finish", scope.release);
+			await ensurePolicy();
+			if (res.destroyed) return;
 			await scope.run(async () => {
 				const pageScope = headers.get("x-lh-page-scope");
 				if (pageScope && pageScope !== draftScope()) return refuse(401, "unauthenticated");

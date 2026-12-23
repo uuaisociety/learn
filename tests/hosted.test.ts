@@ -31,7 +31,7 @@ Object.assign(process.env, {
 const { lease, withKey, unlocked, currentUid, resume, background, restartable, Locked } = await import("../src/hosted/tenant.ts");
 const { access, read, write, dbPath, connect } = await import("../src/hosted/db.ts");
 const { guarded } = await import("../src/hosted/entry.ts");
-const { refreshPolicy, policy } = await import("../src/hosted/policy.ts");
+const { ensurePolicy, refreshPolicy, policy } = await import("../src/hosted/policy.ts");
 const { expire } = await import("../src/hosted/maintenance.ts");
 const { identity } = await import("../src/hosted/auth.ts");
 const { seal, open } = await import("../src/hosted/crypto.ts");
@@ -148,6 +148,45 @@ after(async () => {
 		await new Promise<void>(resolve => server.close(() => resolve()));
 	}
 	rmSync(root, { force: true, recursive: true });
+});
+
+test("stale requests share a refresh before reading the kill switch, and background reads refresh asynchronously", async t => {
+	t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+	await refreshPolicy();
+	const count = () => calls.filter(c => c.path === "/internal/policy").length;
+	const initial = count();
+	const server = await listen(createServer(guarded(async (_req, res) => {
+		res.end(JSON.stringify(policy()?.killSwitch));
+	})));
+	const request = async () => (await fetch(server + "/api/chats", { headers: auth("alice") })).json();
+	try {
+		doc.killSwitch = true;
+		t.mock.timers.tick(59_999);
+		assert.equal(await request(), false);
+		assert.equal(count(), initial);
+		t.mock.timers.tick(1);
+		assert.deepEqual(await Promise.all([request(), request()]), [true, true]);
+		assert.equal(count(), initial + 1);
+
+		doc.killSwitch = false;
+		t.mock.timers.tick(60_000);
+		const backgroundFetch = t.mock.method(globalThis, "fetch");
+		assert.equal(policy()?.killSwitch, true);
+		assert.equal(backgroundFetch.mock.callCount(), 1);
+		await ensurePolicy();
+		assert.equal(policy()?.killSwitch, false);
+		assert.equal(count(), initial + 2);
+
+		doc.models.tutor.id = "unapproved";
+		t.mock.timers.tick(60_000);
+		assert.equal(await request(), false);
+		assert.equal(count(), initial + 3);
+	} finally {
+		doc.models.tutor.id = "test/tutor";
+		doc.killSwitch = false;
+		t.mock.timers.reset();
+		await refreshPolicy();
+	}
 });
 
 test("strict gateway headers, time bounds, locked requests and closed route surface", async () => {
