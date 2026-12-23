@@ -185,11 +185,11 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 	}
 }
 
-export type Kind = "chat" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin";
+export type Kind = "chat" | "feedback" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin";
 type KeyKind = "session" | "graph" | "settings" | "courses" | "misc";
 function keyKind(kind: Kind): KeyKind {
 	switch (kind) {
-		case "chat": case "job": case "upload": return "session";
+		case "chat": case "feedback": case "job": case "upload": return "session";
 		case "theme": return "settings";
 		case "plugin": return "misc";
 		default: return kind;

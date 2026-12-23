@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 /**
  * GET /api/graph/status — the in-flight background extraction runs
  * (vision §1: the pipeline status must be visible on the home graph).
@@ -32,5 +33,5 @@ export async function GET() {
 		// consumer's (core/prices.ts helpers — nothing stores dollars).
 		usage: run.usage,
 	}));
-	return Response.json({ runs });
+	return studentJson({ runs });
 }

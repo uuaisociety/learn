@@ -1,3 +1,4 @@
+import { studentStringify } from "../../lib/hosted-presentation.ts";
 import { tenantState } from "../hosted/tenant.ts";
 /**
  * The running-turn registry (background-turn runner wave, owner ruling
@@ -144,7 +145,7 @@ export function abortTurn(chatId: string): { ok: true } | { ok: false; reason: "
  *  protocol end to end. */
 export function settledTurnResponse(chatId?: string): Response {
 	const errorText = chatId ? turnFailure(chatId) : undefined;
-	const notice = errorText === undefined ? "" : `data: ${JSON.stringify({ type: "error", errorText })}\n\n`;
+	const notice = errorText === undefined ? "" : `data: ${studentStringify({ type: "error", errorText })}\n\n`;
 	return new Response(`${notice}data: {"type":"turn-settled"}\n\ndata: [DONE]\n\n`, {
 		headers: {
 			"Content-Type": "text/event-stream",

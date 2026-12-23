@@ -10,6 +10,7 @@ import { failureInfo, reportFailure } from "./errors.ts";
 import { internal } from "./maintenance.ts";
 import { ensurePolicy } from "./policy.ts";
 import { allowedApi } from "./routes.ts";
+import { studyActivity } from "./study-sitting.ts";
 import { student } from "./student.ts";
 import { lease, resume, tenant } from "./tenant.ts";
 
@@ -126,6 +127,11 @@ export function guarded(handle: NextHandler, checkMaintenance?: () => void) {
 					} as RequestInit);
 					return send(res, await student(request, rawPath));
 				}
+				// Foreground study submissions only. The chat POST covers text,
+				// quiz/probe answers and plan confirmations. Neither polling nor
+				// server-initiated tutor turns pass through these POSTs.
+				if (method === "POST" && /^\/api\/(?:chat|chats(?:\/[a-zA-Z0-9_-]+\/(?:side-chats|steer|dismiss))?)$/.test(rawPath))
+					studyActivity();
 				// Event subscriptions only require the uid after admission.
 				if (rawPath === "/api/events") scope.release();
 				if (!page) nextErrors(res, rawPath);

@@ -1,6 +1,7 @@
 import { z } from "zod";
+import type { ItemRating, SessionRating } from "../../lib/hosted-feedback.ts";
 import type { UserSettings } from "../core/settings.ts";
-import { signApp } from "./auth.ts";
+import { signApp, type FeedbackItemHash } from "./auth.ts";
 
 const role = z.object({
 	id: z.string().min(1), fallback: z.string().min(1).optional(),
@@ -74,12 +75,27 @@ export async function ensurePolicy() {
 	catch { console.warn("Hosted policy unavailable"); }
 }
 
-export function metric(type: "session_started" | "session_ended" | "session_expired" | "export" | "upload_parsed", uid: string, chatId?: string) {
+export interface QuizMetric {
+	result: "correct" | "incorrect" | "dont_know";
+	kind: "predict" | "check" | "probe";
+	note_is_question: boolean;
+}
+
+type MetricArgs =
+	| [type: "export", uid: string]
+	| [type: "session_started" | "session_expired" | "upload_parsed", uid: string, chatId: string]
+	| [type: "session_ended", uid: string, chatId: string, meta?: { nodes_completed: number }]
+	| [type: "side_question" | "session_resumed", uid: string, chatId: string, meta: Record<string, never>]
+	| [type: "quiz_answered", uid: string, chatId: string, meta: QuizMetric]
+	| [type: "rating", uid: string, chatId: string, meta: ItemRating & { item: FeedbackItemHash }]
+	| [type: "session_rating", uid: string, chatId: string, meta: SessionRating];
+
+export function metric(...[type, uid, chatId, meta]: MetricArgs) {
 	if (!policy()) return;
 	// contracts §10: raw ids over the authenticated internal channel; the gateway hashes them with
 	// its metrics secret so events join its AI-call records. No content is ever sent.
 	void callGateway("/internal/events", { type, uid, ts: new Date().toISOString(),
-		...(chatId && { chatId }) }).then(res => res.body?.cancel()).catch(() => {});
+		...(chatId && { chatId }), ...(meta && { meta }) }).then(res => res.body?.cancel()).catch(() => {});
 }
 
 // Keep the student's delta independent from the gateway's current settings.

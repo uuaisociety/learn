@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 import { compactionInFlight, deleteChatSession, getChat, isTurnRunning, sessionCoverage, sessionCost, stores, turnFailure, type ChatDeleteMode, pluginQuestionAvailabilityOf, reconcilePluginQuestionCompatibility, type QuestionTypeResolver, getPluginQuestionTypeResolver, getPluginHost, pluginProblemAvailabilityOf, type ProblemTypeResolver, projectNativePoseMessages, sideChats } from "@/src/server";
 import { pendingPluginQuestionOf, activeProblemOf } from "@/src/core";
 
@@ -6,7 +7,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	if (new URL(req.url).searchParams.get("view") === "stats") {
 		// Stats refreshes don't adopt history or need plugin availability.
 		const chat = getChat(id);
-		return chat ? Response.json({ turns: chat.turns, pricing: sessionCost(chat) })
+		return chat ? studentJson({ turns: chat.turns, pricing: sessionCost(chat) })
 			: Response.json({ error: "Not found" }, { status: 404 });
 	}
 	await reconcilePluginQuestionCompatibility(stores.chatStore, id);
@@ -39,7 +40,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 	// Snapshot bytes have a session-scoped endpoint; do not resend the whole image pool on every poll.
 	const { imageSnapshots: _imageSnapshots, antigravityResume: _nativeSession, ...record } = chat;
 	const projected = { ...record, messages: projectNativePoseMessages(chat), ...(record.sideChats ? { sideChats: sideChats.projectThreads(chat) } : {}) };
-	return Response.json({
+	return studentJson({
 		...projected,
 		pluginQuestionAvailability: pluginQuestionAvailabilityOf(projected, questionResolver),
 		pluginProblemAvailability: pluginProblemAvailabilityOf(projected, problemResolver),

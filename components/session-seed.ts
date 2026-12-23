@@ -1,3 +1,4 @@
+import { studentStringify } from "../lib/hosted-presentation.ts";
 import type { ComponentProps } from "react";
 import type { DispatchJobStatus, LhMessage } from "@/src/core";
 import type { ComposerModelDisplay } from "./model-picker";
@@ -13,7 +14,7 @@ interface SessionSeed {
 // and large-text encoding have different semantics. Job and model display
 // seeds also join by identity with transcript and settings reads.
 export function serializeSessionSeed(seed: SessionSeed): string {
-	return JSON.stringify(seed);
+	return studentStringify(seed);
 }
 
 export function parseSessionSeed(json: string): SessionSeed {

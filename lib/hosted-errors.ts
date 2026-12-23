@@ -35,3 +35,17 @@ export function hostedError(raw: string) {
 		: generic);
 	return { message, retryable: message !== paused && code !== "uuais_too_large" };
 }
+
+// Provider bodies may name a model. Keep only the recognized code and a
+// normalized quota reset instant for the existing localized client renderer.
+export function hostedErrorForWire(raw: string) {
+	const code = raw.match(/\b(uuais_[a-z_]+|app_unavailable)\b/)?.[1];
+	if (code === "uuais_quota" || raw === "Allowance used") {
+		const reset = raw.match(/"resetAt"\s*:\s*"(\d{4}-\d\d-\d\d[^"]*)"/)?.[1];
+		const date = reset && new Date(reset);
+		return JSON.stringify({ code: "uuais_quota", ...(date && Number.isFinite(date.getTime()) && { resetAt: date.toISOString() }) });
+	}
+	if (code && Object.hasOwn(messages, code)) return code;
+	const { message } = hostedError(raw);
+	return message === paused ? "uuais_paused" : message === service ? "uuais_upstream_unreachable" : "uuais_internal";
+}

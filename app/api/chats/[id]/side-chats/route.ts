@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 /**
  * Side questions (inline clarification threads, owner design 2026-11-02).
  *
@@ -19,7 +20,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 	const { id } = await ctx.params;
 	const listed = sideChats.list(id);
 	if (!listed) return Response.json({ error: "Unknown chat" }, { status: 404 });
-	return Response.json(listed);
+	return studentJson(listed);
 }
 
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }): Promise<Response> {

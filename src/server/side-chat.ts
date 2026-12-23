@@ -1,5 +1,7 @@
+import { studentStringify } from "../../lib/hosted-presentation.ts";
 import { hostedGuidance } from "../hosted/guidance.ts";
-import { runDetached, tenantState } from "../hosted/tenant.ts";
+import { metric } from "../hosted/policy.ts";
+import { currentUid, runDetached, tenantState } from "../hosted/tenant.ts";
 /** Combined side-question service: #487's durable, server-owned lifecycle
  * behind #451's floating companion. One thread per explanation/check segment.
  * Every main request captures new raw activity across all threads. Delivery
@@ -154,7 +156,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 			start(stream) {
 				let closed = false;
 				const write = (event: SideStreamEvent) => {
-					if (!closed) { try { stream.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); } catch { closed = true; } }
+					if (!closed) { try { stream.enqueue(encoder.encode(`${studentStringify(event)}\n`)); } catch { closed = true; } }
 				};
 				const close = () => {
 					if (closed) return;
@@ -277,6 +279,7 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 		const stored = deps.chatStore.updateSideChats(chatId, (current) => current.some((entry) => entry.id === thread.id)
 			? current.map((entry) => entry.id === thread.id ? thread : entry) : [...current, thread], writeOptions);
 		if (!stored) return Response.json({ error: "Unknown chat" }, { status: 404 });
+		if (!input.retry && process.env.UUAIS_HOSTED === "1") metric("side_question", currentUid(), chatId, {});
 		clearSettlementError(chatId, thread.id);
 		const nativeKey = JSON.stringify(["side-thread", nativeNamespace, chatId, thread.id]);
 		const nativeOwner = nativeSideOwner(chatId, thread);

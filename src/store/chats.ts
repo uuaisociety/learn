@@ -425,7 +425,15 @@ function renameChat(id: string, title: string): ChatRecord {
  *  into a 404. The record's graph traces and jobs are the route's
  *  choreography (core/graph-deletion.ts), not the store's. */
 function deleteChat(id: string): boolean {
-	if (hosted()) return removeSession(id);
+	if (hosted()) {
+		let completed: number | undefined;
+		try {
+			// Match the hosted desk, including jumps and revisits.
+			const summary = hostedIndex(id)?.summary;
+			if (summary) completed = summary.visitedSteps?.length ?? summary.plan?.currentIndex ?? 0;
+		} catch { /* Optional metrics must never prevent session erasure. */ }
+		return removeSession(id, completed);
+	}
 	try {
 		fs.unlinkSync(chatFile(id));
 		removeLeftoverTemps(chatFile(id));

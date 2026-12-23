@@ -346,6 +346,13 @@ export function Chat({
 	const pageFrameRef = useRef<HTMLDivElement>(null);
 	const rightPanelRef = useRef<HTMLElement>(null);
 	const pathname = usePathname();
+	useEffect(() => {
+		if (!HOSTED || pathname !== `/chat/${encodeURIComponent(chatId)}`) return;
+		void fetch(`/api/hosted/sessions/${encodeURIComponent(chatId)}/open`, {
+			method: "POST", headers: { "content-type": "application/json" },
+			body: JSON.stringify({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+		}).catch(() => {});
+	}, [pathname, chatId]);
 	const panelContextReader = useRef<(() => Extract<PluginPageActionContext, { surface: "session" }> | undefined) | undefined>(undefined);
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === (pagePath ?? `/chat/${encodeURIComponent(chatId)}`), viewKey: chatId, bodyRef: sessionFindScopeRef, frameRef: pageFrameRef, panelRef: rightPanelRef,
 		panelView: ["session", chatId], readSessionPanel: () => panelContextReader.current?.() });

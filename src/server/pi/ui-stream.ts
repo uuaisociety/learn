@@ -1,3 +1,4 @@
+import { studentStringify } from "../../../lib/hosted-presentation.ts";
 import { runDetached } from "../../hosted/tenant.ts";
 import type { Agent, AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { ToolCallIdUniquifier } from "./call-ids.ts";
@@ -320,7 +321,7 @@ export function runPiTurn(spec: PiTurnSpec): PiTurnHandle {
 						push(event) {
 							if (closed) return;
 							try {
-								controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+								controller.enqueue(encoder.encode(`data: ${studentStringify(event)}\n\n`));
 							} catch {
 								/* reader cancelled — stop emitting, keep running */
 								closed = true;

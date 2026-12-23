@@ -24,11 +24,11 @@ export function sessionInfo(id: string) {
 	});
 }
 
-export function removeSession(id: string) {
+export function removeSession(id: string, completed?: number) {
 	if (!access(db => shred(db, id))) return false;
 	closeDatabases(currentUid());
 	emit("chats-changed", {});
-	metric("session_ended", currentUid(), id);
+	metric("session_ended", currentUid(), id, completed === undefined ? undefined : { nodes_completed: completed });
 	return true;
 }
 

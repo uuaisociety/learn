@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 import { getChat, isTurnRunning, listJobs } from "@/src/server";
 
 export const dynamic = "force-dynamic";
@@ -20,5 +21,5 @@ export async function GET(req: Request) {
 		return Response.json({ error: "Invalid chatId" }, { status: 400 });
 	}
 	if (process.env.UUAIS_HOSTED === "1" && !getChat(chatId)) return Response.json({ error: "Not found" }, { status: 404 });
-	return Response.json({ jobs: listJobs(chatId), turnInFlight: isTurnRunning(chatId) });
+	return studentJson({ jobs: listJobs(chatId), turnInFlight: isTurnRunning(chatId) });
 }

@@ -1,3 +1,4 @@
+import { studentStringify } from "../../lib/hosted-presentation.ts";
 import { randomUUID } from "node:crypto";
 import { Zip, ZipPassThrough, strToU8 } from "fflate";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
@@ -14,7 +15,9 @@ import { coursesRequest, readCourses } from "./courses.ts";
 import { access, ids, read, snapshot, write } from "./db.ts";
 import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
-import { metric, policy } from "./policy.ts";
+import { claimFeedbackPrompt, feedbackRequest, openedSession } from "./feedback.ts";
+import { metric, policy, preferences } from "./policy.ts";
+import { studyActivity } from "./study-sitting.ts";
 import { sessionInfo } from "./stores.ts";
 import { currentUid } from "./tenant.ts";
 
@@ -23,7 +26,7 @@ function* files(): Generator<[string, string]> {
 	for (const id of ids("chat")) {
 		const chat = chatStore.getChat(id);
 		if (!chat) continue;
-		const json = JSON.stringify(chat);
+		const json = studentStringify(chat);
 		yield ["sessions/" + id + ".json", json];
 		yield ["desktop/data/chats/" + id + ".json", json];
 		yield ["sessions/" + id + ".md", sessionMarkdown(chat.messages, {
@@ -42,8 +45,8 @@ function* files(): Generator<[string, string]> {
 	yield ["graph/positions.json", JSON.stringify(positions)];
 	yield [graph + "positions.json", JSON.stringify({ positions, updatedAt: new Date().toISOString() })];
 	const sources = read<{ id: string }[]>("graph", "sources") ?? [];
-	yield ["graph/sources.json", JSON.stringify(sources)];
-	yield [graph + "sources.json", JSON.stringify(Object.fromEntries(sources.map(source => [source.id, source])))];
+	yield ["graph/sources.json", studentStringify(sources)];
+	yield [graph + "sources.json", studentStringify(Object.fromEntries(sources.map(source => [source.id, source])))];
 	for (const [id, file] of Object.entries({ organization: "source-organization", render: "render-settings" })) {
 		const value = read("graph", id);
 		yield ["graph/" + id + ".json", JSON.stringify(value ?? {})];
@@ -52,7 +55,7 @@ function* files(): Generator<[string, string]> {
 	for (const kind of ["theme", "upload"] as const) {
 		for (const id of ids(kind)) yield [kind + "s/" + id + ".json", JSON.stringify(read(kind, id))];
 	}
-	yield ["settings.json", JSON.stringify(read("settings", "0") ?? { version: 1 })];
+	yield ["settings.json", JSON.stringify(preferences(read("settings", "0") ?? { version: 1 }))];
 	yield ["courses.json", JSON.stringify(readCourses())];
 }
 
@@ -116,6 +119,7 @@ async function upload(request: Request, chatId: string) {
 		access(() => {
 			if (image) chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
 			write("upload", id, result, { chatId });
+			studyActivity();
 		});
 		metric("upload_parsed", currentUid(), chatId);
 		return Response.json(result, { status: 201 });
@@ -131,11 +135,16 @@ export async function student(request: Request, path: string) {
 		metric("export", currentUid());
 		return stream(exportZip(), "application/zip", "learnharness.zip");
 	}
+	if (path === "/api/hosted/feedback") return feedbackRequest(request);
 	const courses = /^\/api\/hosted\/courses\/([A-Za-z]+)$/.exec(path);
 	if (courses) return coursesRequest(request, courses[1]!);
-	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads)(?:\/([a-f0-9-]+))?$/.exec(path);
+	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open|feedback-prompt)(?:\/([a-f0-9-]+))?$/.exec(path);
 	if (!match) return failure(404);
 	const chatId = match[1]!;
+	if (!match[3] && request.method === "POST") {
+		if (match[2] === "open") return openedSession(request, chatId);
+		if (match[2] === "feedback-prompt") return claimFeedbackPrompt(request, chatId);
+	}
 	if (!sessionInfo(chatId)) return failure(404);
 	if (match[2] === "pin" && !match[3] && request.method === "PUT") {
 		const body = await readBoundedJson(request, 1024).catch(() => null);

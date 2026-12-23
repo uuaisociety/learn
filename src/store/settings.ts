@@ -1,6 +1,7 @@
 import { hosted } from "../hosted/auth.ts";
-import { read, write } from "../hosted/db.ts";
-import { applyPolicy, preferences } from "../hosted/policy.ts";
+import { read } from "../hosted/db.ts";
+import { savePreferences } from "../hosted/study-sitting.ts";
+import { applyPolicy } from "../hosted/policy.ts";
 /**
  * Server-side persistence for THE user settings record (settings-storage
  * wave, 2026-09-19): data/settings.json (config.SETTINGS_FILE), under the
@@ -136,7 +137,7 @@ export function readSettings(): UserSettings | null {
 export function writeSettings(raw: unknown): UserSettings {
 	const settings = sanitizeUserSettings(raw);
 	if (!settings) throw new Error("settings record must be a JSON object");
-	if (hosted()) { write("settings", "0", preferences(settings)); return applyPolicy(settings); }
+	if (hosted()) { savePreferences(settings); return applyPolicy(settings); }
 	if (!readFileAccessSettings().ok && settings.agent?.fileAccess === undefined) {
 		// A whole-file corruption cannot be carried by readSettings (null).
 		// Saving another preference repairs it into a BLOCKED policy unless

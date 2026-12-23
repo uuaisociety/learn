@@ -1,3 +1,4 @@
+import { hostedErrorForWire } from "@/lib/hosted-errors";
 import { notFound } from "next/navigation";
 import { ChatFromSeed } from "@/components/chat";
 import { serializeSessionSeed } from "@/components/session-seed";
@@ -21,6 +22,7 @@ export default async function ChatPage({
 	// server's 503 stays the truth; this only decides whether the pill rides.
 	const record = readSettingsRecord();
 	const inFlight = isTurnRunning(chat.id);
+	const failure = turnFailure(chat.id);
 	const seedJson = serializeSessionSeed({
 		// Same projection and JSON representation as GET /api/chats/[id].
 		messages: projectNativePoseMessages(chat, inFlight),
@@ -34,7 +36,7 @@ export default async function ChatPage({
 			title={chat.title}
 			kind={chat.kind ?? "teach"}
 			seedJson={seedJson}
-			initialError={turnFailure(chat.id)}
+			initialError={failure && process.env.UUAIS_HOSTED === "1" ? hostedErrorForWire(failure) : failure}
 			initialConfigured={slotsConfigured(record?.models)}
 			initialPrompt={prompt}
 			// A teacher turn that outlived its client: the remounted view must

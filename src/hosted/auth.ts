@@ -27,6 +27,12 @@ function mac(input: string, caller: "GATEWAY" | "APP") {
 	} finally { key.fill(0); }
 }
 
+// Only this projection can supply the item field to the internal event.
+export type FeedbackItemHash = string & { readonly __feedbackItemHash: unique symbol };
+export function feedbackItemHash(chatId: string, itemId: string): FeedbackItemHash {
+	return mac(chatId + "|" + itemId, "APP").toString("hex").slice(0, 32) as FeedbackItemHash;
+}
+
 export function checkSecrets() {
 	mac("", "GATEWAY").fill(0);
 	mac("", "APP").fill(0);

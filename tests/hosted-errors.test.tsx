@@ -131,3 +131,26 @@ test("the gateway's 423 unlock URL returns to the open lesson including its quer
 	assert.equal(unlock.pathname, "/gw/unlock");
 	assert.equal(new URL(unlock.searchParams.get("next")!, unlock).href, lesson.href);
 });
+
+test("hosted activity details hide the model even with an older feed, and desktop keeps it", async () => {
+	const { ActivitySection } = await import("../components/activity-dock.tsx");
+	const { mountPluginChrome } = await import("./helpers/plugin-chrome.tsx");
+	const feed = { extractions: [], jobs: [{
+		id: "job", chatId: "chat", title: "Test", kind: "research" as const, activity: "Working", toolCallId: "tool",
+		status: "running" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), contextLimit: null,
+		usage: { model: "uuais:test/tutor", steps: 1, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, reasoningTokens: 0 },
+	}] };
+	const fixture = await mountPluginChrome({ activate() {} }, <ActivitySection feed={feed} />);
+	try {
+		await fixture.click(fixture.document.querySelector<HTMLElement>('[data-testid="activity-blob-job"] button[aria-expanded]')!);
+		const details = () => fixture.document.querySelector('[data-testid="activity-blob-detail"]')!.textContent!;
+		assert.match(details(), /Steps/);
+		assert.doesNotMatch(details(), /Model|test\/tutor/);
+		delete process.env.LH_HOSTED;
+		await fixture.render(<ActivitySection feed={feed} />);
+		assert.match(details(), /test\/tutor/);
+	} finally {
+		process.env.LH_HOSTED = "1";
+		await fixture.close();
+	}
+});

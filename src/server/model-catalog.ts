@@ -75,6 +75,7 @@ import {
 /** First-paint picker display only. Do not fetch a connection catalog or use
  * this snapshot as permission to send; the client still reads the record. */
 export function firstComposerModel(models: ModelsSettings | undefined, session?: ChatSettings) {
+	if (process.env.UUAIS_HOSTED === "1") return { model: undefined, thinkingLevel: undefined, levels: undefined };
 	const model = session?.model ?? models?.strong?.model;
 	const thinkingLevel = session?.thinkingLevel ?? models?.strong?.thinkingLevel;
 	const entry = model && connectionModel(model.provider, model.id);
@@ -259,7 +260,11 @@ export function modelCatalog(): ModelCatalogResponse {
 
 /** App-only projection. Plugin inference keeps the last-known catalog's public shape. */
 export function modelCatalogHttp(): ModelCatalogHttpResponse {
-	if (process.env.UUAIS_HOSTED === "1") return modelCatalog();
+	if (process.env.UUAIS_HOSTED === "1") return {
+		models: [], defaults: null, providers: catalogProviders(),
+		slots: { strong: null, cheap: null, vision: null },
+		rolePins: Object.fromEntries(BACKGROUND_MODEL_ROLES.map(role => [role, null])) as RolePins,
+	};
 	const catalog = modelCatalog();
 	const catalogError = chatGPTStatus().catalogError;
 	return {

@@ -520,7 +520,7 @@ function ActivityBlobRow({
 									: `${formatTokens(blob.context.used)} / ${formatTokens(blob.context.limit)}`}
 							</span>
 						</div>
-						{blob.model && (
+						{process.env.LH_HOSTED !== "1" && blob.model && (
 							<div className="flex justify-between gap-2">
 								<span>Model</span>
 								<span className="truncate text-card-foreground">{blob.model}</span>

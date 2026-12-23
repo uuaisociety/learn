@@ -1,6 +1,8 @@
 import { hostedGuidance } from "../hosted/guidance.ts";
 import { tutorPaused } from "../../lib/hosted-errors.ts";
-import { policy } from "../hosted/policy.ts";
+import { quizMetric } from "../hosted/feedback.ts";
+import { currentUid } from "../hosted/tenant.ts";
+import { metric, policy } from "../hosted/policy.ts";
 import { hostedStorageResponse } from "../hosted/errors.ts";
 import { takeInstruction } from "../hosted/safety.ts";
 import { attachUpload } from "../hosted/uploads.ts";
@@ -676,6 +678,15 @@ export async function handleChatInput(
 		throw err;
 	}
 
+	// Only count the accepted write-ahead input, including a sibling answer
+	// that settles without starting a tutor turn. Replays never pass here.
+	const recordAnswer = () => {
+		const result = appends[0];
+		if (process.env.UUAIS_HOSTED !== "1" || input.type !== "answer" || result?.role !== "toolResult") return;
+		const meta = quizMetric(result.toolName, input.answer);
+		if (meta) metric("quiz_answered", currentUid(), chatId, meta);
+	};
+
 	// THE PARALLEL-QUESTION GATE (owner, 2026-10-03 — the deepseek parallel
 	// batch incident): an answer that leaves a SIBLING question dangling
 	// defers its wake. The dock advances to the next question (the client's
@@ -692,6 +703,7 @@ export async function handleChatInput(
 		catch (err) {
 			return writeAheadFailure(chatId, err);
 		}
+		recordAnswer();
 		emit("record-changed", { chatId });
 		return settledTurnResponse(); // the cheap terminal — no beginTurn, no turn
 	}
@@ -762,6 +774,7 @@ export async function handleChatInput(
 	} catch (err) {
 		return writeAheadFailure(chatId, err);
 	}
+	recordAnswer();
 	// Visibility bookkeeping is not the canonical save. Its failure must
 	// neither misreport a saved input as lost nor prevent the turn running.
 	try {

@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 /**
  * One durable side conversation. GET attaches to its current answer (also
  * after reload); PATCH changes window visibility. Closing never deletes it.
@@ -19,7 +20,7 @@ export async function PATCH(request: Request, ctx: Ctx): Promise<Response> {
 	const result = sideChats.setOpen(id, threadId, open);
 	if (result === "unknown-chat") return Response.json({ error: "Unknown chat" }, { status: 404 });
 	if (result === "unknown-thread") return Response.json({ error: "Unknown side thread" }, { status: 404 });
-	return Response.json({ thread: result });
+	return studentJson({ thread: result });
 }
 
 export async function GET(_req: Request, ctx: Ctx): Promise<Response> {

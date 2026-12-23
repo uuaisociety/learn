@@ -1,3 +1,4 @@
+import { studentJson } from "@/lib/hosted-presentation";
 import { chainsForSelection, formatChainLine } from "@/src/core";
 import { newGraphContextMessage, type GraphContextPick } from "@/src/core";
 import { compactionInFlight, createChat, hostedStorageResponse, isTurnRunning, listChats, readSettingsRecord, stores, titleFromPrompt } from "@/src/server";
@@ -16,7 +17,7 @@ export async function GET() {
 		busy: isTurnRunning(c.id),
 		compacting: compactionInFlight(c.id),
 	}));
-	return Response.json({ chats });
+	return studentJson({ chats });
 }
 
 export async function POST(req: Request) {
