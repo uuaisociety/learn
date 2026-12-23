@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PATHS, PROMPTS_OVERRIDE_DIR } from "../../config.ts";
 import { FRAGMENT_RE, isValidSegmentPath, type PromptAgent, type PromptSegmentInfo } from "../core/prompt-segments.ts";
+import { hostedSegments, hostedText } from "./prompts/hosted/segments.ts";
 
 const PROMPTS_DIR = path.join(PATHS.root, "src", "agent", "prompts");
 const SAVED_SESSION_EVIDENCE_FILE = "18-saved-session-evidence.md";
@@ -97,7 +98,7 @@ export function listSourceSegments(agent: PromptAgent): Array<{ path: string; sh
 			segments.push({ path: `shared/${f}`, shared: true, file: path.join(sharedDir, f) });
 		}
 	}
-	return segments;
+	return process.env.UUAIS_HOSTED === "1" ? hostedSegments(segments, PROMPTS_DIR) : segments;
 }
 
 /**
@@ -114,6 +115,7 @@ export function effectivePromptSegments(
 		let sourceText: string;
 		try {
 			sourceText = fs.readFileSync(segment.file, "utf-8");
+			if (process.env.UUAIS_HOSTED === "1") sourceText = hostedText(segment.path, sourceText);
 		} catch {
 			sourceText = ""; // source unreadable — the agent loader would crash anyway
 		}
