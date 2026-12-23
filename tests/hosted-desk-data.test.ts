@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { pickRecallAny } from "../components/hosted/recall-pick.ts";
@@ -10,7 +11,7 @@ import { closeDatabases, readChatIndex, write } from "../src/hosted/db.ts";
 import { lease } from "../src/hosted/tenant.ts";
 import { chatStore } from "../src/store/chats.ts";
 
-const root = mkdtempSync(join(process.cwd(), "tmp", "desk-"));
+const root = mkdtempSync(join(tmpdir(), "lh-hosted-desk-"));
 Object.assign(process.env, { UUAIS_HOSTED: "1", UUAIS_DATA_DIR: root });
 after(() => { closeDatabases(); rmSync(root, { force: true, recursive: true }); });
 
