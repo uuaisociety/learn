@@ -1526,7 +1526,11 @@ export function Chat({
 				scrollContextRef.current?.stopScroll();
 			}
 			if (scrollTop <= 0 || naturalHeight >= viewportEnd) { clearFloor(); return; }
-			if (!reclaimDockExit) return;
+			// Hosted: rows above the dock can leave with the answer (the return
+			// block, a recap), so the held floor would park the view over blank
+			// space for the whole turn. Past a quarter of the view, give it back now.
+			const stranded = HOSTED && viewportEnd - naturalHeight > clientHeight / 4;
+			if (!reclaimDockExit && !stranded) return;
 			if (reading) {
 				// Leave a few pixels beyond the reader so trimming the floor
 				// can't masquerade as the learner returning to the bottom.
