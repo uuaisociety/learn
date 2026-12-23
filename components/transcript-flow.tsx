@@ -17,6 +17,8 @@ export interface TranscriptEntry {
 	node: ReactNode;
 	/** Use this kind's spacing, but do not commit a prose rule yet. */
 	provisional?: boolean;
+	/** An attachment can supply the trailing prose rule itself. */
+	suppliesRule?: boolean;
 	/** Reserve a stable wrapper even before an action is available. */
 	rail?: boolean;
 	descriptor?: TranscriptEntryDescriptor;
@@ -51,15 +53,16 @@ export function renderTranscriptFlow(groups: readonly TranscriptGroup[], pluginA
 	return groups.map(({ key: groupKey, entries, actionRail, wrap }) => {
 		let visible = false;
 		const nodes: ReactNode[] = [];
-		for (const { key, kind, node, provisional, rail, descriptor, actions, dockOnlyAction } of entries) {
+		for (const { key, kind, node, provisional, suppliesRule, rail, descriptor, actions, dockOnlyAction } of entries) {
 			let space: ReactNode;
+			if (suppliesRule) proseSeamKey = "";
 			const dockNeighbor = isVisibleKind(kind) ? precedingDockAction : undefined;
 			if (kind === "attached" || isVisibleKind(kind)) precedingDockAction = dockOnlyAction;
 			if (isVisibleKind(kind)) {
 				visible = true;
 				const lasting = committed[nextCommitted];
 				if (previous && kind !== "cut" && previous !== "cut") {
-					if (previous === "prose" && lasting !== undefined && lasting !== "prose" && lasting !== "cut") {
+					if (previous === "prose" && proseSeamKey && lasting !== undefined && lasting !== "prose" && lasting !== "cut") {
 						// Key by the seam's prose, not its first visible sibling.
 						nodes.push(<TranscriptRule key={proseSeamKey} />);
 					} else {

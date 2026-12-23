@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { ItemFeedback } from "./hosted/feedback-ui";
 import { QuestionKind } from "./hosted/question-kind";
 import { ConfidenceReadout } from "@/components/confidence-rail";
 import { AnsweredOptionRow, ANSWERED_OPTION_LIST } from "@/components/question-option-presentation";
@@ -32,7 +33,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 	return null;
 }
 
-type AnsweredCardProps = { answer: QuestionAnswerData; input?: unknown; toolCallId?: string; toolName?: string };
+type AnsweredCardProps = { answer: QuestionAnswerData; input?: unknown; toolCallId?: string; toolName?: string; feedbackId?: string };
 
 export function AnsweredCard(props: AnsweredCardProps) {
 	return props.answer.dismissed ? <DismissedNativeQuestionCard {...props} /> : <AnsweredQuestion {...props} />;
@@ -48,7 +49,7 @@ export function AnsweredCard(props: AnsweredCardProps) {
  * client — the card keeps the learner's answer visible and tucks the
  * committed answer (including its reasoning) behind Answer, with no verdict.
  */
-function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCardProps) {
+function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, feedbackId }: AnsweredCardProps) {
 	const answer = answerForPresentation(savedAnswer, input);
 	const optionLetters = answeredOptionLetters(savedAnswer, input);
 
@@ -132,6 +133,8 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 
 	const isQuiz = answer.kind === "quiz";
 	const isExplain = answer.kind === "explain";
+	const why = isQuiz && answer.explanation && <QuestionDisclosure label="Why" text={answer.explanation} />;
+	const rateQuiz = isQuiz && (toolName === "quiz" || toolName === "probe") && (answer.dontKnow || typeof answer.correct === "boolean");
 	const selectedIdx = new Set(answer.answers.map((a) => a.index));
 	const correctIdx = new Set(answer.correctIndices ?? []);
 	// The question's own context rides the ORIGINAL CALL, not the answer
@@ -251,7 +254,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				/>
 			)}
 
-			{isQuiz && answer.explanation && <QuestionDisclosure label="Why" text={answer.explanation} />}
+			{rateQuiz && feedbackId ? <ItemFeedback target="quiz" item={feedbackId}>{why}</ItemFeedback> : why}
 			{isExplain && typeof answer.committed === "string" && answer.committed.trim()
 				&& <QuestionDisclosure label="Answer" text={answer.committed} />}
 		</div>

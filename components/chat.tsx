@@ -133,6 +133,8 @@ import { useDemoTranscriptRows, useRestoredDemoPanels } from "./demo-transcript"
 import type { TranscriptEntryDescriptor, TranscriptPluginActionScope } from "./transcript-plugin-entry-actions";
 import { readingThinkingEntry } from "./thinking-block";
 import { UUAIS_UI } from "./hosted/flags";
+import { feedbackTranscript } from "./hosted/feedback-transcript";
+import { FeedbackProvider, ItemFeedback, SessionFeedback } from "./hosted/feedback-ui";
 import { RecallWhileYouWait } from "./hosted/recall-card";
 import { replyStarted } from "./hosted/recall-pick";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
@@ -1885,6 +1887,9 @@ export function Chat({
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
 
 	const canonicalSourceIds = useMemo(() => new Set(canonicalMessages.map(message => message.id)), [canonicalMessages]);
+	// The scripted tutorial has no saved chat or feedback endpoints.
+	const feedback = useMemo(() => UUAIS_UI && !pagePath ? feedbackTranscript(nativeMessages, messages, turns, planTree) : null,
+		[nativeMessages, messages, turns, planTree, pagePath]);
 	const [notices, setNotices] = useState<Record<string, HostedNotice["action"]>>({});
 	useServerEvent("hosted-notice", event => {
 		if (HOSTED && event.chatId === chatId) setNotices(current => ({ ...current, [event.messageId]: event.action }));
@@ -1957,7 +1962,7 @@ export function Chat({
 				// Native records omit a blank channel; plugin records distinguish
 				// a defined empty channel from an absent one.
 				const reading = answer.dismissed ? null : readingThinkingEntry(key, answer.readingThinking || undefined, answer.images?.readingThinking);
-				return entry(<AnsweredCard answer={answer} input={part.input} toolCallId={part.toolCallId} toolName={part.type.slice(5)} />, "block", "question", reading);
+				return entry(<AnsweredCard feedbackId={feedback?.answers.get(answer)} answer={answer} input={part.input} toolCallId={part.toolCallId} toolName={part.type.slice(5)} />, "block", "question", reading);
 			}
 			default: {
 				const tool = part.type.startsWith("tool-") ? transcriptToolPresentation(part) : undefined;
@@ -2048,6 +2053,14 @@ export function Chat({
 				continue;
 			}
 			for (const entry of renderAssistantPart(part, transcriptIds.part(part) ?? part.id ?? pi)) add(entry);
+			if (sourceId && feedback?.ends.has(part)) {
+				// Keep the line outside selectable prose and the side-action rail.
+				// A live id is provisional until the saved turn replaces it.
+				const live = sourceId.startsWith("c_") || (busy && !canonicalSourceIds.has(sourceId));
+				add({ key: `feedback:${sourceId}`, kind: "attached", suppliesRule: true, node: live
+					? <div className="study-turn-feedback" aria-hidden />
+					: <ItemFeedback target="message" item={sourceId} /> });
+			}
 		}
 		flushThinking(true);
 		const tailSegment = side?.get(m.parts.length);
@@ -2150,10 +2163,16 @@ export function Chat({
 			{retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
+	if (feedback) transcriptTail.push({ key: "session-feedback", kind: "anchor", node: <SessionFeedback
+		tutorTurns={feedback.tutorTurns} pauseId={feedback.pauseId}
+		questionOpen={!!pending || pluginOwnsDock || !!activeProblem || malformedQuestions.length > 0}
+		busy={busy || compacting || !!error || pathname !== `/chat/${encodeURIComponent(chatId)}`} /> });
 	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
 	// the tail, so whatever arrives when the wait ends lands above its reserve.
 	if (UUAIS_UI) transcriptTail.push({ key: "uuais-recall", kind: "anchor", node: <RecallWhileYouWait chatId={chatId}
 		waiting={waitingForTutor} /> });
+
+	const transcript = renderTranscriptFlow([...transcriptRows.map(({ message, index }) => renderTranscriptMessage(message, index)), { key: "session-tail:", entries: transcriptTail }], transcriptPluginActions);
 
 	return (
 		<ChatActionsContext.Provider
@@ -2320,7 +2339,7 @@ export function Chat({
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0" style={dockExitFloor ? { minHeight: `max(100%, ${dockExitFloor}px)` } : undefined}>
 						<div ref={transcriptColumnRef} data-session-find-root="" className={`${COLUMN} lh-transcript-flow flex ${dockExitFloor ? "flex-none" : "flex-1"} flex-col pt-4`}>
-							{renderTranscriptFlow([...transcriptRows.map(({ message, index }) => renderTranscriptMessage(message, index)), { key: "session-tail:", entries: transcriptTail }], transcriptPluginActions)}
+							{feedback ? <FeedbackProvider key={chatId} chatId={chatId}>{transcript}</FeedbackProvider> : transcript}
 						</div>
 
 						{/* The dock's reserved tail (DockOverlay reports its height):
