@@ -1,7 +1,9 @@
 /** Shapes of the hosted Course selector API (/api/hosted/courses/*), shared by
  * src/hosted/courses.ts and components/course-selector.tsx. */
+import type { CourseBudget } from "../plugins/course-selector/src/budget.ts";
 import type { Enrolment, OutcomeMark } from "../plugins/course-selector/src/store.ts";
 
+export type { CourseBudget };
 export type { CourseView } from "../plugins/course-selector/src/protocol.ts";
 export type CoursesLang = "sv" | "en";
 
@@ -17,6 +19,8 @@ export interface OutcomeTotals {
 export interface CoursesState {
 	lang: CoursesLang;
 	progress: {
+		/** Keyed by course reference, independent of enrolment and syllabus version. */
+		budgets?: Record<string, CourseBudget>;
 		enrolments: (Enrolment & { readOnly?: boolean; totals?: OutcomeTotals })[];
 		/** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
 		outcomes: Record<string, Record<string, OutcomeMark>>;

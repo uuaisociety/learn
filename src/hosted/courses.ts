@@ -28,6 +28,7 @@ import {
 	type Ref,
 	type Scope,
 } from "../../plugins/course-selector/src/atlas.ts";
+import { formatHours, recommendedHours, validHours, type CourseBudget, type Hours } from "../../plugins/course-selector/src/budget.ts";
 import { enrolmentText, PRACTICE, PROBER, TEACHER } from "../../plugins/course-selector/src/instructions.ts";
 import type { CourseView, Hit, SchoolView } from "../../plugins/course-selector/src/protocol.ts";
 import { followPlan, readProgress, type Enrolment, type OutcomeMark, type SessionLink } from "../../plugins/course-selector/src/store.ts";
@@ -48,7 +49,9 @@ export interface CoursesRecord {
 	/** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
 	outcomes: Record<string, Record<string, OutcomeMark>>;
 	/** Session id → the syllabus it is about. */
-	sessions: Record<string, SessionLink>;
+	sessions: Record<string, SessionLink & { startedForCourse?: boolean }>;
+	/** A Study session can precede enrolment. Budgets follow the course across versions. */
+	budgets?: Record<string, CourseBudget>;
 }
 export const emptyCourses = (): CoursesRecord => ({ version: 1, lang: "en", enrolments: [], outcomes: {}, sessions: {} });
 
@@ -78,6 +81,7 @@ function unenrol(ref: string) {
 		const next = p.enrolments.filter(e => e.ref !== ref);
 		if (next.length === p.enrolments.length) return false;
 		p.enrolments = next;
+		if (p.budgets) delete p.budgets[ref];
 		return true;
 	});
 }
@@ -99,14 +103,16 @@ function mark(key: string, id: string, status: OutcomeStatus | null, by: Outcome
 }
 
 /** Remember which syllabus a session is about. Links of sessions that no longer exist are dropped. */
-function linkSession(sessionId: string, link: Omit<SessionLink, "at">): boolean {
+function linkSession(sessionId: string, link: Omit<SessionLink, "at">, startedForCourse = false): boolean {
 	if (!sessionId) return false;
 	return update(p => {
 		const old = p.sessions[sessionId];
-		if (old && old.ref === link.ref && old.term === link.term) return false;
+		// An incidental syllabus lookup must neither start a budget flow nor redirect one.
+		if (old?.startedForCourse && !startedForCourse) return false;
+		if (old && old.ref === link.ref && old.term === link.term && !!old.startedForCourse === startedForCourse) return false;
 		const live = new Set(ids("chat"));
 		for (const id of Object.keys(p.sessions)) if (!live.has(id)) delete p.sessions[id];
-		p.sessions[sessionId] = { ...link, at: new Date().toISOString() };
+		p.sessions[sessionId] = { ...link, ...(startedForCourse ? { startedForCourse } : {}), at: new Date().toISOString() };
 		return true;
 	});
 }
@@ -211,7 +217,7 @@ async function withTotals(index: AtlasIndex | undefined, enrolment: Enrolment, m
 }
 
 export async function coursesState(): Promise<CoursesState> {
-	const { lang, enrolments, outcomes } = readCourses();
+	const { lang, enrolments, outcomes, budgets } = readCourses();
 	const { atlas: loaded, loading, error } = atlasStatus();
 	if (!loaded && !loading && !error) void atlas().catch(() => {});
 	const index = loaded?.index;
@@ -224,7 +230,7 @@ export async function coursesState(): Promise<CoursesState> {
 	counts.institutions = Object.values(index?.owners ?? {}).filter(o => !o.national).length;
 	return {
 		lang,
-		progress: { enrolments: await Promise.all(enrolments.map(e => withTotals(index, e, outcomes))), outcomes },
+		progress: { enrolments: await Promise.all(enrolments.map(e => withTotals(index, e, outcomes))), outcomes, ...(budgets && { budgets }) },
 		source: index ? { label: "course-atlas", counts } : null,
 		error: index ? null : error,
 		loading: !index && (loading || !error),
@@ -277,6 +283,21 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			unenrol(ref);
 			break;
 		}
+		case "budget": {
+			const ref = refKey(refOf(i.ref));
+			update(p => {
+				const existing = p.budgets?.[ref];
+				if (!existing?.hours) throw new CoursesError("No planned time for this course.");
+				if (i.hours === null) delete p.budgets![ref];
+				else {
+					if (!validHours(i.hours)) throw new CoursesError("Choose a valid range up to 500 hours.");
+					existing.hours = i.hours;
+					existing.setAt = new Date().toISOString();
+				}
+				return true;
+			});
+			break;
+		}
 		case "mark": {
 			const r = refOf(i.ref);
 			if (typeof i.id !== "string" || !/^LO\d+$/.test(i.id)) throw new CoursesError("Not a learning outcome id.");
@@ -295,7 +316,7 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			const view = isSchool(index, r) ? null : await courseView(r, lang, termOrNull(i.term));
 			if (view && view.record.kind !== "course") throw new CoursesError("Programmes and course packages are read-only.");
 			const term = view?.term ?? null;
-			if (!linkSession(sessionId, { ref: refKey(r), term, title: String(i.title ?? "").slice(0, 300) })) return coursesState();
+			if (!linkSession(sessionId, { ref: refKey(r), term, title: String(i.title ?? "").slice(0, 300) }, true)) return coursesState();
 			break;
 		}
 		case "settings":
@@ -311,7 +332,7 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 
 export async function coursesRequest(request: Request, name: string): Promise<Response> {
 	if (name === "state" && request.method === "GET") return Response.json(await coursesState());
-	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|mark|linkSession|settings)$/.test(name))
+	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|budget|mark|linkSession|settings)$/.test(name))
 		return Response.json({ error: "Not found" }, { status: 404 });
 	let body: unknown;
 	try { body = await readBoundedJson(request, 4096); }
@@ -338,6 +359,53 @@ function enrolmentLines(progress: CoursesRecord): string[] {
 		const shown = Object.values(marks).filter(m => m.status === "demonstrated").length;
 		return `- ${e.title} ${tag(e.term ? `${e.ref}@${e.term}` : e.ref)}${shown ? ` (${shown} outcomes shown so far)` : ""}`;
 	});
+}
+
+function budgetContext(progress: CoursesRecord, chatId: string): string {
+	const link = progress.sessions[chatId];
+	const lines: string[] = [];
+	if (link?.startedForCourse) {
+		const key = link.term ? link.ref + "@" + link.term : link.ref;
+		lines.push(`Session course: ${JSON.stringify(link.title)} ${tag(key)}. ${progress.budgets?.[link.ref]?.hours ? "Budget saved." : "Budget needed."}`);
+	}
+	for (const [ref, budget] of Object.entries(progress.budgets ?? {})) {
+		if (!budget.hours) continue;
+		const term = link?.ref === ref ? link.term : progress.enrolments.find(e => e.ref === ref)?.term;
+		const key = term ? ref + "@" + term : ref;
+		const marks = Object.entries(progress.outcomes[key] ?? {}).map(([id, mark]) => id + " " + mark.status);
+		lines.push(`${tag(key)} planned ${formatHours(budget.hours)} for ${JSON.stringify(budget.goal)}. Outcome marks: ${marks.join(", ") || "none"}.`);
+	}
+	return lines.length ? "\n" + lines.join("\n") : "";
+}
+
+const hour = Type.Number({ exclusiveMinimum: 0, maximum: 500 });
+function budgetTool(context: PluginToolContext): AgentTool<any> {
+	return {
+		name: "course_budget",
+		label: courseToolLabels.course_budget,
+		description: "Save the learner’s chosen time for this session’s course. Only use after the learner answers or explicitly requests a change.",
+		parameters: Type.Object({
+			hours: Type.Union([Type.Array(hour, { minItems: 2, maxItems: 2 }), Type.Null()], {
+				description: "[min, max] in hours, equal for an exact number, [40, 500] for 40 h+, or null for not sure.",
+			}),
+			estimate: hour,
+			goal: Type.String({ minLength: 1, maxLength: 500 }),
+		}, { additionalProperties: false }),
+		execute: async (_id: string, { hours, estimate, goal }: { hours: Hours | null; estimate: number; goal: string }) => {
+			if (!Number.isFinite(estimate) || estimate <= 0 || estimate > 500 || (hours !== null && !validHours(hours))
+				|| typeof goal !== "string" || !goal.trim() || goal.length > 500) throw new CoursesError("Invalid course time budget.");
+			const selected = hours ?? recommendedHours(estimate);
+			update(p => {
+				const link = p.sessions[context.chatId];
+				if (!link?.startedForCourse) throw new CoursesError("This session was not started for a course.");
+				if (context.agent === "prober" && p.budgets?.[link.ref]?.hours) throw new CoursesError("This course already has a budget. Use the saved budget.");
+				(p.budgets ??= {})[link.ref] = { hours: selected, estimate, goal: goal.trim(), setAt: new Date().toISOString() };
+				return true;
+			});
+			changed();
+			return text(`Saved planned time: ${formatHours(selected)}.`, { hours: selected });
+		},
+	};
 }
 
 function tools(context: PluginToolContext): AgentTool<any>[] {
@@ -458,12 +526,14 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 			});
 		},
 	};
-	if (context.agent === "prober") return [findCourses, readCourseTool, readSchoolTool];
-	return [findCourses, readCourseTool, readSchoolTool, recordOutcome];
+	const available = [findCourses, readCourseTool, readSchoolTool];
+	if (context.agent !== "prober") available.push(recordOutcome);
+	if (context.agent === "prober" || context.agent === "teacher") available.push(budgetTool(context));
+	return available;
 }
 
 /** Tool names the hosted allowlist admits (src/hosted/provider.ts). */
-export const COURSE_TOOLS = ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "atlas_record_outcome"] as const;
+export const COURSE_TOOLS = ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "atlas_record_outcome", "course_budget"] as const;
 
 const ROLE_TEXT = { prober: PROBER, teacher: TEACHER, practice: PRACTICE } as const;
 
@@ -476,5 +546,7 @@ export function hostedCourseContributions(context: PluginToolContext, reservedTo
 	const role = ROLE_TEXT[context.agent];
 	if (!role) return { instructions: [], tools: [] };
 	const own = tools(context).filter(tool => !reservedToolNames.includes(tool.name));
-	return { instructions: [role + enrolmentText(enrolmentLines(readCourses()))], tools: own };
+	const progress = readCourses();
+	const budget = context.agent === "practice" ? "" : budgetContext(progress, context.chatId);
+	return { instructions: [role + enrolmentText(enrolmentLines(progress)) + budget], tools: own };
 }

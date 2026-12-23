@@ -281,6 +281,12 @@ export function activate(ctx: PluginBackendContext) {
     changed();
     return state();
   });
+  ctx.handle("budget", (raw) => {
+    const i = input(raw);
+    store.changeBudget(refKey(refOf(i.ref)), i.hours);
+    changed();
+    return state();
+  });
   ctx.handle("mark", async (raw) => {
     const i = input(raw);
     const r = refOf(i.ref);

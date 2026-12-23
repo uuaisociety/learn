@@ -42,6 +42,7 @@ import {
 import { curriculumView, groupLabel, memberRow, type Selection } from "@/plugins/course-selector/src/curriculum.ts";
 import type { Hit, SchoolView } from "@/plugins/course-selector/src/protocol.ts";
 import type { ParentProgramme } from "@/plugins/course-selector/src/curriculum-files.ts";
+import { budgetRanges, formatHours, type Hours } from "@/plugins/course-selector/src/budget.ts";
 import type { CourseView, CoursesState } from "@/lib/hosted-courses.ts";
 
 type Route = { page: "home" } | { page: "course"; ref: string; term?: string | null } | { page: "school"; ref: string };
@@ -465,7 +466,45 @@ function ProgrammeCourses({ shell, view }: { shell: Shell; view: CourseView }) {
 	</section>;
 }
 
-function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
+function PlannedTime({ shell, course, shown = 0, total = 0 }: { shell: Shell; course: string; shown?: number; total?: number }) {
+	const budget = shell.state?.progress.budgets?.[course];
+	const disclosure = useRef<HTMLDetailsElement>(null);
+	const [busy, setBusy] = useState(false);
+	if (!budget?.hours) return null;
+	const save = async (hours: Hours | null) => {
+		setBusy(true);
+		const root = disclosure.current!;
+		const title = root.parentElement?.querySelector("h1");
+		if (await shell.update("budget", { ref: course, hours })) {
+			root.open = false;
+			if (hours) root.querySelector("summary")?.focus();
+			else title?.focus();
+		}
+		setBusy(false);
+	};
+	const planned = formatHours(budget.hours);
+	return <details ref={disclosure} className="my-1" onKeyDown={event => {
+		if (event.key === "Escape" && event.currentTarget.open) {
+			event.currentTarget.open = false;
+			event.currentTarget.querySelector("summary")?.focus();
+		}
+	}}>
+		<summary className={cn(MUTED, "flex w-fit cursor-pointer list-none flex-wrap items-baseline gap-x-2 rounded-sm focus-visible:ring-2 focus-visible:ring-ring")}>
+			<span aria-live="polite">{`Planned: ${planned}${total ? ` · ${shown} of ${total} outcomes` : ""}`}</span>
+			<span className={LINK}>Change<span className="sr-only"> planned time</span></span>
+		</summary>
+		<div role="group" aria-label="Planned time" className="my-2 flex flex-wrap gap-1.5">
+			{budgetRanges(budget.estimate).map(hours => {
+				const label = formatHours(hours);
+				return <Button key={label} type="button" size="xs" variant={label === planned ? "default" : "outline"}
+					aria-pressed={label === planned} disabled={busy} onClick={() => void save(hours)}>{label}</Button>;
+			})}
+			<Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => void save(null)}>Clear</Button>
+		</div>
+	</details>;
+}
+
+export function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const s = view.syllabus;
 	const title = courseTitle(view);
 	const facts = [
@@ -494,7 +533,8 @@ function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) {
 	const url = pick(view.record.urls, "en");
 	const original = (key: string) => view.fallback.includes(key) && <span className={CHIP}>Swedish original</span>;
 	const header = <>
-		<h1 className="my-1 font-title text-2xl leading-tight tracking-tight">{title}</h1>
+		<h1 tabIndex={-1} className="my-1 font-title text-2xl leading-tight tracking-tight">{title}</h1>
+		{!kind && <PlannedTime shell={shell} course={view.ref} shown={shownCount} total={outcomes.length} />}
 		<div className="mb-4 flex flex-wrap items-center gap-2">
 			{kind && <span className={CHIP}>{kind}</span>}
 			{view.record.discontinued && <span className={CHIP}>Discontinued</span>}
@@ -627,7 +667,8 @@ function SchoolBody({ shell, view }: { shell: Shell; view: SchoolView }) {
 	const from = s.grading_criteria?.length || !view.parent ? "" : ` (from the subject ${view.parent.code})`;
 	const [country, owner] = view.ref.split("/");
 	return <>
-		<h1 className="my-1 font-title text-2xl leading-tight tracking-tight">{title}</h1>
+		<h1 tabIndex={-1} className="my-1 font-title text-2xl leading-tight tracking-tight">{title}</h1>
+		<PlannedTime shell={shell} course={view.ref} />
 		<p className={MUTED}>{facts.join(" · ")}</p>
 		<div className="my-2 flex flex-wrap items-center gap-1.5">
 			<Button onClick={() => shell.startLearning(subject, "teaching")}>Study</Button>

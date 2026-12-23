@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { Value } from "typebox/value";
 import { strFromU8, unzipSync } from "fflate";
 
 const checkout = process.env.UUAIS_ATLAS_DIR;
@@ -202,7 +203,7 @@ test("the tutor gets the plugin's instructions and tools, with the student's cou
 	assert.equal(tail, enrolmentText([`- ${lines[0]!.title} [atlas:se/uu/1BG220@2024-VT] (1 outcomes shown so far)`]));
 	assert.equal(JSON.stringify(first.alice!.tools), JSON.stringify(first.bob!.tools), "identical tool schemas");
 	const names = (first.alice!.tools as { function: { name: string } }[]).map(t => t.function.name);
-	for (const tool of ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus"]) assert.ok(names.includes(tool), tool);
+	for (const tool of ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "course_budget"]) assert.ok(names.includes(tool), tool);
 	for (const tool of ["read", "find", "research"]) assert.ok(!names.includes(tool), tool);
 });
 
@@ -223,13 +224,81 @@ test("tutor tools read syllabi and record outcomes in the student's own record",
 		assert.equal(readCourses().outcomes[`se/uu/1MA013@${term}`]?.LO1?.by, "tutor");
 		await assert.rejects(byName.atlas_record_outcome!.execute("4", { ref: "se/uu/1MA013", outcome: "LO99", status: "demonstrated" }), /not an outcome/);
 		assert.deepEqual(hostedCourseContributions({ chatId: chat, agent: "prober" }, []).tools.map(t => t.name),
-			["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus"]);
+			["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "course_budget"]);
 	});
 	await as("alice", () => assert.equal(readCourses().outcomes["se/uu/1MA013@" + "2025-HT"], undefined));
 });
 
+test("only explicit course starts can save budgets, even before enrolment; Clear and removal reset the question", async () => {
+	const ref = "se/uu/1MA013";
+	const chatId = await as("alice", () => chatStore.createChat("Calculus").id);
+	const params = { hours: null, estimate: 15, goal: "Prepare for the calculus exam" };
+	const role = (agent: "prober" | "teacher" | "practice") => hostedCourseContributions({ chatId, agent }, []);
+	await as("alice", async () => {
+		const prober = role("prober");
+		const save = prober.tools.find(t => t.name === "course_budget")!;
+		assert.ok(Value.Check(save.parameters, params));
+		assert.ok(Value.Check(save.parameters, { ...params, hours: [12, 12] }));
+		for (const change of [{ hours: [0, 5] }, { hours: [40, 501] }, { hours: [3] }, { hours: "5" }, { estimate: 0 }, { goal: "" }, { ref }])
+			assert.ok(!Value.Check(save.parameters, { ...params, ...change }));
+		assert.ok(!role("practice").tools.some(t => t.name === "course_budget"));
+		assert.ok(!hostedCourseContributions({ chatId, agent: "teacher" }, ["course_budget"]).tools.some(t => t.name === "course_budget"));
+		await prober.tools.find(t => t.name === "atlas_read_course")!.execute("read", { ref });
+		assert.doesNotMatch(role("prober").instructions.join(""), /Budget needed/);
+		await assert.rejects(save.execute("free", params), /not started for a course/);
+	});
+	const start = { ref, term: "2025-HT", title: "Calculus" };
+	assert.equal((await call("alice", "linkSession", { ...start, sessionId: chatId })).status, 200);
+	await as("alice", async () => {
+		assert.match(role("prober").instructions.join(""), /Session course: "Calculus".*Budget needed/);
+		const save = role("prober").tools.find(t => t.name === "course_budget")!;
+		for (const change of [{ hours: [9, 2] }, { hours: [1, Infinity] }, { estimate: NaN }, { goal: " " }])
+			await assert.rejects(save.execute("invalid", { ...params, ...change }), /Invalid course time budget/);
+		await role("prober").tools.find(t => t.name === "atlas_read_course")!.execute("other", { ref: "1BG220" });
+		await save.execute("unsure", params);
+		const budget = readCourses().budgets![ref]!;
+		assert.deepEqual(budget, { ...params, hours: [10, 20], setAt: budget.setAt });
+		assert.ok(Number.isFinite(Date.parse(budget.setAt)));
+		await assert.rejects(save.execute("again", params), /already has a budget/);
+		const teacher = role("teacher");
+		assert.match(teacher.instructions.join(""), /Budget saved.*\n.*planned 10–20 h/);
+		await teacher.tools.find(t => t.name === "course_budget")!.execute("exact", { ...params, hours: [12, 12] });
+		assert.deepEqual(readCourses().budgets![ref]!.hours, [12, 12]);
+	});
+	assert.equal((await call("bob", "budget", { ref, hours: [5, 10] })).status, 400);
+	assert.equal((await call("bob", "state")).body.progress.budgets, undefined);
+	for (const hours of [[10, 5], [-1, 5], [0, 1], [1, 501], [5], ["5", 10], {}])
+		assert.equal((await call("alice", "budget", { ref, hours })).status, 400);
+	const edited = (await call("alice", "budget", { ref, hours: [40, 500] })).body.progress.budgets[ref];
+	assert.deepEqual(edited.hours, [40, 500]);
+	assert.equal(edited.goal, params.goal);
+	assert.equal(edited.estimate, params.estimate);
+	await call("alice", "mark", { ...start, id: "LO1", status: "needs_work" });
+	const second = await as("alice", () => chatStore.createChat("Calculus again").id);
+	await call("alice", "linkSession", { ...start, sessionId: second });
+	await as("alice", () => {
+		const prompt = hostedCourseContributions({ chatId: second, agent: "prober" }, []).instructions.join("");
+		assert.match(prompt, /Budget saved.*\n.*planned 40 h\+.*LO1 needs_work/);
+		assert.doesNotMatch(prompt, /Budget needed/);
+	});
+	assert.equal((await call("alice", "budget", { ref, hours: null })).body.progress.budgets[ref], undefined);
+	await as("alice", async () => {
+		assert.match(role("prober").instructions.join(""), /Budget needed/);
+		await role("prober").tools.find(t => t.name === "course_budget")!.execute("again", params);
+	});
+	await call("alice", "enrol", start);
+	assert.equal((await call("alice", "unenrol", { ref })).body.progress.budgets[ref], undefined);
+	await as("alice", async () => {
+		await role("prober").tools.find(t => t.name === "course_budget")!.execute("save", params);
+	});
+	const zip = unzipSync(new Uint8Array(await (await fetch(origin + "/api/hosted/export", { headers: auth("alice") })).arrayBuffer()));
+	assert.equal(JSON.parse(strFromU8(zip["courses.json"]!)).budgets[ref].goal, params.goal);
+	for (const file of files(process.env.UUAIS_DATA_DIR!)) assert.ok(!readFileSync(file).includes(params.goal));
+});
+
 test("erasure removes the student's courses with the account", async () => {
 	assert.equal((await call("alice", "state")).body.progress.enrolments.length, 1);
+	assert.ok((await call("alice", "state")).body.progress.budgets["se/uu/1MA013"]);
 	const erase = await fetch(origin + "/internal/users/alice/erase", { method: "POST", headers: { "x-uuais-internal": signed({ path: "/internal/users/alice/erase" }) } });
 	assert.equal(erase.status, 204);
 	const after = (await call("alice", "state")).body;

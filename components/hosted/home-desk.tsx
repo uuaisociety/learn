@@ -4,6 +4,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { ChatListItem, GraphSnapshot } from "@/src/core";
+import { formatHours } from "@/plugins/course-selector/src/budget.ts";
 import type { CoursesState } from "@/lib/hosted-courses";
 import { useOptionalInteractionLayers } from "../interaction-layers";
 import { isInteractionScopeEligible } from "../plugin-input-focus";
@@ -127,10 +128,11 @@ function Outcomes({ progress, code }: { progress: Progress; code?: string }) {
 	const course = progress.enrolments.find(e => e.ref.split("/").at(-1) === code) ?? progress.enrolments[0];
 	if (!course?.totals?.outcomes) return null;
 	const { outcomes, demonstrated, nextOpen, ids } = course.totals;
+	const hours = progress.budgets?.[course.ref]?.hours;
 	const marks = progress.outcomes[course.term ? course.ref + "@" + course.term : course.ref];
 	return (
 		<section className="desk-pane desk-outcomes">
-			<h2>{course.ref.split("/").at(-1)} outcomes <small>{demonstrated} of {outcomes}</small></h2>
+			<h2>{course.ref.split("/").at(-1)} outcomes <small>{demonstrated} of {outcomes}{hours && ` · Planned ${formatHours(hours)}`}</small></h2>
 			<ol>{ids.map(id => {
 				const done = marks?.[id]?.status === "demonstrated";
 				return <li key={id} data-done={done || undefined} aria-current={id === nextOpen?.id ? "step" : undefined}>

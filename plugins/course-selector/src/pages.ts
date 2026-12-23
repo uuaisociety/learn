@@ -19,6 +19,7 @@ import {
   type LangMap,
   type Outcome,
 } from "./atlas.ts";
+import { budgetRanges, formatHours, type Hours } from "./budget.ts";
 import { curriculumView, groupLabel, memberRow, type Selection } from "./curriculum.ts";
 import { el, errorText, externalLink, plainButton, progressBar } from "./dom.ts";
 import type { CourseView, Hit, SchoolView } from "./protocol.ts";
@@ -363,6 +364,49 @@ function programmeCourses(page: Page, view: CourseView, parent: HTMLElement) {
   render({});
 }
 
+function plannedTime(page: Page, container: HTMLElement, ref: string, term: string | null, outcomes: Outcome[] = []) {
+  const { shell } = page;
+  page.live(container, (signal) => {
+    const progress = shell.state?.progress;
+    const budget = progress?.budgets?.[ref];
+    if (!budget?.hours) return null;
+    const marks = progress?.outcomes[term ? ref + "@" + term : ref];
+    const shown = outcomes.filter(o => marks?.[o.id]?.status === "demonstrated").length;
+    const count = outcomes.length ? t(shell, ` · ${shown} av ${outcomes.length} mål`, ` · ${shown} of ${outcomes.length} outcomes`) : "";
+    const planned = formatHours(budget.hours);
+    const summary = el("summary", { className: "lh-ca-muted lh-ca-budget" },
+      t(shell, "Planerat: ", "Planned: ") + planned + count + " ", el("span", { className: "lh-ca-link", text: t(shell, "Ändra", "Change") }));
+    const group = el("div", { className: "lh-ca-actions", attrs: { role: "group", "aria-label": t(shell, "Planerad tid", "Planned time") } });
+    const details = el("details", {}, summary, group);
+    const error = el("span", { attrs: { role: "alert" } });
+    const save = async (hours: Hours | null) => {
+      const buttons = group.querySelectorAll("button");
+      buttons.forEach(b => b.disabled = true);
+      try {
+        await shell.update("budget", { ref, hours });
+        container.querySelector<HTMLElement>(hours ? ".lh-ca-budget" : "h1")?.focus();
+      } catch (e) {
+        error.textContent = errorText(e);
+        buttons.forEach(b => b.disabled = false);
+      }
+    };
+    for (const hours of budgetRanges(budget.estimate)) {
+      const label = formatHours(hours);
+      const button = plainButton("lh-ca-link", () => void save(hours), signal, label);
+      button.setAttribute("aria-pressed", String(label === planned));
+      group.append(button);
+    }
+    group.append(plainButton("lh-ca-link", () => void save(null), signal, t(shell, "Rensa", "Clear")), error);
+    details.addEventListener("keydown", event => {
+      if (event.key === "Escape" && details.open) {
+        details.open = false;
+        summary.focus();
+      }
+    }, { signal });
+    return details;
+  });
+}
+
 function courseBody(page: Page, view: CourseView, container: HTMLElement) {
   const { shell } = page;
   const lang = shell.lang;
@@ -378,7 +422,9 @@ function courseBody(page: Page, view: CourseView, container: HTMLElement) {
     s?.level?.main_fields?.map((f) => `${f.field} ${f.progression ?? ""}`.trim()).join(", ") ?? "",
     s?.grading ? gradingLabel(s.grading) : "",
   ].filter(Boolean);
-  container.append(el("h1", { className: "lh-ca-h1", text: title }), el("p", { className: "lh-ca-muted", text: facts.join(" · ") }));
+  container.append(el("h1", { className: "lh-ca-h1", text: title, attrs: { tabindex: "-1" } }));
+  if (view.record.kind === "course") plannedTime(page, container, view.ref, view.term, s?.learning_outcomes);
+  container.append(el("p", { className: "lh-ca-muted", text: facts.join(" · ") }));
 
   const original = (key: string) => view.fallback.includes(key) ? " · Swedish original" : "";
   const catalogue = (key: "description" | "eligibility", heading: string) => {
@@ -609,7 +655,9 @@ function schoolBody(page: Page, view: SchoolView, container: HTMLElement) {
     s.school_types?.join(", ") ?? "",
     s.valid?.from ? `${t(shell, "gäller från", "valid from")} ${s.valid.from}${s.valid.to ? ` ${t(shell, "till", "to")} ${s.valid.to}` : ""}` : "",
   ].filter(Boolean);
-  container.append(el("h1", { className: "lh-ca-h1", text: title }), el("p", { className: "lh-ca-muted", text: facts.join(" · ") }));
+  container.append(el("h1", { className: "lh-ca-h1", text: title, attrs: { tabindex: "-1" } }));
+  plannedTime(page, container, view.ref, null);
+  container.append(el("p", { className: "lh-ca-muted", text: facts.join(" · ") }));
   const subject = { ref: view.ref, term: null, code: s.code, title, school: true };
   const bar = el("div", { className: "lh-ca-actions" });
   container.append(bar);

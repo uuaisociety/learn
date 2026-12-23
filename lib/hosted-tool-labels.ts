@@ -4,6 +4,7 @@ export const courseToolLabels = {
 	atlas_read_course: "Read course syllabus",
 	atlas_read_school_syllabus: "Read school syllabus",
 	atlas_record_outcome: "Record learning outcome",
+	course_budget: "Save course time budget",
 } as const;
 
 export function hostedToolLabel(name: string): string {

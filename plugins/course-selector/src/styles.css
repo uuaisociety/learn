@@ -176,3 +176,7 @@
 .lh-ca-member > div { min-width: 0; flex: 1 1 14rem; }
 .lh-ca-member .lh-ca-link { text-align: left; font-size: 0.9375rem; }
 .lh-ca-chip { display: inline-block; font-size: 0.75rem; background: var(--lh-ca-hover); color: var(--lh-ca-muted); padding: 0.125rem 0.5rem; border-radius: 1rem; }
+
+.lh-ca-budget { cursor: pointer; list-style: none; width: fit-content; }
+.lh-ca-budget:focus-visible { outline: 2px solid var(--ring, var(--foreground)); }
+.lh-ca-budget + .lh-ca-actions [aria-pressed="true"] { text-decoration: underline; }

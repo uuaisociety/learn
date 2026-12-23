@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { AtlasIndex, OutcomeStatus } from "./atlas.ts";
+import { validHours, type CourseBudget } from "./budget.ts";
 import type { CourseView } from "./protocol.ts";
 import { INDEX_VERSION, variantOf } from "./atlas.ts";
 
@@ -52,6 +53,7 @@ export interface SessionLink {
   at: string;
 }
 export interface Progress {
+  budgets?: Record<string, CourseBudget>;
   enrolments: Enrolment[];
   /** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
   outcomes: Record<string, Record<string, OutcomeMark>>;
@@ -143,8 +145,22 @@ export class Store {
   unenrol(ref: string): Progress {
     const p = this.progress();
     p.enrolments = p.enrolments.filter((e) => e.ref !== ref);
+    if (p.budgets) delete p.budgets[ref];
     this.saveProgress(p);
     return p;
+  }
+
+  changeBudget(ref: string, hours: unknown) {
+    const p = this.progress();
+    const budget = p.budgets?.[ref];
+    if (!budget?.hours) throw new Error("No planned time for this course.");
+    if (hours === null) delete p.budgets![ref];
+    else {
+      if (!validHours(hours)) throw new Error("Choose a valid range up to 500 hours.");
+      budget.hours = hours;
+      budget.setAt = new Date().toISOString();
+    }
+    this.saveProgress(p);
   }
 
   /** Set or clear one outcome mark. Returns whether anything changed. */

@@ -48,3 +48,15 @@ test("hosted: every student reads the baked-in data, with no download and no per
     assert.deepEqual(seen, [], "no network access in hosted mode");
   });
 });
+
+test("the vendored Change control can update and clear a saved budget without changing its estimate", async () => {
+  const { call, dataDirectory } = student(null);
+  const ref = "se/uu/1MA013";
+  const budget = { hours: [10, 20], estimate: 15, goal: "Pass the exam", setAt: "2026-12-01" };
+  fs.writeFileSync(path.join(dataDirectory, "progress.json"), JSON.stringify({ budgets: { [ref]: budget } }));
+  await assert.rejects(call("budget", { ref, hours: [40, 20] }), /valid range/);
+  const changed = (await call<State>("budget", { ref, hours: [20, 40] })).progress.budgets![ref]!;
+  assert.deepEqual(changed.hours, [20, 40]);
+  assert.equal(changed.estimate, budget.estimate);
+  assert.equal((await call<State>("budget", { ref, hours: null })).progress.budgets![ref], undefined);
+});

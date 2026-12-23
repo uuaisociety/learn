@@ -135,6 +135,7 @@ html.uuais .uuais-study {
 	& .desk-recall .uuais-recall-answer .lh-prose { --lh-prose-size: 13.5px; color: var(--muted-foreground); }
 	& .desk-recall button { font: 500 12px/1 var(--font-ui); min-height: 30px; border-radius: var(--radius-md); padding: 7px 9px; }
 	& .desk-outcomes { padding: 16px 16px 14px; }
+	& .desk-outcomes h2 { flex-wrap: wrap; column-gap: 8px; }
 	& .desk-outcomes ol { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
 	& .desk-outcomes li { flex: 1 0 16px; font: 400 10px/1 var(--font-mono); text-align: center; color: var(--muted-foreground); }
 	& .desk-outcomes li::before { content: ""; display: block; height: 22px; border: 1px solid var(--input); border-radius: var(--radius-sm); margin-bottom: 8px; }
