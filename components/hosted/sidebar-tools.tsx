@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Hosted sidebar tools at the foot of the sidebar: Feedback (under Tour) and the AI allowance meter (under Settings). Both talk to the gateway on the same origin with the
- * session cookie (gateway/src/routes/ai-keys.ts `GET /gw/api/ai-keys/usage`,
- * `POST /gw/api/feedback`). Neither sends anything from the student's sessions.
+ * Hosted sidebar tools at the foot of the sidebar: Feedback (under Tour) and the AI allowance meter (under Settings). Feedback is a mailto: link to UUAIS IT.
+ * The meter reads the gateway on the same origin with the session cookie
+ * (gateway/src/routes/ai-keys.ts `GET /gw/api/ai-keys/usage`). Neither sends anything from the student's sessions.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { MessageSquareTextIcon } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const TOOL = "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground";
@@ -152,89 +152,22 @@ export function UsagePanel({ usage, now = new Date() }: { usage: Usage | null; n
 
 // ── Feedback ────────────────────────────────────────────────────────────────────
 
-const MAX_FEEDBACK = 2000;
-
 /** The page, without the ids in its path: "/chat/:id". Never the query. */
 export function feedbackPage(pathname: string): string {
 	return pathname.replace(/^\/chat\/(?!new$)[^/]+/, "/chat/:id");
 }
 
-/** What goes to the gateway: the message, and the page only when the student asks. */
-export function feedbackBody(message: string, includeContext: boolean, pathname: string): { message: string; page?: string; includeContext?: boolean } {
-	return { message, ...(includeContext ? { page: feedbackPage(pathname), includeContext: true } : {}) };
+/** A mail to UUAIS IT from the student's own mail app, with the page (ids
+ *  removed) and the app version below the message. Nothing from their sessions. */
+export function feedbackMailto(pathname: string, version = process.env.LH_VERSION ?? ""): string {
+	const body = ["", "", "--", `Page: ${feedbackPage(pathname)}`, ...(version ? [`Version: ${version}`] : [])].join("\r\n");
+	return `mailto:it@uuais.com?subject=${encodeURIComponent("UUAIS Learning System feedback")}&body=${encodeURIComponent(body)}`;
 }
 
 export function FeedbackButton() {
-	const [open, setOpen] = useState(false);
-	const anchor = useRef<HTMLButtonElement>(null);
-	const close = () => { setOpen(false); anchor.current?.focus(); };
-	return <>
-		<button ref={anchor} type="button" data-testid="feedback-button" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)} className={TOOL}>
-			<MessageSquareTextIcon className="size-3" aria-hidden />
-			Feedback
-		</button>
-		{open && <MenuShell anchorRef={anchor} testid="feedback-popover" preferredSide="up" align="left" fitViewport highlightOptions={false} menuClass=""
-			onClose={() => { close(); return "closed"; }}>
-			<FeedbackForm onDone={close} />
-		</MenuShell>}
-	</>;
-}
-
-type SendState = { kind: "idle" | "sending" | "sent" } | { kind: "error"; message: string };
-
-export function FeedbackForm({ onDone, send = postFeedback }: { onDone: () => void; send?: typeof postFeedback }) {
-	const [message, setMessage] = useState("");
-	const [context, setContext] = useState(false);
-	const [state, setState] = useState<SendState>({ kind: "idle" });
-	const ids = { title: useId(), hint: useId(), error: useId() };
-	useEffect(() => {
-		if (state.kind !== "sent") return;
-		const t = setTimeout(onDone, 2200);
-		return () => clearTimeout(t);
-	}, [state.kind, onDone]);
-	if (state.kind === "sent") return <section role="dialog" aria-labelledby={ids.title} className={PANEL}>
-		<h2 id={ids.title} className="m-0 text-base font-semibold tracking-tight" role="status">Thanks for the feedback.</h2>
-	</section>;
-	const submit = async (event: React.FormEvent) => {
-		event.preventDefault();
-		const text = message.trim();
-		if (!text || state.kind === "sending") return;
-		setState({ kind: "sending" });
-		setState(await send(feedbackBody(text, context, location.pathname)));
-	};
-	const error = state.kind === "error" ? state.message : "";
-	return <section role="dialog" aria-labelledby={ids.title} className={PANEL}>
-		<form className="flex flex-col gap-3" onSubmit={e => void submit(e)}>
-			<label htmlFor={ids.title + "-m"} id={ids.title} className="m-0 text-base font-semibold tracking-tight">Feedback</label>
-			<textarea id={ids.title + "-m"} value={message} maxLength={MAX_FEEDBACK} rows={4} required
-				aria-describedby={error ? ids.error : undefined} aria-invalid={!!error || undefined}
-				placeholder="What works, what doesn't, what you'd change"
-				onChange={e => { setMessage(e.target.value); if (state.kind === "error") setState({ kind: "idle" }); }}
-				className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
-			<label className="flex items-start gap-2 text-sm">
-				<input type="checkbox" checked={context} onChange={e => setContext(e.target.checked)} aria-describedby={ids.hint} className="mt-0.5 size-4 shrink-0" />
-				<span>Include page and browser info<span id={ids.hint} className="block text-xs text-muted-foreground">The page address and browser version. Never your sessions.</span></span>
-			</label>
-			{error && <p id={ids.error} role="alert" className="m-0 text-sm text-destructive">{error}</p>}
-			<div className="flex items-center justify-between gap-2">
-				<span className={cn("font-mono text-xs text-muted-foreground", message.length < MAX_FEEDBACK - 200 && "invisible")} aria-hidden="true">{MAX_FEEDBACK - message.length}</span>
-				<Button type="submit" size="sm" disabled={!message.trim() || state.kind === "sending"}>{state.kind === "sending" ? "Sending…" : "Send"}</Button>
-			</div>
-		</form>
-	</section>;
-}
-
-export async function postFeedback(body: { message: string; page?: string; includeContext?: boolean }): Promise<SendState> {
-	try {
-		const response = await fetch("/gw/api/feedback", {
-			method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-		});
-		if (response.ok) return { kind: "sent" };
-		const code = ((await response.json().catch(() => null)) as { error?: unknown } | null)?.error;
-		if (code === "rate_limited" || response.status === 429) return { kind: "error", message: "You've sent a lot of feedback recently. Try again later." };
-		if (response.status === 401 || response.status === 423) return { kind: "error", message: "Sign in again to send feedback." };
-		return { kind: "error", message: "That didn't send. Try again." };
-	} catch {
-		return { kind: "error", message: "That didn't send. Check your connection and try again." };
-	}
+	const pathname = usePathname() ?? "/";
+	return <a href={feedbackMailto(pathname)} data-testid="feedback-button" className={TOOL}>
+		<MessageSquareTextIcon className="size-3" aria-hidden />
+		Feedback
+	</a>;
 }

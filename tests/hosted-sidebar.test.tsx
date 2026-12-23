@@ -100,7 +100,7 @@ test("the collapsed hosted sidebar removes all of its controls from keyboard nav
 
 // ── Hosted sidebar tools: the AI allowance meter and Feedback ────────────────
 
-const { usageOf, usedShare, nextReset, feedbackPage, feedbackBody, UsagePanel, FeedbackForm, postFeedback } = await import("../components/hosted/sidebar-tools.tsx");
+const { usageOf, usedShare, nextReset, feedbackPage, feedbackMailto, UsagePanel } = await import("../components/hosted/sidebar-tools.tsx");
 const { SessionRow } = await import("../components/sidebar.tsx");
 const { renderToStaticMarkup } = await import("react-dom/server");
 
@@ -135,36 +135,19 @@ test("the allowance meter reads the gateway's answer, including its own-key and 
 	assert.match(panel(502, {}), /isn.t available right now/);
 });
 
-test("feedback sends the message, and the page only when asked, without ids or the query", async () => {
+test("feedback is a mail to UUAIS IT with the page and version, without ids or the query", () => {
 	assert.equal(feedbackPage("/chat/chat_abc123"), "/chat/:id");
 	assert.equal(feedbackPage("/chat/new"), "/chat/new");
 	assert.equal(feedbackPage("/courses"), "/courses");
 
-	const sent: unknown[] = [];
-	let reply: Response = Response.json({ ok: true });
-	const fetchSpy = (async (url: string, init?: RequestInit) => { sent.push({ url, method: init?.method, body: JSON.parse(String(init?.body)) }); return reply; }) as typeof fetch;
-	const original = globalThis.fetch;
-	globalThis.fetch = fetchSpy;
-	try {
-		assert.deepEqual(await postFeedback({ message: "Hello", page: "/chat/:id", includeContext: true }), { kind: "sent" });
-		assert.deepEqual(sent, [{ url: "/gw/api/feedback", method: "POST", body: { message: "Hello", page: "/chat/:id", includeContext: true } }]);
-		reply = Response.json({ error: "rate_limited" }, { status: 429 });
-		assert.match((await postFeedback({ message: "Again" }) as { message: string }).message, /a lot of feedback recently/);
-		globalThis.fetch = (async () => { throw new Error("offline"); }) as typeof fetch;
-		assert.match((await postFeedback({ message: "Again" }) as { message: string }).message, /didn't send/);
-	} finally { globalThis.fetch = original; }
-
-	// The page goes only when asked; never the chat id or the query.
-	assert.deepEqual(feedbackBody("Hi", false, "/chat/chat_private"), { message: "Hi" });
-	assert.deepEqual(feedbackBody("Hi", true, "/chat/chat_private"), { message: "Hi", page: "/chat/:id", includeContext: true });
-
-	// The form: labelled, nothing to send until there is a message.
-	const form = renderToStaticMarkup(<FeedbackForm onDone={() => {}} />);
-	assert.match(form, /role="dialog"/);
-	assert.match(form, /<label[^>]*>Feedback<\/label>/);
-	assert.match(form, /Include page and browser info/);
-	assert.match(form, /Never your sessions\./);
-	assert.match(form, /<button[^>]*type="submit" disabled="">Send<\/button>/);
+	const href = feedbackMailto("/chat/chat_private", "1.2.3");
+	const url = new URL(href);
+	assert.equal(url.protocol, "mailto:");
+	assert.equal(url.pathname, "it@uuais.com");
+	assert.equal(url.searchParams.get("subject"), "UUAIS Learning System feedback");
+	assert.equal(url.searchParams.get("body"), "\r\n\r\n--\r\nPage: /chat/:id\r\nVersion: 1.2.3");
+	assert.doesNotMatch(href, /chat_private|\+/);
+	assert.equal(new URL(feedbackMailto("/courses", "")).searchParams.get("body"), "\r\n\r\n--\r\nPage: /courses");
 });
 
 test("a hosted row in its last week says so in words and is marked for the orange plate", () => {
