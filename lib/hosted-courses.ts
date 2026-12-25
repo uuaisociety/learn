@@ -2,6 +2,7 @@
  * src/hosted/courses.ts and components/course-selector.tsx. */
 import type { CourseBudget } from "../plugins/course-selector/src/budget.ts";
 import type { Enrolment, OutcomeMark } from "../plugins/course-selector/src/store.ts";
+import type { ShelfSummary } from "./hosted-materials.ts";
 
 export type { CourseBudget };
 export type { CourseView } from "../plugins/course-selector/src/protocol.ts";
@@ -25,6 +26,8 @@ export interface CoursesState {
 		/** Keyed by `<ref>@<term>[.vN]`, then outcome id (LO3). */
 		outcomes: Record<string, Record<string, OutcomeMark>>;
 	};
+	/** Courses that have files, keyed by course reference. */
+	materials?: Record<string, ShelfSummary>;
 	source: { label: string; counts: { courses: number; programmes: number; school: number; institutions: number } } | null;
 	error: string | null;
 	loading: boolean;

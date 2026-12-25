@@ -2,6 +2,9 @@ import type { Element, ElementContent, Root } from "hast";
 import type { ExtraProps } from "streamdown";
 import { parseRef, refWithTerm } from "@/plugins/course-selector/src/atlas.ts";
 
+/** Tutors sometimes wrap a reference in a link of their own, which would be blocked. */
+export const unwrapAtlasLinks = (text: string) => text.replace(/\[[^[\]\n]*\]\(\[?(atlas:[^[\]\s()]+)\]?\)/g, "[$1]");
+
 // Run after sanitization. Only create a local destination from a validated
 // reference, leaving ordinary links to Streamdown's link safety dialog.
 export function rehypeAtlasReferences() {

@@ -136,6 +136,7 @@ import { UUAIS_UI } from "./hosted/flags";
 import { feedbackTranscript } from "./hosted/feedback-transcript";
 import { FeedbackProvider, ItemFeedback, SessionFeedback } from "./hosted/feedback-ui";
 import { RecallWhileYouWait } from "./hosted/recall-card";
+import { LessonMaterials } from "./hosted/materials";
 import { replyStarted } from "./hosted/recall-pick";
 import { PhaseChip, PhaseDivider } from "@/components/phase-divider";
 import {
@@ -2183,6 +2184,7 @@ export function Chat({
 				openSetup: () => setSetupOpen(true),
 			}}
 		>
+		<LessonMaterials chatId={chatId}>
 		<SessionMermaidContext.Provider
 			value={{
 				openMermaid: setMermaidFocus,
@@ -2561,6 +2563,7 @@ export function Chat({
 		</SavedDispatchReturnsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
+		</LessonMaterials>
 		{/* The BYOK setup flow (owner, 2026-09-22): one mount serves the
 		    persistent CTA, the refused-send interception, and the job cards'
 		    deep-link. Save keeps the draft in the composer — it never sends
@@ -3337,6 +3340,7 @@ export function DockOverlay({
 									viewReader={nativeViewReader}
 									toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
 									toolCallId={pending.toolCallId}
+									chatId={chatId}
 									input={pending.input as never}
 									expanded={expanded}
 									reveal={revealPending}

@@ -79,7 +79,9 @@ async function loadBytes(data: Uint8Array, signal?: AbortSignal): Promise<PdfLoa
 	// workerSrc needed); teardown is the loading task's destroy().
 	// verbosity 0 = errors only — scanned PDFs (JBIG2 XObjects) otherwise
 	// flood the log with per-page warnings (live-smoke finding 2026-09-19).
-	return pdfjs.getDocument({ data, standardFontDataUrl: standardFontsDir(), wasmUrl: pdfWasmDir(), verbosity: 0 });
+	return pdfjs.getDocument({ data, standardFontDataUrl: standardFontsDir(), wasmUrl: pdfWasmDir(), verbosity: 0,
+		// A small file can hold an enormous picture. An A4 page at 600 dpi fits; larger ones stay blank on the shared server.
+		...(process.env.UUAIS_HOSTED === "1" && { maxImageSize: 40_000_000 }) });
 }
 
 /** Open caller-owned bytes (pdfjs may transfer them). The caller owns task destruction. */

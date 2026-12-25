@@ -6,6 +6,8 @@ import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { optionOverflow, QuestionKind } from "./hosted/question-kind";
+import { AddMaterialsDialog } from "./hosted/materials";
+import { ADD_FILES_NOW } from "@/lib/hosted-materials";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible, isPluginWidgetLocalKey } from "./plugin-input-focus";
@@ -168,6 +170,8 @@ export interface QuestionDockProps {
 	viewReader?: ViewReaderRef<NativeQuestionViewState>;
 	toolName: "quiz" | "probe" | "ask_user_question" | "explain" | "recall";
 	toolCallId: string;
+	/** Hosted: whose course the tutor's question about materials is for. */
+	chatId?: string;
 	input: QuizToolInput | AskToolInput | ExplainToolInput;
 	/** Collapse state, owned by the DockOverlay (it drives the shell's height morph). */
 	expanded: boolean;
@@ -219,6 +223,7 @@ export function QuestionDock({
 	viewReader,
 	toolName,
 	toolCallId,
+	chatId,
 	input,
 	expanded,
 	reveal = false,
@@ -284,6 +289,7 @@ export function QuestionDock({
 					viewReader={viewReader}
 					toolName={toolName}
 					toolCallId={toolCallId}
+					chatId={chatId}
 					input={parsed}
 					phase={phase}
 					active={expanded}
@@ -381,6 +387,7 @@ function QuestionDockForm({
 	viewReader,
 	toolName,
 	toolCallId,
+	chatId,
 	input,
 	phase = "probe",
 	active,
@@ -512,7 +519,14 @@ function QuestionDockForm({
 		dictationClaim,
 	);
 
-	const toggle = (idx: number) => setSel(toggleOption(selectMode, sel, idx));
+	// "Add files now" opens the course materials here. The answer goes once the student is done.
+	const [adding, setAdding] = useState(false);
+	const added = useRef(false);
+	const addsFiles = (idx: number) => hosted && !!chatId && kind === "ask" && qd.options[idx]?.label.trim().replace(/\.$/, "").toLowerCase() === ADD_FILES_NOW.toLowerCase();
+	const toggle = (idx: number) => {
+		setSel(toggleOption(selectMode, sel, idx));
+		if (addsFiles(idx) && !sel.selected.has(idx)) setAdding(true);
+	};
 
 	const nativeCanSubmit =
 		qd.mode === "text"
@@ -541,6 +555,7 @@ function QuestionDockForm({
 	useLayoutEffect(() => { viewReader?.changed?.(); }, [viewReader, sel, other, text, thinking, confIdx, viewPresentationKey]);
 	const submit = () => {
 		if (!canSubmit || compactionRunning || preparing) return;
+		if (!added.current && [...sel.selected].some(addsFiles)) return setAdding(true);
 		if (onPrepareSubmission) {
 			onPrepareSubmission({ question: qd, isCurrent: () => mounted.current && currentQuestion.current === qd && isInteractionScopeEligible(rootRef.current, controller), capture: captureRequest, captureImages: clipboard.capture });
 			return;
@@ -558,6 +573,8 @@ function QuestionDockForm({
 		// The recorder already displays the failure. Keep the answer editable.
 		void finishDictation().then(doSubmit, () => {});
 	};
+	// Once the dialog has closed, so that the question is the active surface again.
+	useEffect(() => { if (!adding && added.current) submit(); }, [adding]);
 	const captureRequest = (): AnswerRequest => {
 		const { sel, other, confIdx } = formValues.current;
 		const req: AnswerRequest = {
@@ -1161,6 +1178,7 @@ function QuestionDockForm({
 					</div>
 				</div>
 			</form>
+			{adding && chatId && <AddMaterialsDialog chatId={chatId} onClose={() => setAdding(false)} onDone={() => { added.current = true; setAdding(false); }} />}
 		</div>
 	);
 }

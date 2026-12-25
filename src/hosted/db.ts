@@ -1,5 +1,5 @@
 import type { ChatSummary, ExtractionRunUsage } from "../core/contracts.ts";
-import { checkQuota, derivedBytes } from "./quota.ts";
+import { charged, checkQuota, derivedBytes } from "./quota.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -185,13 +185,17 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 	}
 }
 
-export type Kind = "chat" | "feedback" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin";
-type KeyKind = "session" | "graph" | "settings" | "courses" | "misc";
+export type Kind = "chat" | "feedback" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin"
+	| "shelf" | "material" | "material-image" | "material-chat";
+type KeyKind = "session" | "graph" | "settings" | "courses" | "misc" | "shelf";
 function keyKind(kind: Kind): KeyKind {
 	switch (kind) {
 		case "chat": case "feedback": case "job": case "upload": return "session";
 		case "theme": return "settings";
 		case "plugin": return "misc";
+		// One key per course's materials. The key id is random: a course
+		// reference must never appear outside sealed content.
+		case "material": case "material-image": case "material-chat": return "shelf";
 		default: return kind;
 	}
 }
@@ -322,16 +326,18 @@ export function readChatIndex(id: string, project: (value: unknown) => ChatIndex
 	});
 }
 
+/** chatId is the owning session, or the owning shelf for course materials. */
 interface WriteOptions { chatId?: string; create?: boolean; activity?: number }
 export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions = {}, database?: DatabaseSync): void {
 	if (!database) return access(db => write(kind, id, value, opts, db));
 	const recordId = kind + ":" + id;
 	const family = keyKind(kind);
-	const keyId = kind === "chat" ? id : opts.chatId ?? "0";
-	const saveSize = kind === "upload" || kind === "chat"
+	const keyId = kind === "chat" || kind === "shelf" ? id : opts.chatId ?? "0";
+	const saveSize = charged(kind)
 		? checkQuota(database, recordId, derivedBytes(kind, value), (type, key) => read(type, key, database))
 		: undefined;
-	const key = keyFor(database, family, keyId, family !== "session" || (kind === "chat" && !!opts.create));
+	// A late write must not bring back a deleted session or shelf.
+	const key = keyFor(database, family, keyId, (family !== "session" && family !== "shelf") || ((kind === "chat" || kind === "shelf") && !!opts.create));
 	try {
 		const clear = Buffer.from(JSON.stringify(value));
 		try {

@@ -11,7 +11,7 @@ const messages = {
 	uuais_rate_limited: "Please wait a minute before sending another message.",
 	uuais_too_large: "That message is too long. Try a shorter message or a smaller attachment.",
 	uuais_bad_request: "We couldn't send that message. Check your message and try again.",
-	uuais_quota_storage: "Your upload storage is full. Delete sessions with attachments to free space.",
+	uuais_quota_storage: "Your upload storage is full. Remove course materials, or delete sessions with attachments, to free space.",
 	uuais_storage: "We couldn't save your work. Please try again later.",
 	uuais_interrupted: "Your tutor's reply was interrupted. Retry to pick up from your question.",
 	uuais_locked: "Unlock your session to continue.",

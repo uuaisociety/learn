@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { HostedKeepRow, isTourRow, rowExpiryDays, setSessionPinned } from "@/components/hosted-session-controls";
 import { DeskReturn } from "./hosted/desk-return";
 import { PhoneBar } from "./hosted/phone-bar";
-import { groupSessions, RowMeta, searchKeys, StudyNav } from "./hosted/session-list";
+import { groupSessions, MaterialRows, RowMeta, searchKeys, StudyNav } from "./hosted/session-list";
 import { DeskSessions } from "./hosted/desk-session";
 import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
@@ -136,8 +136,11 @@ function HostedSidebarNavigation({ setOpen }: { setOpen: (open: boolean) => void
 		const phone = window.matchMedia(PHONE);
 		const resize = () => setOpen(!phone.matches && localStorage.getItem(STORAGE_KEY) !== "0");
 		if (phone.matches) setOpen(false);
+		// Course materials can open on the page the student is already on.
+		const materials = () => { if (phone.matches) setOpen(false); };
 		phone.addEventListener("change", resize);
-		return () => phone.removeEventListener("change", resize);
+		window.addEventListener("uuais-materials", materials);
+		return () => { phone.removeEventListener("change", resize); window.removeEventListener("uuais-materials", materials); };
 	}, [pathname, search, setOpen]);
 	return null;
 }
@@ -1078,6 +1081,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 				{/* The bar overlays the rows (owner polish round): rules and
 				    highlights run to the edge; it shows while scrolling/hovering. */}
 				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
+					{process.env.LH_HOSTED === "1" && !query.trim() && <MaterialRows go={path => router.push(path)} />}
 					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
 						// isolate: the folder rules sit at z-10 above the rows; keep that
 						// inside this list so they don't paint over a floating side question

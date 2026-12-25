@@ -25,6 +25,7 @@ import { normalizeContext, type AssistantMessage, type Message, type Usage } fro
 import { backgroundCaptureStream, createBackgroundCapture } from "./background-capture.ts";
 import { CLAUDE_CODE_PROVIDER } from "./claude-code/constants.ts";
 import { ANTIGRAVITY_PROVIDER } from "./antigravity/constants.ts";
+import { answerWithMaterials } from "../hosted/materials-tools.ts";
 import { createAppAgent } from "./app-agent.ts";
 import type { AcpFrontendOptions, RunAcpBinary } from "./antigravity/acp-agent.ts";
 import { acpHistoryTurnStarts, type AcpHistoryHandoffOptions } from "./antigravity/handoff.ts";
@@ -134,6 +135,8 @@ export async function streamSideAnswer(opts: {
 	turns: readonly SideModelTurn[];
 	signal?: AbortSignal;
 	onText?: (text: string) => void;
+	/** Hosted: the course's shelf, when the helper may open its files. */
+	materials?: string;
 	/** Existing opt-in diagnostic identity, NOT a reusable provider session. */
 	chatId?: string;
 	runId?: string;
@@ -162,6 +165,7 @@ export async function streamSideAnswer(opts: {
 					timestamp: now,
 				} as AssistantMessage),
 	);
+	if (opts.materials) return answerWithMaterials({ engine: opts.engine, instructions: opts.instructions, messages, shelf: opts.materials, signal: opts.signal, onText: opts.onText });
 	let text = "";
 	let failure: unknown;
 	const capture = createBackgroundCapture({ role: "sideQuestion", runId: opts.runId ?? randomUUID(), sourceId: opts.chatId });

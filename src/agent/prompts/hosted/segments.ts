@@ -11,7 +11,7 @@ export function hostedSegments(segments: Segment[], dir: string): Segment[] {
 		.flatMap(s => {
 			switch (s.path) {
 				case "teacher/50-demos.md": return [hosted("50-graphs.md")];
-				case "prober/10-probe-doctrine.md": return [s, hosted("11-probe-budget.md")];
+				case "prober/10-probe-doctrine.md": return [s, hosted("11-probe-budget.md"), hosted("12-probe-materials.md")];
 				case "teacher/10-planning.md": return [s, hosted("11-plan-budget.md")];
 				default: return [s];
 			}

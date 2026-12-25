@@ -1,6 +1,10 @@
-import { DumbbellIcon, GraduationCapIcon, MapIcon, PlusIcon, SearchIcon } from "lucide-react";
+import { useEffect, useState } from "react";
+import { DumbbellIcon, FolderOpenIcon, GraduationCapIcon, MapIcon, PlusIcon, SearchIcon } from "lucide-react";
 import type { ChatListItem, SessionTreeNode } from "@/src/core";
 import { countdownText } from "../hosted-session-controls";
+import { useServerEvent, useServerResync } from "@/components/server-events";
+import type { ShelfSummary } from "@/lib/hosted-materials";
+import { openMaterials } from "./materials";
 import { inProgress } from "./desk-session";
 
 type Node = SessionTreeNode<ChatListItem>;
@@ -54,6 +58,25 @@ export function StudyNav({ go, expanded, search, filtered }: {
 		<button type="button" data-testid="course-selector" onClick={() => go("/courses")}><GraduationCapIcon />My courses</button>
 		<button type="button" data-testid="study-map" onClick={() => go("/map")}><MapIcon />Map</button>
 	</nav>;
+}
+
+/** The courses that have files, first in the list. */
+export function MaterialRows({ go }: { go: (path: string) => void }) {
+	const [shelves, setShelves] = useState<Record<string, ShelfSummary>>({});
+	const load = () => {
+		void fetch("/api/hosted/courses/state", { cache: "no-store" }).then(async response => {
+			if (response.ok) setShelves((await response.json() as { materials?: Record<string, ShelfSummary> }).materials ?? {});
+		}).catch(() => {});
+	};
+	useEffect(load, []);
+	useServerEvent("plugin-message", event => { if (event.pluginId === "course-selector" && event.topic === "changed") load(); });
+	useServerResync(load);
+	const rows = Object.entries(shelves);
+	if (!rows.length) return null;
+	return <ul className="study-materials">{rows.map(([ref, { files }]) => <li key={ref}>
+		<button type="button" onClick={() => openMaterials(ref, go)}><FolderOpenIcon aria-hidden />Course materials
+			<span className="study-code">{ref.split("/").at(-1)}</span><span>{files} {files === 1 ? "file" : "files"}</span></button>
+	</li>)}</ul>;
 }
 
 /** The app suppresses native Tab at capture. Give the search shortcut a local

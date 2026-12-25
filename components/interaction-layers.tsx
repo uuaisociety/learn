@@ -419,7 +419,10 @@ export function createInteractionLayers() {
 			snapshotEscape(event);
 			if (event.key !== "Tab") { capturePluginQuestionKey(event); return; }
 			// The course page has ordinary form controls, not a dock field cycle.
-			if (process.env.LH_HOSTED === "1" && !activeModal() && event.target instanceof Element && event.target.closest("[data-hosted-course]")) return;
+			if (process.env.LH_HOSTED === "1" && event.target instanceof Element) {
+				const modal = activeModal();
+				if (modal ? modal.rootRef.current?.hasAttribute("data-tabs") : event.target.closest("[data-hosted-course]")) return;
+			}
 			try {
 				// One gate before any host Tab action, including capture and
 				// delegated handlers. A claim consumes this physical keydown.

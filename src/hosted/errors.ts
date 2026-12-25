@@ -22,7 +22,7 @@ export function storageFailure(error: unknown) {
 
 // Neither raw paths (including ids) nor exception fields are safe log strings.
 export function route(path: string) {
-	const match = /^\/(api\/(?:hosted\/(?:sessions|courses|export|feedback)|chats|chat|events|models|settings|themes|activity|jobs|graph)|internal\/(?:users|health|stats|backup)|chat|settings|tutorial|courses|_next)(?:\/|$)/.exec(path);
+	const match = /^\/(api\/(?:hosted\/(?:sessions|courses|materials|export|feedback)|chats|chat|events|models|settings|themes|activity|jobs|graph)|internal\/(?:users|health|stats|backup)|chat|settings|tutorial|courses|_next)(?:\/|$)/.exec(path);
 	return match ? "/" + match[1] : path === "/" ? "/" : "other";
 }
 
@@ -43,7 +43,7 @@ export class StorageQuotaExceeded extends Error {}
 
 export function quotaResponse() {
 	return Response.json({ error: {
-		code: "uuais_quota_storage", message: "Your upload storage is full. Delete sessions with attachments to free space.",
+		code: "uuais_quota_storage", message: "Your upload storage is full. Remove course materials, or delete sessions with attachments, to free space.",
 	} }, { status: 413 });
 }
 

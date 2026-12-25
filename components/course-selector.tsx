@@ -6,11 +6,14 @@
  * mode. Search courses and school syllabi, keep "My courses" with outcome progress,
  * read a syllabus, and start a lesson or practice session on it. Same copy and
  * behaviour as the plugin, built from the app's own components. Where the student
- * is stays in memory. An incoming transcript link uses a one-shot fragment
- * so the course never goes to the server in a URL.
+ * is stays in memory. An incoming transcript link uses a one-shot fragment,
+ * and the course materials page keeps its fragment while it is open, so the
+ * course never goes to the server in a URL.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { nextOpenOutcome, OutcomeMenu } from "./hosted/outcome-menu";
+import { MaterialsCard, MaterialsPage, openMaterials } from "./hosted/materials";
+import { MATERIALS_LINK } from "@/lib/hosted-materials";
 import { useRouter } from "next/navigation";
 import { HostDialog } from "@/components/host-dialog";
 import { HostMarkdown } from "@/components/host-markdown";
@@ -45,7 +48,7 @@ import type { ParentProgramme } from "@/plugins/course-selector/src/curriculum-f
 import { budgetRanges, formatHours, type Hours } from "@/plugins/course-selector/src/budget.ts";
 import type { CourseView, CoursesState } from "@/lib/hosted-courses.ts";
 
-type Route = { page: "home" } | { page: "course"; ref: string; term?: string | null } | { page: "school"; ref: string };
+type Route = { page: "home" } | { page: "course"; ref: string; term?: string | null } | { page: "school"; ref: string } | { page: "materials"; ref: string };
 type Scope = "all" | "university" | "school";
 type SessionKind = "teaching" | "practice";
 
@@ -57,6 +60,8 @@ interface Subject {
 	title: string;
 	school: boolean;
 	focus?: Outcome;
+	/** Practise on the old exams the student added. */
+	exams?: boolean;
 }
 
 class CourseRequestError extends Error {}
@@ -94,6 +99,8 @@ export function openingMessage(s: Subject, kind: SessionKind): string {
 			kind === "teaching"
 				? `I'm studying ${s.title} (${s.code}). Help me learn it according to the syllabus${version}. ${reference}`
 				: `Give me practice problems in ${s.title} (${s.code}) based on the syllabus's learning outcomes${version}. ${reference}`;
+	if (s.exams && kind === "practice")
+		message = `Give me practice problems in ${s.title} (${s.code}) like the ones on the old exams in my course materials. ${reference}`;
 	if (s.focus)
 		message += `\nFocus on learning outcome ${s.focus.id}: ${s.focus.text}`;
 	return message;
@@ -148,6 +155,8 @@ export function CourseSelectorScreen() {
 	}, [state, refresh]);
 
 	const [route, setRoute] = useState<Route>({ page: "home" });
+	const routeNow = useRef(route);
+	useEffect(() => { routeNow.current = route; }, [route]);
 	const history = useRef<Route[]>([]);
 	const scroller = useRef<HTMLDivElement>(null);
 	const previousRoute = useRef(route);
@@ -182,6 +191,38 @@ export function CourseSelectorScreen() {
 			? { page: "school", ref: refKey(ref) }
 			: { page: "course", ref: refKey(ref), term: ref.term });
 	}, [state, go]);
+	// Opened from the course page or the sidebar, also when this page is already
+	// open. Reload and the browser's Back button come here with the fragment.
+	useEffect(() => {
+		const linked = () => {
+			const hash = window.location?.hash;
+			return hash?.startsWith(MATERIALS_LINK) ? decodeURIComponent(hash.slice(MATERIALS_LINK.length)) : null;
+		};
+		const open = (event: Event) => {
+			event.preventDefault(); // this page shows them itself
+			const ref = (event as CustomEvent<string>).detail;
+			// An entry of its own, so the browser's Back button returns to the course.
+			if (linked() !== ref) window.history?.pushState(null, "", window.location.pathname + window.location.search + MATERIALS_LINK + encodeURIComponent(ref));
+			go({ page: "materials", ref });
+		};
+		const restore = () => {
+			const ref = linked();
+			if (ref) return go({ page: "materials", ref });
+			const shown = routeNow.current;
+			if (shown.page !== "materials") return;
+			setRoute(history.current.pop() ?? { page: "course", ref: shown.ref });
+		};
+		if (linked()) restore();
+		window.addEventListener("uuais-materials", open);
+		window.addEventListener("popstate", restore);
+		return () => { window.removeEventListener("uuais-materials", open); window.removeEventListener("popstate", restore); };
+	}, [go]);
+	useEffect(() => {
+		const { location } = window;
+		const hash = route.page === "materials" ? MATERIALS_LINK + encodeURIComponent(route.ref) : "";
+		if (location && location.hash !== hash && (hash || location.hash.startsWith(MATERIALS_LINK)))
+			window.history.replaceState(null, "", location.pathname + location.search + hash);
+	}, [route]);
 	const back = history.current.length ? () => {
 		const previous = history.current.pop();
 		if (previous) setRoute(previous);
@@ -192,22 +233,40 @@ export function CourseSelectorScreen() {
 	const shell: Shell = { state, update, go, startLearning };
 	const [ui, setUi] = useState({ query: "", scope: "all" as Scope, owner: "" });
 
+	const enrolment = route.page === "materials" ? state?.progress.enrolments.find(e => e.ref === route.ref) : undefined;
+	const startFromMaterials = (ref: string, kind: SessionKind, exams: boolean) => {
+		api<CourseView>("course", { ref, term: enrolment?.term ?? null }).then(view => {
+			const marks = state?.progress.outcomes[view.term ? `${view.ref}@${view.term}` : view.ref] ?? {};
+			const focus = kind === "teaching" ? nextOpenOutcome(view.syllabus?.learning_outcomes ?? [], marks) : undefined;
+			startLearning({ ...courseSubject(view), ...(focus && { focus }), exams }, kind);
+		}, error => setStateError(errorText(error)));
+	};
+
 	return <div data-page-frame="" className="flex h-dvh min-w-0">
 		<div className="flex min-w-0 flex-1 flex-col">
 			<TopBar>
-				<h1 className="min-w-0 truncate font-title text-3xl tracking-tight">My courses</h1>
+				{route.page === "materials" && <span className="shrink-0 font-mono text-xs text-muted-foreground max-sm:hidden">{parseRef(route.ref)?.code}</span>}
+				<h1 className={cn("min-w-0 truncate font-title text-3xl tracking-tight", route.page === "materials" && "max-sm:text-lg!")}>{route.page === "materials" ? "Course materials" : "My courses"}</h1>
 				<div className="min-w-4 flex-1" aria-hidden="true" />
+				{route.page === "materials" && <Button variant="ghost" size="sm" data-course-back="" onClick={() => {
+					const previous = history.current.at(-1);
+					if (previous?.page === "course" && previous.ref === route.ref) back!();
+					else go({ page: "course", ref: route.ref, term: enrolment?.term });
+				}}>Course page</Button>}
 			</TopBar>
-			<div ref={scroller} data-hosted-course="" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+			{route.page === "materials" ? <>
+				{stateError && <p role="alert" className="px-6 pt-3 text-[0.8125rem] text-destructive">{stateError}</p>}
+				<MaterialsPage key={route.ref} course={route.ref} start={(kind, exams) => startFromMaterials(route.ref, kind, exams)} />
+			</> : <div ref={scroller} data-hosted-course="" className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
 				<div className="mx-auto box-border w-full max-w-[54rem] px-6 pt-4 pb-12 max-sm:px-4">
 					{stateError && <p role="alert" className="text-[0.8125rem] text-destructive">{stateError}</p>}
 					{route.page === "home" && <Home shell={shell} ui={ui} setUi={setUi} />}
 					{route.page === "course" && <CoursePage key={route.ref} shell={shell} refId={route.ref} term={route.term ?? null} back={back ?? (() => go({ page: "home" }))} />}
 					{route.page === "school" && <SchoolPage key={route.ref} shell={shell} refId={route.ref} back={back ?? (() => go({ page: "home" }))} />}
 				</div>
-			</div>
+			</div>}
 		</div>
-		{starting && <StartDialog subject={starting.subject} kind={starting.kind} onClose={() => setStarting(null)}
+		{starting && <StartDialog subject={starting.subject} kind={starting.kind} materials={!!state?.materials?.[starting.subject.ref]} onClose={() => setStarting(null)}
 			onStarted={target => { setStarting(null); router.push(target); }} />}
 	</div>;
 }
@@ -527,6 +586,9 @@ export function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) 
 	const modules = s ? moduleLines(s.modules) : [];
 	const structured = s?.prerequisites ? requirementsText(s.prerequisites.requirements) : [];
 
+	const materials = shell.state?.materials?.[view.ref];
+	const [removing, setRemoving] = useState(false);
+
 	const kind = kindLabel(view.record.kind);
 	const plan = view.plans.find(p => p.key === view.term);
 	const current = view.plans.find(p => p.status === "Current");
@@ -573,11 +635,22 @@ export function CourseBody({ shell, view }: { shell: Shell; view: CourseView }) 
 			<Button onClick={() => shell.startLearning(subject(next), "teaching")}>{next ? "Start here" : "Study"}</Button>
 			<Button variant="outline" onClick={() => shell.startLearning(subject(), "practice")}>Practise</Button>
 			{enrolled && enrolled.term === view.term
-				? <Button variant="ghost" onClick={() => run("unenrol", { ref: view.ref })}>Remove from my courses</Button>
+				? <Button variant="ghost" onClick={() => materials ? setRemoving(true) : run("unenrol", { ref: view.ref })}>Remove from my courses</Button>
 				: (enrolled || !view.record.discontinued) && <Button variant="outline" onClick={() => run("enrol", { ref: view.ref, term: view.term })}>
 					{enrolled ? "Follow this version" : "Add to my courses"}
 				</Button>}
 		</div>
+		<MaterialsCard summary={materials} open={() => openMaterials(view.ref, path => window.location.assign(path))} />
+		{removing && materials && <HostDialog open tabs onClose={() => setRemoving(false)} aria-label="Remove from my courses"
+			backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80" }}
+			frame={<div tabIndex={-1} className="mx-4 w-full max-w-md rounded-xl border bg-card p-5 shadow-lg outline-none" />}>
+			<h3 className="mb-2 text-[1.0625rem] font-semibold">Remove {title} and its files?</h3>
+			<p className="text-[0.9375rem] leading-normal text-muted-foreground">{`This also deletes your course materials (${materials.files} ${materials.files === 1 ? "file" : "files"}). You can't undo it. Your lessons stay.`}</p>
+			<div className="mt-4 flex flex-wrap justify-end gap-1.5">
+				<Button variant="ghost" onClick={() => setRemoving(false)}>Keep the course</Button>
+				<Button variant="destructive" onClick={() => { setRemoving(false); run("unenrol", { ref: view.ref, files: true }); }}>Remove course and files</Button>
+			</div>
+		</HostDialog>}
 		{description}
 		{!s ? <>
 			<p className={NOTICE}>The text of this course plan is unavailable.</p>
@@ -697,8 +770,8 @@ function SchoolBody({ shell, view }: { shell: Shell; view: SchoolView }) {
 
 /** The plugin's start dialog: the student can edit the opening message, then the
  * session opens and is linked to the syllabus. */
-function StartDialog({ subject, kind, onClose, onStarted }: {
-	subject: Subject; kind: SessionKind; onClose: () => void; onStarted: (target: string) => void;
+function StartDialog({ subject, kind, materials, onClose, onStarted }: {
+	subject: Subject; kind: SessionKind; materials?: boolean; onClose: () => void; onStarted: (target: string) => void;
 }) {
 	const label = kind === "teaching" ? "lesson" : "practice session";
 	const heading = `${kind === "teaching" ? "Study" : "Practise"} ${subject.title}`;
@@ -742,7 +815,7 @@ function StartDialog({ subject, kind, onClose, onStarted }: {
 		frame={<div tabIndex={-1} className="relative mx-4 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-lg outline-none" />}>
 		<div className="flex min-h-0 flex-col gap-2 overflow-y-auto p-5">
 			<h3 className="m-0 pr-8 text-[1.0625rem] font-semibold">{heading}</h3>
-			<p className={MUTED}>{`The tutor works from the syllabus.`}</p>
+			<p className={MUTED}>{materials ? "The tutor works from the syllabus and your course materials." : "The tutor works from the syllabus."}</p>
 			<Textarea ref={textarea} aria-label="Opening message" rows={6} value={message} onChange={event => setMessage(event.target.value)} className="min-h-32 resize-y" />
 			{failure && <p role="alert" className="text-[0.8125rem] text-destructive">{failure}</p>}
 			<div className="mt-1 flex justify-end gap-1.5">

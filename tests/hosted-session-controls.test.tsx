@@ -151,7 +151,7 @@ it("uploads through the hosted route, keeps only the readable form and names the
 	assert.equal(typedFile(new File(["x"], "notes.md")).type, "text/markdown");
 	await choose(new File(["# Rayleigh scattering\nShort waves scatter more."], "notes.md"));
 	await until("the ready chip", () => !!view.host.querySelector('[data-testid="upload-ready"]'));
-	assert.match(text(), /notes\.md.*Read and ready\. The original file has been deleted\./);
+	assert.match(text(), /notes\.md.*Read and ready\. We don't keep the original file\./);
 	const ready = pendingUpload(id)!;
 	assert.ok(ready);
 	const entry = await as(() => read<{ chatId: string; markdown: string }>("upload", ready.id));

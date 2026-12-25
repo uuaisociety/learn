@@ -35,7 +35,8 @@ import {
   type PluginConfig,
   type StreamdownProps,
 } from "streamdown";
-import { AtlasReference, rehypeAtlasReferences } from "@/components/hosted/atlas-references";
+import { AtlasReference, rehypeAtlasReferences, unwrapAtlasLinks } from "@/components/hosted/atlas-references";
+import { MaterialReference, rehypeMaterialLinks } from "@/components/hosted/material-links";
 import { mdComponents } from "@/components/md-blocks";
 import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
@@ -398,8 +399,8 @@ export const streamdownRehypePlugins = [
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 const hosted = process.env.LH_HOSTED === "1";
-const responseComponents = hosted ? { ...mdComponents, "atlas-ref": AtlasReference } : mdComponents;
-const responseRehype = hosted ? [...streamdownRehypePlugins, rehypeAtlasReferences] : streamdownRehypePlugins;
+const responseComponents = hosted ? { ...mdComponents, "atlas-ref": AtlasReference, "material-ref": MaterialReference } : mdComponents;
+const responseRehype = hosted ? [...streamdownRehypePlugins, rehypeAtlasReferences, rehypeMaterialLinks] : streamdownRehypePlugins;
 
 export const MessageResponse = memo(
   ({ className, children, streaming = false, mode, parseIncompleteMarkdown, ...props }: MessageResponseProps) => {
@@ -413,7 +414,7 @@ export const MessageResponse = memo(
     // legacy spans are left for a later render when their closer arrives.
     const content =
       typeof children === "string"
-        ? transformMathDelimiters(children)
+        ? transformMathDelimiters(hosted ? unwrapAtlasLinks(children) : children)
         : children;
 
     return (

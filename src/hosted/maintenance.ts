@@ -27,6 +27,9 @@ export function erase(uid: string) {
 	sweepTemporary(Date.now(), uid);
 }
 
+/** Course materials go after six months without activity in the course. */
+export const MATERIALS_DAYS = 183;
+
 export function expire(now = Date.now()) {
 	const days = policy()?.sessions.expireDays;
 	if (!days) return; // Distinguish missing policy from a successful sweep of zero sessions.
@@ -39,8 +42,11 @@ export function expire(now = Date.now()) {
 					.all(now - days * DAY);
 				return rows.map(row => String(row.key_id)).filter(id => shred(db, id));
 			});
+			// Deleting a shelf's key deletes its records. No student key is needed.
+			const shelves = db.prepare(`DELETE FROM deks WHERE kind='shelf' AND id IN (
+				SELECT key_id FROM records WHERE kind='shelf' AND last_activity_at<=?)`).run(now - MATERIALS_DAYS * DAY).changes;
 			count += removed.length;
-			if (removed.length) closeDatabases(uid);
+			if (removed.length || shelves) closeDatabases(uid);
 			for (const id of removed) metric("session_expired", uid, id);
 		} finally { db.close(); }
 	}

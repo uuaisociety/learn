@@ -246,3 +246,15 @@ test("deleting a session during transcription prevents later writes and further 
 	assert.ok(calls.length - before <= 3);
 	assert.equal(record(id), null);
 }));
+
+test("a file that takes too long is stopped, and the next one is read as usual", async () => {
+	const file = () => tinyPdf([{ image: true }]);
+	assert.equal((await hostedPdf(file(), 5, AbortSignal.timeout(30_000))).kind, "converted");
+	const cut = new AbortController();
+	const slow = hostedPdf(tinyPdf(Array.from({ length: 200 }, () => ({ image: true }))), 300, cut.signal);
+	setTimeout(() => cut.abort(new Error("too slow")), 5);
+	await assert.rejects(slow, /too slow/);
+	// More files than lanes, on fresh and reused threads.
+	const many = await Promise.all(Array.from({ length: 7 }, () => hostedPdf(file(), 5, AbortSignal.timeout(30_000))));
+	assert.deepEqual(many.map(result => result.kind), Array(7).fill("converted"));
+});

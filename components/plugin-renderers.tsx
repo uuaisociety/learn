@@ -7,6 +7,7 @@ import { type CodeBlockRegistration, type PluginSnapshot, type ToolRendererRegis
 import { artifactRenderers, artifactTranscriptEntryKind, artifactTranscriptKind, showsSettledArtifact } from "@/components/artifacts";
 import { LiveToolCard } from "@/components/artifacts/live-tool-card";
 import { hiddenToolRow } from "@/lib/hosted-tool-labels";
+import { OpenedMaterialRow } from "@/components/hosted/material-links";
 import { ToolCallCard } from "@/components/artifacts/tool-call-card";
 import { DispatchCard } from "@/components/artifacts/dispatch-card";
 import { JobsContext, pluginJobCallIds } from "@/components/jobs-context";
@@ -123,6 +124,7 @@ function isToolState(state: unknown): state is PluginToolRenderProps["state"] {
 function builtinToolPresentation(part: LhViewPart) {
 	const toolName = part.type.slice("tool-".length);
 	if (process.env.LH_HOSTED === "1" && hiddenToolRow(toolName, part.state)) return { Renderer: null, visibility: null, entryKind: "tool" as const };
+	if (process.env.LH_HOSTED === "1" && toolName === "materials_read") return { Renderer: OpenedMaterialRow, visibility: "work" as const, entryKind: "tool" as const };
 	const Builtin = Object.hasOwn(artifactRenderers, toolName) ? artifactRenderers[toolName] : undefined;
 	const reserved = Builtin || toolName === "plan_init" || (QUESTION_TOOLS as readonly string[]).includes(toolName);
 	if (!reserved) return;

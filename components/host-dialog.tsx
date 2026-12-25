@@ -31,6 +31,8 @@ export interface HostDialogProps {
 	frame?: ReactElement<FrameProps>;
 	/** Opt out of hosted glass on the full-screen boundary. */
 	plainBackdrop?: boolean;
+	/** Ordinary controls with no keyboard cycle of their own: Tab moves between them. */
+	tabs?: boolean;
 	backdropProps?: HTMLAttributes<HTMLDivElement> & { "data-testid"?: string };
 	"aria-label"?: string;
 	"aria-labelledby"?: string;
@@ -50,7 +52,7 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null) 
 
 function OpenHostDialog({
 	onClose, layerId, ownerId, openingLease, initialFocusRef, headingRef, returnFocusFallback,
-	frame = <div />, backdropProps = {}, plainBackdrop, children, ...labels
+	frame = <div />, backdropProps = {}, plainBackdrop, tabs, children, ...labels
 }: HostDialogProps) {
 	const controller = useInteractionLayers();
 	const boundaryRef = useRef<HTMLDivElement>(null);
@@ -146,7 +148,7 @@ function OpenHostDialog({
 	return createPortal(
 		<InteractionLayerOwner.Provider value={layer.id}>
 			<RemoveScroll enabled={layer.active} forwardProps>
-				<FocusScope asChild loop={false} trapped={layer.active}
+				<FocusScope asChild loop={!!tabs} trapped={layer.active}
 					onMountAutoFocus={event => { event.preventDefault(); }}
 					onUnmountAutoFocus={event => { event.preventDefault(); }}>
 					<div ref={boundaryRef} role="dialog" tabIndex={-1}
@@ -155,7 +157,7 @@ function OpenHostDialog({
 						aria-labelledby={labels["aria-labelledby"] ?? frame.props["aria-labelledby"]}
 						aria-describedby={labels["aria-describedby"] ?? frame.props["aria-describedby"]}
 						aria-hidden={!layer.active || undefined} inert={!layer.active}
-						data-interaction-layer={layer.id} data-lh-plain={plainBackdrop ? "" : undefined}
+						data-interaction-layer={layer.id} data-lh-plain={plainBackdrop ? "" : undefined} data-tabs={tabs ? "" : undefined}
 						style={{ position: "fixed", inset: 0, zIndex: INTERACTION_LAYER_Z_BASE + layer.order }}>
 						{/* Local stacking contexts keep caller backdrop/frame z-index
 						    classes from covering their owned popup host. Isolation does

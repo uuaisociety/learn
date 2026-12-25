@@ -9,10 +9,15 @@ export function storageQuota() {
 	return bytes;
 }
 
+type Charged = "chat" | "upload" | "material" | "material-image";
+export const charged = (kind: string): kind is Charged => ["chat", "upload", "material", "material-image"].includes(kind);
+
 // Charge UTF-8 derived text and stored base64 image data. Image upload records
 // are pointers. Count snapshots in the owning chat, including pre-quota chats.
 // Inline submissions can also bypass the multipart endpoint entirely.
-export function derivedBytes(kind: "chat" | "upload", value: unknown) {
+export function derivedBytes(kind: Charged, value: unknown) {
+	if (kind === "material") return (value as { pages: { text: string }[] }).pages.reduce((sum, page) => sum + Buffer.byteLength(page.text), 0);
+	if (kind === "material-image") return (value as { data: string }).data.length;
 	if (kind === "upload") {
 		const { markdown, reading } = value as Partial<PdfUpload>;
 		let bytes = Buffer.byteLength(markdown ?? "");

@@ -5,7 +5,8 @@ import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
 import type { InferenceReporter } from "./observability.ts";
 import { signApp } from "./auth.ts";
-import { COURSE_TOOLS } from "./courses.ts";
+// Names from a leaf module: the tools themselves import the model engine.
+import { courseToolLabels, materialToolLabels } from "../../lib/hosted-tool-labels.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
 import { parkCurrent, tenant, unlocked } from "./tenant.ts";
 
@@ -92,6 +93,6 @@ export function classify(chatId: string, messageId: string, text: string, histor
 const allowed = new Set([
 	"probe", "recall", "probe_done", "quiz", "explain", "ask_user_question", "plan_init", "problem", "conclude",
 	"list_sessions", "list_propositions", "query_sessions", "grep_sessions", "send_to_user",
-	...COURSE_TOOLS,
+	...Object.keys(courseToolLabels), ...Object.keys(materialToolLabels),
 ]);
 export const toolAllowed = (tool: { name: string }) => allowed.has(tool.name);

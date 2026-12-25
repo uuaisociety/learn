@@ -17,6 +17,9 @@ import type { LhMessage } from "@/src/core";
 import { MAX_SCAN_PAGES, SCAN_PAGE_COST_USD, UPLOAD_SEPARATOR, type PdfSummary } from "@/lib/hosted-upload";
 import { hostedError } from "@/lib/hosted-errors";
 import { readUsage } from "@/components/hosted/sidebar-tools";
+import { AddMaterialsDialog } from "@/components/hosted/materials";
+import { coursesCall } from "@/components/hosted/materials-store";
+import type { SessionMaterials } from "@/lib/hosted-materials";
 import { PathText } from "@/components/file-path-chip";
 import { Hint } from "@/components/ui/hint";
 
@@ -31,12 +34,14 @@ export interface UploadSource {
 
 export const ACCEPTED_UPLOADS = ".pdf,.txt,.md,.markdown,image/png,image/jpeg,image/webp,image/gif";
 
+/** Files taken out of a .zip have no type. */
+const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
 /** Browsers often send no type for Markdown; the server accepts by type only. */
 export function typedFile(file: File): File {
 	const lower = file.name.toLowerCase();
 	const type = lower.endsWith(".pdf") ? "application/pdf"
 		: lower.endsWith(".md") || lower.endsWith(".markdown") ? "text/markdown"
-			: lower.endsWith(".txt") ? "text/plain" : file.type;
+			: lower.endsWith(".txt") ? "text/plain" : file.type || IMAGE_TYPES[lower.slice(lower.lastIndexOf(".") + 1)] || "";
 	return type === file.type ? file : new File([file], file.name, { type });
 }
 
@@ -119,10 +124,13 @@ function useStatus(chatId: string) {
 }
 
 const transfers = new Map<string, AbortController>();
+/** The chosen file, by session, so it can also go to the course's materials. */
+const originals = new Map<string, File>();
 
 export function discardUploads(chatId: string) {
 	transfers.get(chatId)?.abort();
 	transfers.delete(chatId);
+	originals.delete(chatId);
 	statusStore.delete(chatId);
 	setPendingUpload(chatId, undefined);
 }
@@ -140,6 +148,7 @@ export function HostedUploadButton({ chatId }: { chatId: string }) {
 		try {
 			const ready = await source.upload(chatId, file, next.signal);
 			if (next.signal.aborted) return;
+			originals.set(chatId, file); // together with what the row shows
 			if ("scannedPages" in ready) {
 				setPendingUpload(chatId, undefined);
 				setStatus(chatId, { state: "scans", file: ready });
@@ -229,23 +238,42 @@ function ScanStrip({ chatId, status }: { chatId: string; status: ScanStatus }) {
 	</div>;
 }
 
+/** Attached files go with one message. A file about the course can be kept for all its lessons. */
+function KeepForCourse({ chatId, file }: { chatId: string; file: File }) {
+	const [course, setCourse] = useState(false);
+	const [open, setOpen] = useState(false);
+	useEffect(() => {
+		let live = true;
+		coursesCall<Partial<SessionMaterials>>("sessionMaterials", { sessionId: chatId }).then(found => { if (live) setCourse(!!found.ref); }, () => {});
+		return () => { live = false; };
+	}, [chatId]);
+	if (!course) return null;
+	return <>
+		<button type="button" onClick={() => setOpen(true)} className="shrink-0 font-medium underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">Save to course materials</button>
+		{open && <AddMaterialsDialog chatId={chatId} files={[file]} onClose={() => setOpen(false)} onDone={() => setOpen(false)} />}
+	</>;
+}
+
 /** Above the composer row: the file waiting for the next message, or what went wrong. */
 export function HostedUploadStrip({ chatId }: { chatId: string }) {
 	const ready = usePendingUpload(chatId);
 	const status = useStatus(chatId);
+	const network = useContext(UploadContext) === networkUploads;
+	const original = originals.get(chatId);
 	const announcement = status.state === "uploading" ? `Reading ${status.name}.`
 		: status.state === "failed" ? status.message
-			: ready ? `${ready.name} is read and will go with your next message. The original file has been deleted.` : "";
+			: ready ? `${ready.name} is read and will go with your next message. We don't keep the original file.` : "";
 	return <>
 		<span role="status" className="sr-only">{announcement}</span>
 		{status.state === "scans" && <ScanStrip key={status.file.id} chatId={chatId} status={status} />}
 		{status.state === "uploading" && <p className="px-2 pt-1 text-xs text-muted-foreground">Reading {status.name}…</p>}
 		{status.state === "failed" && <p className="px-2 pt-1 text-xs text-destructive">{status.message}</p>}
 		{!!ready?.omitted?.length && <p role="status" className="px-2 pt-1 text-xs">{omittedPages(ready.omitted)}</p>}
-		{ready && status.state !== "uploading" && <div data-testid="upload-ready" className="mx-2 mt-1 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
+		{ready && status.state !== "uploading" && <div data-testid="upload-ready" className="mx-2 mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
 			<FileTextIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
 			<span className="min-w-0 truncate font-medium">{ready.name}</span>
-			<span className="min-w-0 truncate text-muted-foreground">Read and ready. The original file has been deleted.</span>
+			<span className="min-w-0 truncate text-muted-foreground">Read and ready. We don&apos;t keep the original file.</span>
+			{network && original && <KeepForCourse key={ready.id} chatId={chatId} file={original} />}
 			<button type="button" aria-label={`Remove ${ready.name}`} onClick={() => setPendingUpload(chatId, undefined)}
 				className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
 				<XIcon className="size-3.5" aria-hidden />

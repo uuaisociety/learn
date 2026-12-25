@@ -9,6 +9,7 @@ import "@/components/hosted/boot/boot.css";
 import "@/components/hosted/motion.css";
 // UUAIS hosted skin: inert unless <html> carries the hosted-only `uuais` class.
 import "./uuais.css";
+import "./materials.css";
 import { AppShell, SidebarProvider } from "@/components/sidebar";
 import { ActivityProvider } from "@/components/activity-dock";
 import { ServerEventsProvider } from "@/components/server-events";

@@ -11,7 +11,9 @@ import { CURRENT_GRAPH_FORMAT_VERSION } from "../core/contracts/graph.ts";
 import { sessionMarkdown } from "../core/session-markdown.ts";
 import { emit } from "../core/events.ts";
 import { chatStore } from "../store/chats.ts";
-import { coursesRequest, readCourses } from "./courses.ts";
+import { coursesRequest, materialsRequest, readCourses } from "./courses.ts";
+import { exportShelf } from "./materials.ts";
+import { admitted } from "./admission.ts";
 import { access, ids, read, snapshot, write } from "./db.ts";
 import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
@@ -21,7 +23,7 @@ import { studyActivity } from "./study-sitting.ts";
 import { sessionInfo } from "./stores.ts";
 import { currentUid } from "./tenant.ts";
 
-function* files(): Generator<[string, string]> {
+function* files(): Generator<[string, string | Uint8Array]> {
 	yield ["README.txt", "LearnHarness export. These files contain your private learning history in plain text. Keep them safe.\nTo restore sessions and the knowledge map, quit LearnHarness and copy desktop/data into a fresh desktop profile. Back up existing data first. Do not merge directories. Configure your own model provider after opening the app.\n"];
 	for (const id of ids("chat")) {
 		const chat = chatStore.getChat(id);
@@ -56,7 +58,9 @@ function* files(): Generator<[string, string]> {
 		for (const id of ids(kind)) yield [kind + "s/" + id + ".json", JSON.stringify(read(kind, id))];
 	}
 	yield ["settings.json", JSON.stringify(preferences(read("settings", "0") ?? { version: 1 }))];
-	yield ["courses.json", JSON.stringify(readCourses())];
+	const courses = readCourses();
+	yield ["courses.json", JSON.stringify(courses)];
+	for (const link of Object.values(courses.materials ?? {})) yield* exportShelf(link);
 }
 
 // fflate's pass-through entries let Node backpressure limit buffering to a
@@ -68,10 +72,10 @@ export function* exportZip() {
 		output.push(chunk);
 	});
 	try {
-		for (const [path, text] of snapshot(files())) {
+		for (const [path, content] of snapshot(files())) {
 			const entry = new ZipPassThrough(path);
 			zip.add(entry);
-			entry.push(strToU8(text), true);
+			entry.push(typeof content === "string" ? strToU8(content) : content, true);
 			yield* output.splice(0);
 		}
 		zip.end();
@@ -87,6 +91,9 @@ async function upload(request: Request, chatId: string) {
 	const limits = policy()?.uploads;
 	if (!limits) return failure(503);
 	const max = Math.min(limits.maxBytes, 25 * 1024 * 1024);
+	return admitted(request, max, () => receive(request, chatId, limits, max));
+}
+async function receive(request: Request, chatId: string, limits: NonNullable<ReturnType<typeof policy>>["uploads"], max: number) {
 	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
 	let bytes: Uint8Array | undefined;
 	try {
@@ -141,6 +148,8 @@ export async function student(request: Request, path: string) {
 	if (path === "/api/hosted/feedback") return feedbackRequest(request);
 	const courses = /^\/api\/hosted\/courses\/([A-Za-z]+)$/.exec(path);
 	if (courses) return coursesRequest(request, courses[1]!);
+	const materials = /^\/api\/hosted\/materials\/([a-f0-9-]{36})((?:\/[a-z0-9]+){0,4})$/.exec(path);
+	if (materials) return materialsRequest(request, materials[1]!, materials[2]!.split("/").slice(1));
 	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open|feedback-prompt)(?:\/([a-f0-9-]+)(?:\/(transcribe|skip))?)?$/.exec(path);
 	if (!match) return failure(404);
 	const chatId = match[1]!;

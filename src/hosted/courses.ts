@@ -32,13 +32,21 @@ import { formatHours, recommendedHours, validHours, type CourseBudget, type Hour
 import { enrolmentText, PRACTICE, PROBER, TEACHER } from "../../plugins/course-selector/src/instructions.ts";
 import type { CourseView, Hit, SchoolView } from "../../plugins/course-selector/src/protocol.ts";
 import { followPlan, readProgress, type Enrolment, type OutcomeMark, type SessionLink } from "../../plugins/course-selector/src/store.ts";
+import { ADD_FILES_NOW } from "../../lib/hosted-materials.ts";
+import type { ChatRecord } from "../core/contracts.ts";
 import { emit } from "../core/events.ts";
 import type { PluginToolContext } from "../core/plugins.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import { courseToolLabels } from "../../lib/hosted-tool-labels.ts";
 import type { CoursesLang as Lang, CoursesState, OutcomeTotals } from "../../lib/hosted-courses.ts";
 import { UNAVAILABLE, atlas, atlasStatus, readCourse, readSchool, readSyllabus } from "./atlas.ts";
-import { access, ids, read, write } from "./db.ts";
+import { access, closeDatabases, ids, read, write } from "./db.ts";
+import { currentUid } from "./tenant.ts";
+import {
+	createShelf, deleteShelf, fileRequest, readShelf, sessionMaterials, shelfLink, shelfState, shelfSummary, touchShelf, type ShelfLink,
+} from "./materials.ts";
+import { askMaterials, currentAnswer, stopAnswer } from "./materials-chat.ts";
+import { materialsText, materialTools } from "./materials-tools.ts";
 
 /** The sealed per-student record. The plugin keeps the same data in progress.json and settings.json. */
 export interface CoursesRecord {
@@ -52,6 +60,8 @@ export interface CoursesRecord {
 	sessions: Record<string, SessionLink & { startedForCourse?: boolean }>;
 	/** A Study session can precede enrolment. Budgets follow the course across versions. */
 	budgets?: Record<string, CourseBudget>;
+	/** Course materials, keyed by course reference. The shelf's own records only carry its random id. */
+	materials?: Record<string, ShelfLink>;
 }
 export const emptyCourses = (): CoursesRecord => ({ version: 1, lang: "en", enrolments: [], outcomes: {}, sessions: {} });
 
@@ -77,13 +87,113 @@ function update(change: (record: CoursesRecord) => boolean): boolean {
 }
 
 function unenrol(ref: string) {
+	let shelf: string | undefined;
 	update(p => {
 		const next = p.enrolments.filter(e => e.ref !== ref);
-		if (next.length === p.enrolments.length) return false;
+		shelf = p.materials?.[ref]?.id;
+		if (next.length === p.enrolments.length && !shelf) return false;
 		p.enrolments = next;
 		if (p.budgets) delete p.budgets[ref];
+		if (!shelf) return true;
+		// Removing the course removes its materials. The page asks first.
+		deleteShelf(shelf);
+		const { code, title, askedAt, shelves } = p.materials![ref]!;
+		p.materials![ref] = { code, title, ...(askedAt && { askedAt }), ...(shelves && { shelves }) };
 		return true;
 	});
+	if (!shelf) return;
+	stopAnswer(shelf);
+	closeDatabases(currentUid()); // checkpoint, so nothing stays in the WAL
+}
+
+// ── Course materials ─────────────────────────────────────────────────────────
+
+const school = (ref: string) => {
+	const r = parseRef(ref);
+	const index = atlasStatus().atlas?.index;
+	return !r || (index ? isSchool(index, r) : r.owner === "skolverket");
+};
+function changeLink(ref: string, title: string, change: (link: ShelfLink) => void) {
+	update(p => {
+		change((p.materials ??= {})[ref] ??= shelfLink(ref, title));
+		return true;
+	});
+}
+
+/** The course's shelf, created the first time the student opens it. */
+async function openShelf(value: unknown) {
+	const r = refOf(value);
+	const ref = refKey(r);
+	const known = readCourses().materials?.[ref];
+	if (!readShelf(known?.id)) {
+		const view = await courseView(r, "en");
+		if (view.record.kind !== "course") throw new CoursesError("Only courses can have materials.");
+		const title = pick(view.record.title, "en") || view.syllabus?.title || view.record.code;
+		// The await above may have let another tab create it.
+		access(() => {
+			if (!readShelf(readCourses().materials?.[ref]?.id)) changeLink(ref, title, link => { link.id = createShelf(link.shelves); link.shelves = (link.shelves ?? 0) + 1; });
+		});
+	}
+	return shelfState(ref, readCourses().materials![ref]!);
+}
+
+function materialsOfSession(chatId: string) {
+	const progress = readCourses();
+	const link = progress.sessions[chatId];
+	if (!link || school(link.ref)) return null;
+	return sessionMaterials(link.ref, progress.materials?.[link.ref] ?? shelfLink(link.ref, link.title));
+}
+
+/** Tools and rules for a session whose course has files. A message there keeps the files. */
+export function sessionShelf(chatId: string) {
+	const progress = readCourses();
+	const link = progress.sessions[chatId];
+	const shelf = link && progress.materials?.[link.ref]?.id;
+	if (!shelf || !readShelf(shelf)) return null;
+	touchShelf(shelf);
+	const instructions = materialsText(shelf);
+	return instructions ? { shelf, instructions, tools: materialTools(shelf) } : null;
+}
+
+/** Whether the tutor should still ask for an old exam: once per course, and only while there are no files. */
+function materialsQuestion(progress: CoursesRecord, chatId: string) {
+	const link = progress.sessions[chatId];
+	if (!link?.startedForCourse || school(link.ref)) return false;
+	const known = progress.materials?.[link.ref];
+	if (known?.askedAt || readShelf(known?.id)?.files.length) return false;
+	// Also in another session: the student may have left that one without an answer.
+	const asked = Object.entries(progress.sessions).some(([id, session]) => session.ref === link.ref && session.startedForCourse && read<ChatRecord>("chat", id)?.messages.some(message =>
+		message.role === "assistant" && message.content.some(part => part.type === "toolCall" && part.name === "ask_user_question" && JSON.stringify(part.arguments).includes(ADD_FILES_NOW))));
+	if (asked) changeLink(link.ref, link.title, entry => { entry.askedAt = new Date().toISOString(); });
+	return !asked;
+}
+
+const missing = () => Response.json({ error: "Not found" }, { status: 404 });
+export async function materialsRequest(request: Request, id: string, path: string[]): Promise<Response> {
+	const find = () => Object.entries(readCourses().materials ?? {}).find(([, link]) => link.id === id);
+	const [ref, link] = find() ?? [];
+	if (!ref || !link || !readShelf(id)) return missing();
+	const json = async () => {
+		const body = await readBoundedJson(request, 32_768).catch(() => null);
+		return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : null;
+	};
+	if (!path.length && request.method === "GET") {
+		const answering = currentAnswer(id);
+		return Response.json({ ...shelfState(ref, link)!, ...(answering !== undefined && { answering }) });
+	}
+	if (path.length === 1 && request.method === "POST") {
+		if (path[0] === "ask") {
+			const body = await json();
+			const response = askMaterials(id, link, body);
+			if (response.ok && body?.watch !== true) changed(); // another tab shows the same answer
+			return response;
+		}
+		if (path[0] === "stop") return stopAnswer(id);
+	}
+	return fileRequest(request, id, path, {
+		granted: () => !!find()?.[1].permittedAt,
+		grant: () => changeLink(ref, link.title, entry => { entry.permittedAt ??= new Date().toISOString(); }),
+	}, json);
 }
 
 /** Set or clear one outcome mark. Returns whether anything changed. */
@@ -217,7 +327,11 @@ async function withTotals(index: AtlasIndex | undefined, enrolment: Enrolment, m
 }
 
 export async function coursesState(): Promise<CoursesState> {
-	const { lang, enrolments, outcomes, budgets } = readCourses();
+	const { lang, enrolments, outcomes, budgets, materials } = readCourses();
+	const shelves = Object.fromEntries(Object.entries(materials ?? {}).flatMap(([ref, link]) => {
+		const summary = shelfSummary(link);
+		return summary ? [[ref, summary]] : [];
+	}));
 	const { atlas: loaded, loading, error } = atlasStatus();
 	if (!loaded && !loading && !error) void atlas().catch(() => {});
 	const index = loaded?.index;
@@ -231,6 +345,7 @@ export async function coursesState(): Promise<CoursesState> {
 	return {
 		lang,
 		progress: { enrolments: await Promise.all(enrolments.map(e => withTotals(index, e, outcomes))), outcomes, ...(budgets && { budgets }) },
+		...(Object.keys(shelves).length && { materials: shelves }),
 		source: index ? { label: "course-atlas", counts } : null,
 		error: index ? null : error,
 		loading: !index && (loading || !error),
@@ -280,9 +395,16 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 			const ref = refKey(refOf(i.ref));
 			const entry = atlasStatus().atlas?.index.entries.find(e => e.ref === ref);
 			if (entry && kindLabel(entry.kind)) throw new CoursesError("Programmes and course packages are read-only.");
+			// A page opened before the files were added would delete them without asking.
+			if (i.files !== true && readShelf(readCourses().materials?.[ref]?.id)?.files.length) {
+				changed();
+				throw new CoursesError("This course has files now. Choose Remove from my courses again to see what is deleted.");
+			}
 			unenrol(ref);
 			break;
 		}
+		case "materials": return openShelf(i.ref);
+		case "sessionMaterials": return materialsOfSession(String(i.sessionId ?? "")) ?? {};
 		case "budget": {
 			const ref = refKey(refOf(i.ref));
 			update(p => {
@@ -332,7 +454,7 @@ async function operation(name: string, i: Record<string, unknown>): Promise<unkn
 
 export async function coursesRequest(request: Request, name: string): Promise<Response> {
 	if (name === "state" && request.method === "GET") return Response.json(await coursesState());
-	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|budget|mark|linkSession|settings)$/.test(name))
+	if (request.method !== "POST" || !/^(?:search|course|school|enrol|unenrol|budget|mark|linkSession|materials|sessionMaterials|settings)$/.test(name))
 		return Response.json({ error: "Not found" }, { status: 404 });
 	let body: unknown;
 	try { body = await readBoundedJson(request, 4096); }
@@ -361,12 +483,12 @@ function enrolmentLines(progress: CoursesRecord): string[] {
 	});
 }
 
-function budgetContext(progress: CoursesRecord, chatId: string): string {
+function budgetContext(progress: CoursesRecord, chatId: string, askForMaterials: boolean): string {
 	const link = progress.sessions[chatId];
 	const lines: string[] = [];
 	if (link?.startedForCourse) {
 		const key = link.term ? link.ref + "@" + link.term : link.ref;
-		lines.push(`Session course: ${JSON.stringify(link.title)} ${tag(key)}. ${progress.budgets?.[link.ref]?.hours ? "Budget saved." : "Budget needed."}`);
+		lines.push(`Session course: ${JSON.stringify(link.title)} ${tag(key)}. ${progress.budgets?.[link.ref]?.hours ? "Budget saved." : "Budget needed."}${askForMaterials ? " Materials question needed." : ""}`);
 	}
 	for (const [ref, budget] of Object.entries(progress.budgets ?? {})) {
 		if (!budget.hours) continue;
@@ -514,6 +636,8 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 			const view = await sessionCourse(r);
 			const outcome = view.syllabus?.learning_outcomes?.find(o => o.id === params.outcome);
 			if (view.record.kind !== "course" || !outcome) throw new Error(`${params.outcome} is not an outcome of this syllabus version.`);
+			const link = readCourses().sessions[context.chatId];
+			if (link?.startedForCourse && link.ref !== view.ref) throw new Error(`This session is about ${link.ref}. Record only its outcomes here.`);
 			mark(refWithTerm(r, view.term), outcome.id, params.status, "tutor", context.chatId);
 			changed();
 			const marks = marksFor(view.ref, view.term);
@@ -547,6 +671,11 @@ export function hostedCourseContributions(context: PluginToolContext, reservedTo
 	if (!role) return { instructions: [], tools: [] };
 	const own = tools(context).filter(tool => !reservedToolNames.includes(tool.name));
 	const progress = readCourses();
-	const budget = context.agent === "practice" ? "" : budgetContext(progress, context.chatId);
-	return { instructions: [role + enrolmentText(enrolmentLines(progress)) + budget], tools: own };
+	const budget = context.agent === "practice" ? ""
+		: budgetContext(progress, context.chatId, context.agent === "prober" && materialsQuestion(progress, context.chatId));
+	const materials = sessionShelf(context.chatId);
+	return {
+		instructions: [role + enrolmentText(enrolmentLines(progress)) + budget, ...(materials ? [materials.instructions] : [])],
+		tools: [...own, ...materials?.tools ?? []],
+	};
 }

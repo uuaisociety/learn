@@ -1,4 +1,5 @@
 import { studentStringify } from "../../lib/hosted-presentation.ts";
+import { sessionShelf } from "../hosted/courses.ts";
 import { hostedGuidance } from "../hosted/guidance.ts";
 import { metric } from "../hosted/policy.ts";
 import { currentUid, runDetached, tenantState } from "../hosted/tenant.ts";
@@ -297,7 +298,8 @@ export function createSideChatService(deps: SideChatDeps): SideChatService {
 			let settledThread: SideChatThread | undefined;
 			let nativePublished = false;
 			try {
-				const result = await streamSideAnswer({ engine, instructions, turns, signal: run.controller.signal, chatId, runId: run.answerId, runAcp: deps.runAcp,
+				const materials = process.env.UUAIS_HOSTED === "1" ? sessionShelf(chatId) : null;
+				const result = await streamSideAnswer({ engine, instructions: materials ? instructions + "\n\n" + materials.instructions : instructions, turns, materials: materials?.shelf, signal: run.controller.signal, chatId, runId: run.answerId, runAcp: deps.runAcp,
 					...(native ? { nativeThread: {
 						messages: thread.messages, answerId: run.answerId,
 						options: { chatId: nativeKey, resumeOwner: nativeOwner, resume: reference,

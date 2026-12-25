@@ -218,7 +218,7 @@ test("drives every step on the real components, with no AI call and no student w
 			input.dispatchEvent(new window.Event("change", { bubbles: true }));
 		});
 		await t.until("the ready file", () => !!t.doc.querySelector('[data-testid="upload-ready"]'));
-		assert.match(t.text(), /notes\.md.*Read and ready\. The original file has been deleted\./);
+		assert.match(t.text(), /notes\.md.*Read and ready\. We don't keep the original file\./);
 		await t.until("the step marked done", () => t.doc.querySelector('[data-testid="tour-coach"] [aria-live="polite"]')?.textContent === "Done.");
 
 		// 9. Expiry and Keep live on the sidebar row: the session list shows the

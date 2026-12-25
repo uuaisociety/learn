@@ -1,13 +1,10 @@
+import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { MAX_SCAN_PAGES, type PdfSummary } from "../../lib/hosted-upload.ts";
-import { renderOpenPdfPage } from "../agent/subagents/headless.ts";
-import { documentToMarkdown } from "../agent/subagents/pdf-markdown.ts";
-import { openPdfBytes } from "../agent/subagents/pdf-ops.ts";
-import { learnerImageFromBytes } from "../agent/tools/learner-image.ts";
 import type { ImageSnapshot } from "../core/contracts.ts";
-import { drawsFigure } from "./pdf-figure.ts";
 
 export type HostedPage =
-	| { number: number; kind: "text"; markdown: string; figure: boolean }
+	| { number: number; kind: "text"; markdown: string; figure: boolean; image?: ImageSnapshot }
 	| { number: number; kind: "scan"; image: ImageSnapshot }
 	| { number: number; kind: "transcribed"; markdown: string }
 	| { number: number; kind: "empty" | "omitted" };
@@ -32,52 +29,83 @@ export function pageMarkdown(pages: HostedPage[], skip = false) {
 	}).join("\n\n");
 }
 
-type Conversion = { kind: "converted"; pages: HostedPage[]; summary: PdfSummary }
+export type Conversion = { kind: "converted"; pages: HostedPage[]; summary: PdfSummary }
 	| { kind: "password" | "damaged" | "blank" | "too-long" };
+/** Pictures to keep: of pages without text, and of text pages with a figure. */
+export interface Keep { scans: number; figures: number }
+const ATTACHMENT: Keep = { scans: MAX_SCAN_PAGES, figures: 0 };
 
-export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal): Promise<Conversion> {
-	let opened: Awaited<ReturnType<typeof openPdfBytes>> | undefined;
+/** Three files at once for the whole server, each in a thread of its own. A
+ * thread is stopped for good when its file takes too long or too much memory. */
+const LANES = 3;
+const pool = (globalThis as typeof globalThis & { __uuaisPdf?: { idle: { worker: Worker; forget: () => void }[]; active: number; waiting: (() => void)[] } }).__uuaisPdf ??= { idle: [], active: 0, waiting: [] };
+
+function startWorker() {
+	// A path, not a URL import: Next must not bundle it. The hosted image has the sources.
+	return new Worker(path.join(process.cwd(), "src/hosted/pdf-worker.ts"), { resourceLimits: { maxOldGenerationSizeMb: 512 } });
+}
+/** Keep threads warm for the next file of a batch, but not for long. Only our
+ * own listeners may be removed: Node keeps some of its own on the worker. */
+function park(worker: Worker) {
+	worker.unref();
+	const forget = () => {
+		clearTimeout(timer);
+		worker.off("exit", forget).off("error", forget);
+		pool.idle = pool.idle.filter(entry => entry.worker !== worker);
+	};
+	const timer = setTimeout(() => { forget(); void worker.terminate(); }, 20_000).unref();
+	worker.once("exit", forget).once("error", forget);
+	pool.idle.push({ worker, forget });
+}
+function takeWorker() {
+	const parked = pool.idle.at(-1);
+	if (!parked) return startWorker();
+	parked.forget();
+	parked.worker.ref();
+	return parked.worker;
+}
+
+async function lane(signal: AbortSignal) {
+	while (pool.active >= LANES) {
+		let wake!: () => void, stop!: () => void;
+		await new Promise<void>((resolve, reject) => {
+			wake = resolve;
+			stop = () => reject(signal.reason);
+			pool.waiting.push(wake);
+			signal.addEventListener("abort", stop, { once: true });
+		}).finally(() => {
+			signal.removeEventListener("abort", stop);
+			pool.waiting = pool.waiting.filter(entry => entry !== wake);
+		});
+	}
+	pool.active++;
+}
+
+/** Reads a PDF. The bytes move to the thread, so the caller's array is empty afterwards. */
+export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal, keep = ATTACHMENT): Promise<Conversion> {
+	signal.throwIfAborted();
+	await lane(signal);
 	try {
-		opened = await openPdfBytes(bytes, signal);
-		const { doc } = opened;
-		if (doc.numPages > maxPages) return { kind: "too-long" };
-		const pages: HostedPage[] = [];
-		const scanNumbers: number[] = [];
-		let textPages = 0;
-		for (let number = 1; number <= doc.numPages; number++) {
-			signal.throwIfAborted();
-			const page = await doc.getPage(number);
-			try {
-				const [parsed] = await documentToMarkdown(doc, [number], signal);
-				// A page without text may still hold outlined letters, so any curve counts there.
-				const figure = parsed?.kind === "image-only" || await drawsFigure(page, signal, parsed?.kind === "text" ? undefined : 1);
-				if (parsed?.kind === "text") {
-					textPages++;
-					const markdown = parsed.markdown + (figure ? "\n\n[Figure on this page, not shown]" : "");
-					pages.push({ kind: "text", number, markdown, figure });
-				} else if (!figure) {
-					pages.push({ kind: "empty", number });
-				} else if (scanNumbers.push(number) > MAX_SCAN_PAGES) {
-					pages.push({ kind: "omitted", number });
-				} else {
-					const png = await renderOpenPdfPage(page, { fitLongSide: 1600 }, signal);
-					try {
-						const { data, mimeType, width, height } = await learnerImageFromBytes(png, "upload", signal);
-						pages.push({ kind: "scan", number, image: { data, mimeType, width, height } });
-					} finally { png.fill(0); }
-				}
-			} finally { page.cleanup(); }
-		}
-		const scannedPages = scanNumbers.length;
-		if (!textPages && !scannedPages) return { kind: "blank" };
-		return { kind: "converted", pages, summary: {
-			textPages, scannedPages, scanNumbers, pagesLeftOut: Math.max(0, scannedPages - MAX_SCAN_PAGES),
-		} };
-	} catch (error) {
-		if (error instanceof Error && error.name === "PasswordException") return { kind: "password" };
-		return { kind: "damaged" };
+		signal.throwIfAborted(); // while it waited
+		const worker = takeWorker();
+		const own = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
+		return await new Promise<Conversion>((resolve, reject) => {
+			const settle = () => {
+				signal.removeEventListener("abort", stop);
+				worker.off("error", crashed).off("exit", crashed).off("message", done);
+			};
+			// A thread that is going away may still report why. Nobody needs to hear it.
+			// The lane is free only when its memory is.
+			const end = () => { settle(); worker.on("error", () => {}); return worker.terminate().catch(() => {}); };
+			const stop = () => { void end().then(() => reject(signal.reason)); };
+			const crashed = () => { void end().then(() => resolve({ kind: "damaged" })); };
+			const done = (result: Conversion) => { settle(); park(worker); resolve(result); };
+			signal.addEventListener("abort", stop, { once: true });
+			worker.once("error", crashed).once("exit", crashed).once("message", done);
+			worker.postMessage({ bytes: own, maxPages, keep }, [own.buffer as ArrayBuffer]);
+		});
 	} finally {
-		await opened?.task.destroy().catch(() => {});
-		signal.throwIfAborted();
+		pool.active--;
+		pool.waiting.shift()?.();
 	}
 }
