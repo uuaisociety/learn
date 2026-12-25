@@ -1,9 +1,10 @@
 import { MAX_SCAN_PAGES, type PdfSummary } from "../../lib/hosted-upload.ts";
 import { renderOpenPdfPage } from "../agent/subagents/headless.ts";
-import { documentToMarkdown, drawsImage } from "../agent/subagents/pdf-markdown.ts";
+import { documentToMarkdown } from "../agent/subagents/pdf-markdown.ts";
 import { openPdfBytes } from "../agent/subagents/pdf-ops.ts";
 import { learnerImageFromBytes } from "../agent/tools/learner-image.ts";
 import type { ImageSnapshot } from "../core/contracts.ts";
+import { drawsFigure } from "./pdf-figure.ts";
 
 export type HostedPage =
 	| { number: number; kind: "text"; markdown: string; figure: boolean }
@@ -48,7 +49,8 @@ export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: Abo
 			const page = await doc.getPage(number);
 			try {
 				const [parsed] = await documentToMarkdown(doc, [number], signal);
-				const figure = parsed?.kind === "image-only" || await drawsImage(page, signal, true);
+				// A page without text may still hold outlined letters, so any curve counts there.
+				const figure = parsed?.kind === "image-only" || await drawsFigure(page, signal, parsed?.kind === "text" ? undefined : 1);
 				if (parsed?.kind === "text") {
 					textPages++;
 					const markdown = parsed.markdown + (figure ? "\n\n[Figure on this page, not shown]" : "");

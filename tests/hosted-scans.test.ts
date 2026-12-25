@@ -83,9 +83,9 @@ const runs = [{ text: "Example", x: 45, y: 120 }];
 
 test("mixed PDF waits, exports sealed scans, marks raster and vector figures, and skips only scans", () => alice.run(async () => {
 	const chat = chatStore.createChat("Mixed").id;
-	const pdf = tinyPdf([{ runs, image: true }, { image: "inline" }, {}, { runs, rects: [
-		{ x: 20, y: 40, width: 50, height: 10, rgb: [0, 0, 0] },
-	] }, { runs }]);
+	const bar = (x: number) => ({ x, y: 40, width: 30, height: 40, rgb: [0, 0, 0] as [number, number, number] });
+	const rule = { x: 20, y: 90, width: 50, height: 1, rgb: [0, 0, 0] as [number, number, number] };
+	const pdf = tinyPdf([{ runs, image: true }, { image: "inline" }, {}, { runs, rects: [20, 60, 100, 140].map(bar) }, { runs, rects: [rule] }]);
 	const response = await upload(chat, pdf);
 	assert.equal(response.status, 201);
 	const body = await response.json();
@@ -118,6 +118,7 @@ test("mixed PDF waits, exports sealed scans, marks raster and vector figures, an
 	assert.equal(saved.reading, undefined);
 	assert.equal(saved.pages, 3);
 	assert.equal(saved.markdown?.match(/\[Figure on this page, not shown\]/g)?.length, 2);
+	assert.match(saved.markdown!, /Page 4 ---[^]*Figure on this page[^]*Page 5 ---/);
 	assert.match(attach(chat, id)!.text, /Page 1 ---.*Page 4 ---.*Page 5 ---/);
 	assert.doesNotMatch(attach(chat, id)!.text, /Page 2|Page 3/);
 	assert.equal(calls.length, 0);
