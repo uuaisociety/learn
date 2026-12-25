@@ -164,9 +164,9 @@ test("a hosted row in its last week says so in words and is marked for the orang
 	assert.doesNotMatch(kept, /data-expiring|Deletes in/);
 });
 
-const { groupSessions, rowMeta } = await import("../components/hosted/session-list.tsx");
+const { groupSessions, MaterialRow, rowMeta } = await import("../components/hosted/session-list.tsx");
 const { PhoneBar } = await import("../components/hosted/phone-bar.tsx");
-const { UsageMeter } = await import("../components/hosted/sidebar-tools.tsx");
+const { UsageMeter, worthShowing } = await import("../components/hosted/sidebar-tools.tsx");
 const sample = {
 	id: "active", title: "Calculus", updatedAt: "2026-12-08T12:00Z", createdAt: "2026-12-01T12:00Z",
 	kind: "teach", phase: "teach", messageCount: 2, compacting: false, pendingProblem: false, busy: false, pendingQuestion: false,
@@ -199,10 +199,55 @@ test("the desk bar continues the waiting topic and allowance shows the period's 
 	const html = renderToStaticMarkup(<PhoneBar sessions={[{ ...sample, updatedAt: new Date().toISOString() }]} />);
 	assert.match(html, /href="\/chat\/active".*Continue Limits.*Start something new/);
 	assert.equal(renderToStaticMarkup(<PhoneBar sessions={[]} />), "");
+	const shown = (remainingUsd: number | null, limitUsd: number | null = .25) => worthShowing(usageOf(200, { limitUsd, remainingUsd }));
+	assert.deepEqual([shown(.25), shown(.125), shown(.12), shown(0), shown(null, null)], [false, false, true, true, false]);
+	assert.equal(worthShowing(usageOf(502, {})), false);
 	const meter = renderToStaticMarkup(<UsageMeter usage={usageOf(200, { limitUsd: .25, remainingUsd: .19 })} />);
 	assert.match(meter, /AI allowance · 24%/);
 	assert.doesNotMatch(meter, /\$/);
 	assert.match(meter, /width:24%/);
+});
+
+test("a course's files are named by the course, with its code, the count and unread files", () => {
+	const row = (files: number, unread?: number) => renderToStaticMarkup(<MaterialRow code="1TD184" shelf={{ title: "Optimisation", files, summary: "", unread }} open={() => {}} />).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+	assert.equal(row(11), "|Optimisation|1TD184|11 files|");
+	assert.equal(row(11, 2), "|Optimisation|1TD184|11 files|2 not fully read|");
+	assert.equal(row(1, 1), "|Optimisation|1TD184|1 file|text not read|");
+});
+
+test("only accounts the gateway names see the model picker, and a refused change is undone", async () => {
+	const { ModelPicker } = await import("../components/hosted/model-picker.tsx");
+	const models = [{ key: "luna", name: "GPT-6 Luna", effort: "high" }, { key: "haiku", name: "Claude Haiku 5.5", effort: "high" }];
+	const sent: unknown[] = [];
+	let answer: object = {}, ok = true;
+	const fetch = (async (_url: string, init?: RequestInit) => {
+		if (init?.method !== "PUT") return Response.json(answer);
+		sent.push(JSON.parse(String(init.body)));
+		return Response.json({}, { status: ok ? 200 : 500 });
+	}) as typeof globalThis.fetch;
+	const mount = () => mountPluginChrome({ activate() {} }, <ModelPicker />, { fetch });
+	let fixture = await mount();
+	try {
+		await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+		assert.equal(fixture.document.querySelector("select"), null);
+		await fixture.close();
+		answer = { model: null, models };
+		fixture = await mount();
+		await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+		const select = fixture.document.querySelector("select")!;
+		assert.deepEqual([...select.options].map(option => option.textContent), ["Same as students", "GPT-6 Luna (high)", "Claude Haiku 5.5 (high)"]);
+		const choose = (value: string) => act(async () => {
+			Object.defineProperty(select, "value", { configurable: true, writable: true, value });
+			select.dispatchEvent(new (fixture.document.defaultView as unknown as typeof globalThis).Event("change", { bubbles: true }));
+			await new Promise(resolve => setTimeout(resolve, 20));
+		});
+		await choose("luna");
+		assert.match(fixture.document.body.textContent!, /Used from the next reply/);
+		ok = false;
+		await choose("");
+		assert.match(fixture.document.body.textContent!, /Couldn.t change the model/);
+		assert.deepEqual(sent, [{ model: "luna" }, { model: null }]);
+	} finally { await fixture.close(); }
 });
 
 test("the allowance distinguishes no use, a little use, nearly all and all of it, in both views", () => {

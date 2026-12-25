@@ -12,7 +12,9 @@ html.uuais .uuais-materials {
 
 	&[data-has] { grid-template-columns: minmax(0, 1fr) clamp(300px, 32cqw, 372px); }
 	& .mat-talk { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-	& .mat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 28px 26px 18px; scrollbar-width: thin; }
+	/* Both panes hold their own hidden labels, or a long list stretches the whole page. */
+	& .mat-scroll, & .mat-files { position: relative; min-height: 0; }
+	& .mat-scroll { flex: 1; overflow-y: auto; padding: 28px 26px 18px; scrollbar-width: thin; }
 	& .mat-scroll > * { max-width: 680px; margin-inline: auto; }
 	& .mat-files { overflow-y: auto; border-left: 1px solid var(--border); padding: 20px 20px 28px; scrollbar-width: thin; }
 	& .mat-tabs { display: none; }
@@ -95,6 +97,10 @@ html.uuais :is(.uuais-materials, .mat-dialog, .mat-view, .mat-card) {
 	& .mat-meta select:hover { background: var(--accent); }
 	& .mat-meta option { background: var(--card); color: var(--foreground); }
 	& .mat-file .mat-note { font-size: 13px; margin-top: 2px; }
+	& .mat-unread { margin-top: 6px; font-size: 13.5px; }
+	& .mat-unread:is(p), & .mat-unread > p:first-child { display: flex; align-items: flex-start; gap: 6px; color: var(--foreground); font-weight: 550; }
+	& .mat-unread svg { width: 15px; height: 15px; margin-top: 2px; color: var(--warning); }
+	& .mat-unread[data-waiting] svg { color: var(--muted-foreground); }
 	& .mat-keep { font-size: 13px; margin-top: 14px; }
 	& .mat-bar { height: 3px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 8px; }
 	& .mat-bar i { display: block; height: 100%; width: 35%; background: var(--foreground); }

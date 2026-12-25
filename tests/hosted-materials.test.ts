@@ -125,7 +125,9 @@ test("permission, storage, editing and what the tutor is told", () => users.alic
 	assert.equal(state.permitted, true);
 	assert.deepEqual(state.files.map(file => file.id), ["f1", "f2"]);
 	const course = await (await student(json("GET"), "/api/hosted/courses/state")).json();
-	assert.deepEqual(course.materials, { [REF]: { files: 2, summary: "1 old exam, 1 set of lecture notes" } });
+	assert.deepEqual(course.materials, { [REF]: { title: course.materials[REF].title, files: 2, summary: "1 old exam, 1 set of lecture notes" } });
+
+	assert.match(course.materials[REF].title, /\p{L}/u);
 
 	const page = await (await shelf(id, "/files/f1/pages/2")).json();
 	assert.match(page.image, /^data:image\/(?:png|jpeg);base64,/);

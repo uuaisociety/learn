@@ -5,6 +5,7 @@ import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { constants, zstdCompressSync, zstdDecompressSync } from "node:zlib";
 import { failureInfo, storageFailure } from "./errors.ts";
 import { validUid } from "./auth.ts";
 import { open, seal } from "./crypto.ts";
@@ -273,9 +274,26 @@ export function read<T>(kind: Kind, id: string, database?: DatabaseSync): T | nu
 	} finally { key.fill(0); }
 }
 
+// Sealed bytes look random and no longer compress, so make a record smaller
+// before sealing it. JSON never starts with the first byte of a zstd frame, so
+// records written before this need no marker and stay readable.
+const ZSTD = 0x28;
+const SMALL = 256;
+function pack(clear: Buffer) {
+	if (clear.length < SMALL) return clear;
+	const packed = zstdCompressSync(clear, { params: { [constants.ZSTD_c_compressionLevel]: 3 } });
+	if (packed.length < clear.length) return packed;
+	packed.fill(0);
+	return clear;
+}
+
 function decode<T>(key: Buffer, aad: string, content: Uint8Array): T {
-	const clear = open(key, aad, content);
-	try { return JSON.parse(clear.toString("utf8")) as T; } finally { clear.fill(0); }
+	const packed = open(key, aad, content);
+	let clear = packed;
+	try {
+		if (packed[0] === ZSTD) clear = zstdDecompressSync(packed);
+		return JSON.parse(clear.toString("utf8")) as T;
+	} finally { clear.fill(0); packed.fill(0); }
 }
 
 // Cache only sealed, record-derived fields on the live SQLite handle. A hit
@@ -340,8 +358,9 @@ export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions
 	const key = keyFor(database, family, keyId, (family !== "session" && family !== "shelf") || ((kind === "chat" || kind === "shelf") && !!opts.create));
 	try {
 		const clear = Buffer.from(JSON.stringify(value));
+		const packed = pack(clear);
 		try {
-			const content = seal(key, unlocked().uid + "|records|" + recordId + "|content", clear);
+			const content = seal(key, unlocked().uid + "|records|" + recordId + "|content", packed);
 			database.prepare(`INSERT INTO records(id,kind,key_kind,key_id,content,size_bytes,updated_at,last_activity_at)
 				VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
 				content=excluded.content, size_bytes=excluded.size_bytes, updated_at=excluded.updated_at,
@@ -350,7 +369,7 @@ export function write(kind: Kind, id: string, value: unknown, opts: WriteOptions
 			if (kind === "upload") {
 				database.prepare("UPDATE records SET last_activity_at=? WHERE kind='chat' AND key_id=?").run(Date.now(), keyId);
 			}
-		} finally { clear.fill(0); }
+		} finally { clear.fill(0); packed.fill(0); }
 	} finally { key.fill(0); }
 }
 

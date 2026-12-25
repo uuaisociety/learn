@@ -58,6 +58,8 @@ const PERIOD: Record<string, string> = { daily: "today", weekly: "this week", mo
 export const percent = (share: number) => share <= 0 ? "0%" : share < 0.01 ? "<1%" : share < 1 ? `${Math.min(99, Math.round(share * 100))}%` : "100%";
 const when = (d: Date) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 const LOW = 0.85;
+/** The sidebar keeps quiet until less than half the allowance is left. Settings always shows it. */
+export const worthShowing = (usage: Usage) => (usedShare(usage) ?? 0) > 0.5;
 
 export async function readUsage(signal?: AbortSignal): Promise<Usage> {
 	try {
@@ -98,6 +100,7 @@ export function UsageButton() {
 		return () => { document.removeEventListener("visibilitychange", onVisible); pending.current?.abort(); };
 	}, [load]);
 
+	if (!open && !(usage && worthShowing(usage))) return null;
 	return <>
 		<button ref={anchor} type="button" data-testid="usage-button" aria-expanded={open} aria-haspopup="dialog"
 			onClick={() => { if (!open) load(); setOpen(!open); }}
@@ -111,12 +114,28 @@ export function UsageButton() {
 	</>;
 }
 
-export function UsagePanel({ usage, now = new Date() }: { usage: Usage | null; now?: Date }) {
+/** Settings → Account: always there, whatever is left. */
+export function UsageSetting() {
+	const [usage, setUsage] = useState<Usage | null>(null);
+	useEffect(() => {
+		const controller = new AbortController();
+		readUsage(controller.signal).then(next => { if (!controller.signal.aborted) setUsage(next); }, () => {});
+		return () => controller.abort();
+	}, []);
+	return <UsagePanel usage={usage} plain />;
+}
+
+export function UsagePanel({ usage, now = new Date(), plain = false }: { usage: Usage | null; now?: Date; plain?: boolean }) {
 	const title = useId();
-	const shell = (body: React.ReactNode) => <section role="dialog" aria-labelledby={title} className={PANEL}>
-		<h2 id={title} className={EYEBROW}>AI allowance</h2>
-		{body}
-	</section>;
+	const shell = (body: React.ReactNode) => plain
+		? <section aria-labelledby={title} data-testid="account-usage" className="flex flex-col gap-2 pb-2">
+			<h3 id={title} className="m-0 text-sm text-foreground">AI allowance</h3>
+			{body}
+		</section>
+		: <section role="dialog" aria-labelledby={title} className={PANEL}>
+			<h2 id={title} className={EYEBROW}>AI allowance</h2>
+			{body}
+		</section>;
 	if (!usage) return shell(<p className="m-0 text-sm text-muted-foreground" role="status">Loading…</p>);
 	if (usage.kind === "locked") return shell(<>
 		<p className="m-0 text-sm">Unlock your account to see your allowance.</p>

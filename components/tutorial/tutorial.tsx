@@ -301,11 +301,16 @@ function CoachCard({ step, done, handover, onBack, onNext, onSkip }: {
 
 type Box = { top: number; left: number; width: number; height: number };
 
+/** A question folds into a bar while the student reads further up. Its form
+ *  stays in the page, hidden and out of place, so it must not be ringed. */
+const folded = (element: Element) => getComputedStyle(element).visibility === "hidden";
+const FOLDED_BAR = '[data-testid="question-dock-bar"], [data-testid="practice-dock-bar"]';
+
 /** Where the element sits on screen; null when it is missing or out of view
  *  (a closed sidebar, a scene that hasn't drawn it yet). */
 function boxOf(selector: string): Box | null {
 	const element = document.querySelector(selector);
-	if (!element) return null;
+	if (!element || folded(element)) return null;
 	const r = element.getBoundingClientRect();
 	if (r.width < 2 || r.height < 2 || r.right <= 0 || r.bottom <= 0 || r.left >= window.innerWidth || r.top >= window.innerHeight) return null;
 	if (element.closest('[aria-hidden="true"], [inert]')) return null;
@@ -329,9 +334,13 @@ function Spotlight({ selector }: { selector: string | null }) {
 		const measure = () => {
 			if (!scrolled) {
 				const element = document.querySelector(selector);
-				if (element) { scrolled = true; element.scrollIntoView?.({ block: "nearest", behavior: tier === "lite" || reducedMotion() ? "auto" : "smooth" }); }
+				if (element && folded(element)) {
+					// The step is about this question: open it, as the student would.
+					scrolled = true;
+					document.querySelector<HTMLElement>(FOLDED_BAR)?.click();
+				} else if (element) { scrolled = true; element.scrollIntoView?.({ block: "nearest", behavior: tier === "lite" || reducedMotion() ? "auto" : "smooth" }); }
 			}
-			const next = boxOf(selector);
+			const next = boxOf(selector) ?? (document.querySelector(selector) && boxOf(FOLDED_BAR));
 			setBox(old => old && next && old.top === next.top && old.left === next.left && old.width === next.width && old.height === next.height ? old : next);
 		};
 		measure();

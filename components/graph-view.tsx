@@ -118,6 +118,7 @@ import {
 	toOffSliderPosition,
 	toSliderPosition,
 } from "@/src/core";
+import { plainMath } from "@/lib/plain-math";
 
 /** The uniform node look (no state classes — canvas wants hex, not oklch):
  *  the accent color, until the state model lands. */
@@ -906,6 +907,7 @@ export function GraphEmptyState() {
 	);
 }
 
+const shownMath = process.env.LH_HOSTED === "1" ? plainMath : (text: string) => text;
 export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "statement">) {
 	return (
 		<>
@@ -913,13 +915,13 @@ export function NodeCardText({ name, statement }: Pick<GraphNode, "name" | "stat
 				mode="static"
 				className={`${NODE_CARD_TYPE} font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.375]`}
 			>
-				{name}
+				{shownMath(name)}
 			</ToolContentResponse>
 			<ToolContentResponse
 				mode="static"
 				className={`${NODE_CARD_TYPE} mt-1 text-muted-foreground [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.625]`}
 			>
-				{statement}
+				{shownMath(statement)}
 			</ToolContentResponse>
 		</>
 	);

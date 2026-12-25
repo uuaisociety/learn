@@ -60,6 +60,15 @@ export function StudyNav({ go, expanded, search, filtered }: {
 	</nav>;
 }
 
+export function MaterialRow({ code, shelf: { title, files, unread }, open }: { code: string; shelf: ShelfSummary; open: () => void }) {
+	return <button type="button" onClick={open} title={`Files in ${title}`}>
+		<FolderOpenIcon aria-hidden />
+		<span className="study-course">{title}</span>
+		<span className="study-meta"><span className="study-code">{code}</span><span>{files} {files === 1 ? "file" : "files"}</span>
+			{!!unread && <span className="text-warning">{unread === files ? "text not read" : `${unread} not fully read`}</span>}</span>
+	</button>;
+}
+
 /** The courses that have files, first in the list. */
 export function MaterialRows({ go }: { go: (path: string) => void }) {
 	const [shelves, setShelves] = useState<Record<string, ShelfSummary>>({});
@@ -73,9 +82,8 @@ export function MaterialRows({ go }: { go: (path: string) => void }) {
 	useServerResync(load);
 	const rows = Object.entries(shelves);
 	if (!rows.length) return null;
-	return <ul className="study-materials">{rows.map(([ref, { files }]) => <li key={ref}>
-		<button type="button" onClick={() => openMaterials(ref, go)}><FolderOpenIcon aria-hidden />Course materials
-			<span className="study-code">{ref.split("/").at(-1)}</span><span>{files} {files === 1 ? "file" : "files"}</span></button>
+	return <ul className="study-materials" aria-label="Course materials">{rows.map(([ref, shelf]) => <li key={ref}>
+		<MaterialRow code={ref.split("/").at(-1)!} shelf={shelf} open={() => openMaterials(ref, go)} />
 	</li>)}</ul>;
 }
 

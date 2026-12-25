@@ -1093,7 +1093,7 @@ function QuestionDockForm({
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : hosted ? "Your thinking (optional)" : "YOUR THINKING"}
+						{qd.mode === "text" ? "Your answer" : hosted ? "Your thinking (recommended)" : "YOUR THINKING"}
 					</div>
 					<LearnerImageStrip clipboard={clipboard} />
 					{qd.mode === "text" ? (
@@ -1155,7 +1155,7 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder={compactThinking ? "Your thinking (optional)" : "Why this answer? Whatever comes to mind."}
+							placeholder={compactThinking ? "Your thinking (recommended)" : "Why this answer? Whatever comes to mind."}
 							className={cn(
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,

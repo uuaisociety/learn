@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import {
-	guessType, isMaterialType, materialCounts, MAX_MATERIAL_FILES, MAX_NAME, usable,
+	guessType, isMaterialType, materialCounts, MAX_MATERIAL_FILES, MAX_NAME, unreadPages, usable,
 	type MaterialFile, type MaterialMessage, type MaterialPageView, type MaterialType, type SessionMaterials, type ShelfState, type ShelfSummary,
 } from "../../lib/hosted-materials.ts";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
@@ -76,10 +76,12 @@ function deletionDate(id: string) {
 }
 
 export function shelfSummary(link: ShelfLink): ShelfSummary | undefined {
-	const files = readShelf(link.id)?.files.filter(usable);
-	if (!files?.length) return;
+	const all = readShelf(link.id)?.files ?? [];
+	if (!all.length) return;
+	const files = all.filter(usable);
+	const unread = all.filter(file => unreadPages(file)).length;
 	const deletesAt = deletionDate(link.id!);
-	return { files: files.length, summary: materialCounts(files), ...(deletesAt && { deletesAt }) };
+	return { title: link.title, files: all.length, summary: materialCounts(files), ...(unread && { unread }), ...(deletesAt && { deletesAt }) };
 }
 export function sessionMaterials(ref: string, link: ShelfLink): SessionMaterials {
 	return { ref, code: link.code, title: link.title, shelf: link.id ?? null,
@@ -345,6 +347,7 @@ async function runScans(id: string, file: string, signal: AbortSignal) {
 					if (!entry?.scans || !current) return null;
 					current.pages[number! - 1] = { ...current.pages[number! - 1]!, text, scan: "read" };
 					entry.scans.read++;
+					if (!text.trim()) entry.scans.blank = (entry.scans.blank ?? 0) + 1;
 					if (entry.scans.read >= entry.scans.readable) entry.scans.state = "read";
 					// The name said nothing, so let the first page we could read decide.
 					if (number === 1 && entry.type === "other") entry.type = guessType(entry.name, text);

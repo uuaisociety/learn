@@ -3,6 +3,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
+import { plainMath } from "@/lib/plain-math";
 import { prefersLiteMotion } from "./boot/paint";
 import { pickRecall, type RecallItem } from "./recall-pick";
 import { studentGraph } from "./student-graph";
@@ -191,12 +192,12 @@ export function RecallBody({ item, revealed, onReveal, rate, desk = false }: {
 	return (
 		<>
 			<ToolContentResponse mode="static" className={`${CARD_TYPE} mt-1 font-medium [--lh-prose-size:var(--text-sm)] [--lh-prose-leading:1.4]`}>
-				{item.cue}
+				{plainMath(item.cue)}
 			</ToolContentResponse>
 			<div id={answerId} className="uuais-recall-answer grid" data-open={revealed || undefined} aria-hidden={!revealed} inert={!revealed}>
 				<div className="min-h-0 overflow-hidden">
 					<ToolContentResponse mode="static" className={`${CARD_TYPE} pt-2 text-foreground/75 [--lh-prose-size:var(--text-xs)] [--lh-prose-leading:1.6]`}>
-						{item.answer}
+						{plainMath(item.answer)}
 					</ToolContentResponse>
 				</div>
 			</div>

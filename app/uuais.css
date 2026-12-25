@@ -149,7 +149,8 @@ html.uuais .lh-prose :where(h1, h2, h3, h4, h5, h6, [data-lh-md-heading]) {
 html.uuais .lh-prose :where([data-streamdown="heading-1"], [data-streamdown="heading-2"]) { letter-spacing: -0.028em; }
 
 /* Long reading: keep a comfortable measure inside the full-width column. */
-html.uuais .lh-prose { text-wrap: pretty; }
+/* Not in the one-line question preview: this also resets its nowrap. */
+html.uuais .lh-prose:not([data-question-preview] *) { text-wrap: pretty; }
 html.uuais .lh-prose :where(strong, b) { font-weight: 600; }
 
 /* KaTeX: Computer Modern sits large beside a sans with a modest x-height.
@@ -373,12 +374,17 @@ html.uuais {
 	& .study-writing { margin-right: 5px; }
 	& .study-writing i { width: 4px; height: 4px; margin-right: 2px; }
 	& .study-materials { padding: 4px 12px 0; }
-	& .study-materials button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; width: 100%; min-height: 36px; padding: 5px 7px; border-radius: var(--radius-md); font: 550 13px/1.3 var(--font-ui); text-align: left; cursor: pointer; }
+	& .study-materials button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0 7px; width: 100%; min-height: 36px; padding: 5px 7px; border-radius: var(--radius-md); font: 550 13px/1.3 var(--font-ui); text-align: left; cursor: pointer; }
 	& .study-materials button:hover { background: var(--accent); }
 	& .study-materials button:focus-visible { outline: 2px solid var(--foreground); outline-offset: -2px; }
 	& .study-materials svg { width: 15px; height: 15px; color: var(--muted-foreground); }
-	& .study-materials .study-code { margin-left: auto; }
-	& .study-materials .study-code + span { font: 450 12px/1.45 var(--font-ui); color: var(--muted-foreground); }
+	& .study-course { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	& .study-materials .study-meta { grid-column: 2; margin-top: 2px; }
+	& .study-model { padding: 4px 8px 8px; font: 500 13px/1.3 var(--font-ui); }
+	& .study-model label { color: var(--muted-foreground); }
+	& .study-model select { display: block; width: 100%; height: 32px; margin-top: 4px; padding: 0 6px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); color: var(--foreground); cursor: pointer; }
+	& .study-model p { font-size: 12px; color: var(--muted-foreground); }
+	& .study-model p:not(:empty) { margin-top: 4px; }
 	& .study-footer { border-top: 1px solid var(--border); padding-top: 8px; }
 	& .study-footer > div { flex-wrap: wrap; }
 	/* Tour is a link and stretches; buttons shrink to their label. Every footer row fills the width. */
@@ -476,6 +482,11 @@ html.uuais {
 	& .study-kind { display: inline-block; padding: 2px 6px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--muted-foreground); font: 500 12px/1.3 var(--font-ui); text-transform: none; letter-spacing: normal; }
 	& [data-question-part] [role=heading] { --lh-prose-size: 18px; font-weight: 600; letter-spacing: -.015em; }
 	& [data-question-confidence] .uppercase, & [data-testid="thinking-field"] > .uppercase { font: 500 13px/1.3 var(--font-ui); letter-spacing: normal; text-transform: none; }
+	/* Writing down why is where most of the learning happens, so it reads as part of the answer. */
+	& [data-testid="thinking-field"] { border-color: color-mix(in oklab, var(--foreground) 38%, transparent); background: var(--card); }
+	& [data-testid="thinking-field"]:focus-within { border-color: var(--foreground); }
+	& [data-testid="thinking-field"] > .uppercase { font: 600 14px/1.4 var(--font-ui); text-transform: none; letter-spacing: normal; color: var(--foreground); }
+	& [data-compact-thinking] [data-placeholder]::before { color: var(--foreground); font-weight: 550; }
 	& [data-compact-thinking] { display: flex; align-items: center; }
 	& [data-compact-thinking] > .uppercase, & [data-compact-thinking] > div:last-child > span[aria-hidden] { display: none; }
 	& [data-compact-thinking] [role=textbox] { flex: 1; min-height: 40px; font-size: 14px; }

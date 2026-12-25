@@ -19,6 +19,8 @@ export interface MaterialScans {
 	/** How many of them reading would cover: the first MAX_SCAN_PAGES. */
 	readable: number;
 	read: number;
+	/** Pages we read and found no text on. */
+	blank?: number;
 	state: "waiting" | "read" | "skipped";
 }
 
@@ -56,7 +58,11 @@ export interface ShelfState {
 }
 
 /** On the course page and in the sidebar. */
-export interface ShelfSummary { files: number; summary: string; deletesAt?: string }
+export interface ShelfSummary {
+	title: string; files: number; summary: string; deletesAt?: string;
+	/** Files with pages whose text could not be read. */
+	unread?: number;
+}
 
 /** What a lesson knows about its course's materials. */
 export interface SessionMaterials { ref: string; code: string; title: string; shelf: string | null; files: number; permitted: boolean }
@@ -73,6 +79,9 @@ export interface MaterialPageView {
 	unread?: true;
 	leftOut?: true;
 }
+
+/** Pages without text the tutor can search: scans not read yet or without legible text, and pages left out. */
+export const unreadPages = ({ scans, leftOut = 0 }: Pick<MaterialFile, "scans" | "leftOut">) => leftOut + (scans ? scans.total - scans.read + (scans.blank ?? 0) : 0);
 
 /** A file the tutor can open: it has text, or pictures of its pages. */
 export const usable = (file: MaterialFile) => !file.leftOut || file.leftOut < file.pages;

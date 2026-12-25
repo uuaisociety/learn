@@ -405,6 +405,10 @@ export const NOTES_PREAMBLE =
 // Source-agnostic graph/output contracts. Keep these as separate sections so
 // each front door can own its goal and selection criteria without changing the
 // order or wording of either assembled prompt.
+/** Hosted: statements are shown as Markdown on the map and in recall questions. */
+const HOSTED_MATH = "\nIn statements, write every formula, symbol and variable as inline LaTeX between dollar signs: " +
+	"$\\sum_i \\lambda_i g_i(x)$, never Σ_i λ_i g_i(x). Names are plain words, without formulas.";
+
 export const EXTRACTION_CORE = {
 	entailment: `Each chain is premises that JOINTLY entail a conclusion. Entailment is the only link that earns a
 chain — where the real connection is historical or narrative (who argued what, how a debate or
@@ -433,7 +437,7 @@ arguments. The tool's field descriptions carry the details.`,
 } as const;
 
 function composeExtractionInstructions(preamble: string, goal: string, selection: string): string {
-	return `${preamble}\n\n${goal}\n${EXTRACTION_CORE.entailment}\n\n${EXTRACTION_CORE.knowledge}\n\n${selection} ${EXTRACTION_CORE.standalone}\n\n${EXTRACTION_CORE.continuation}\n\n${EXTRACTION_CORE.submission}`;
+	return `${preamble}\n\n${goal}\n${EXTRACTION_CORE.entailment}\n\n${EXTRACTION_CORE.knowledge}${process.env.UUAIS_HOSTED === "1" ? HOSTED_MATH : ""}\n\n${selection} ${EXTRACTION_CORE.standalone}\n\n${EXTRACTION_CORE.continuation}\n\n${EXTRACTION_CORE.submission}`;
 }
 
 // Each front door owns its goal and selection wording independently of the

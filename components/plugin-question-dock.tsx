@@ -159,12 +159,12 @@ export function PluginQuestionDockContent({ viewReader, widthPreference, snapsho
 				<div data-compact-thinking={process.env.LH_HOSTED === "1" && snapshot.showThinking && !draft.thinking && draft.answer.status !== "ready" || undefined} data-testid={snapshot.showThinking ? "thinking-field" : undefined}
 					className={snapshot.showThinking ? "rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50" : undefined}>
 					{snapshot.showThinking && <>
-						<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Your thinking</div>
+						<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">{process.env.LH_HOSTED === "1" ? "Your thinking (recommended)" : "Your thinking"}</div>
 						<PathInput ref={thinking} value={draft.thinking} onValueChange={value => { draft.thinking = value; render(); }} onKeyDown={event => {
 							if (composingQuestionKey(event) || pluginQuestionKeySuppressed(event)) return;
 							if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 							if (event.key === "Enter" && !event.altKey && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); void submit(); }
-						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={process.env.LH_HOSTED === "1" ? "Your thinking (optional)" : "Your thinking"} />
+						}} className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70" placeholder={process.env.LH_HOSTED === "1" ? "Your thinking (recommended)" : "Your thinking"} />
 					</>}
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">↵ submits · ⇧↵ newline</span>

@@ -165,10 +165,24 @@ test("Add files now opens the materials in the lesson, and the answer waits unti
 	} finally { await fixture.close(); }
 });
 
+test("a file says plainly when its text could not be read", async () => {
+	const { textNote } = await import("../components/hosted/materials.tsx");
+	const scans = (total: number, read: number, state: "waiting" | "read" | "skipped", more = {}) => ({ scans: { total, readable: Math.min(total, 40), read, state, ...more } });
+	const note = (more: Partial<MaterialFile>) => { const n = textNote(file("f1", "a.pdf", more)); return n && [n.title, ...n.details].join(" | "); };
+	assert.equal(note({}), null);
+	assert.equal(note(scans(4, 4, "read")), null);
+	assert.equal(note(scans(4, 0, "waiting")), "Text not read yet | They are photos or scans.");
+	assert.equal(note({ pages: 1, ...scans(1, 0, "waiting") }), "Text not read yet | It is a photo or scan.");
+	assert.equal(note(scans(4, 0, "skipped")), "Text was not read | Your tutor can look at the file as pictures, but can't search it.");
+	assert.equal(note(scans(1, 1, "read", { blank: 1 })), "Text on 1 of 4 pages could not be read | Your tutor can look at 1 page as a picture, but can't search it.");
+	assert.equal(note({ pages: 50, ...scans(42, 40, "read"), leftOut: 3 }), "Text on 5 of 50 pages could not be read | Your tutor can look at 2 pages as pictures, but can't search them. | 3 pages left out, so your tutor can't see them. Split the PDF to add them.");
+	assert.equal(note({ leftOut: 4 }), "Text could not be read | 4 pages left out, so your tutor can't see them. Split the PDF to add them.");
+});
+
 test("the course card counts files and warns before they are deleted", async () => {
 	const { renderToStaticMarkup } = await import("react-dom/server");
 	assert.match(renderToStaticMarkup(<MaterialsCard open={() => {}} />), /Add an old exam.*Add materials/s);
-	assert.match(renderToStaticMarkup(<MaterialsCard summary={{ files: 2, summary: "2 old exams", deletesAt: "2027-07-14T10:00:00Z" }} open={() => {}} />),
+	assert.match(renderToStaticMarkup(<MaterialsCard summary={{ title: "Calculus", files: 2, summary: "2 old exams", deletesAt: "2027-07-14T10:00:00Z" }} open={() => {}} />),
 		/2 old exams\. Your tutor uses them in this course\..*Deleted on 14 July unless you study this course before then/s);
 	const subject = { ref: "se/uu/1MA013", term: null, code: "1MA013", title: "Calculus", school: false };
 	assert.match(openingMessage({ ...subject, exams: true }, "practice"), /like the ones on the old exams in my course materials\. \[atlas:se\/uu\/1MA013\]/);

@@ -4,15 +4,15 @@
  * lesson. The student may never have used an AI tool, so every state says what
  * happens next, and nothing needs a word written to the assistant. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, FolderOpenIcon, PaperclipIcon, PlusIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, FolderOpenIcon, PaperclipIcon, PlusIcon, SquareIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { HostDialog } from "@/components/host-dialog";
 import { useServerEvent } from "@/components/server-events";
 import { Button } from "@/components/ui/button";
 import { hostedError } from "@/lib/hosted-errors";
 import {
-	MATERIAL_TYPES, materialCounts, MATERIALS_LINK, TYPE_LABELS, usable,
-	type MaterialFile, type MaterialMessage, type MaterialPageView, type MaterialType, type SessionMaterials,
+	MATERIAL_TYPES, materialCounts, MATERIALS_LINK, TYPE_LABELS, unreadPages, usable,
+	type MaterialFile, type MaterialMessage, type MaterialPageView, type MaterialType, type SessionMaterials, type ShelfSummary,
 } from "@/lib/hosted-materials";
 import { SCAN_PAGE_COST_USD } from "@/lib/hosted-upload";
 import { OpenMaterial, type Opener } from "./material-links";
@@ -138,14 +138,24 @@ function useDrop(take: (files: File[]) => Promise<void>) {
 
 // ── The list of files ────────────────────────────────────────────────────────
 
-function fileNote(file: MaterialFile) {
-	const { scans, leftOut } = file;
-	const notes: string[] = [];
-	const pictures = scans ? scans.total - scans.read : 0;
-	if (scans?.state === "waiting" && scans.read < scans.readable) return [`${count(scans.readable - scans.read, "scanned page")} not read yet`];
-	if (pictures) notes.push(`${count(pictures, "page")} kept as ${pictures === 1 ? "a picture" : "pictures"}. Your tutor can look at ${pictures === 1 ? "it but can't search it" : "them but can't search them"}.`);
-	if (leftOut) notes.push(`${count(leftOut, "scanned page")} left out. Split the PDF to add ${leftOut === 1 ? "it" : "them"}.`);
-	return notes;
+/** Says plainly when the tutor has no text from a file, or from some of its pages. */
+export function textNote(file: MaterialFile): { title: string; details: string[]; waiting?: true } | null {
+	const { scans, leftOut = 0, pages } = file;
+	const unread = unreadPages(file);
+	if (!unread) return null;
+	const all = unread >= pages;
+	const where = all ? "" : ` on ${unread} of ${pages} pages`;
+	if (scans?.state === "waiting" && scans.read < scans.readable) return {
+		title: `Text${where} not read yet`, details: [`${all && pages === 1 ? "It is a photo or scan" : "They are photos or scans"}.`], waiting: true };
+	const pictures = scans ? scans.total - scans.read + (scans.blank ?? 0) : 0;
+	const them = pictures === 1 ? "it" : "them";
+	return {
+		title: scans?.state === "skipped" ? `Text${where} was not read` : `Text${where} could not be read`,
+		details: [
+			...(pictures ? [`Your tutor can look at ${pictures === pages ? "the file" : count(pictures, "page")} as ${pictures === 1 ? "a picture" : "pictures"}, but can't search ${pictures === pages ? "it" : them}.`] : []),
+			...(leftOut ? [`${count(leftOut, "page")} left out, so your tutor can't see ${leftOut === 1 ? "it" : "them"}. Split the PDF to add ${leftOut === 1 ? "it" : "them"}.`] : []),
+		],
+	};
 }
 
 function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialFile; open: (file: string, page: number) => void }) {
@@ -155,6 +165,7 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 		setName(null);
 	};
 	const { scans } = file;
+	const note = textNote(file);
 	return <li className="mat-file">
 		<FileTextIcon aria-hidden />
 		<div>
@@ -169,7 +180,10 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 				<span>{count(file.pages, "page")}</span>
 				<button type="button" className="mat-link" onClick={() => setName(file.name)}>Rename<span className="sr-only"> {file.name}</span></button>
 			</div>
-			{fileNote(file).map(note => <p key={note} className="mat-note">{note}</p>)}
+			{note && <div className="mat-unread" data-waiting={note.waiting}>
+				<p><TriangleAlertIcon aria-hidden />{note.title}</p>
+				{note.details.map(detail => <p key={detail} className="mat-note">{detail}</p>)}
+			</div>}
 			{scans?.state === "skipped" && scans.read < scans.readable && <button type="button" className="mat-link" disabled={!!store.view.scanning} onClick={() => void store.read([file])}>Read {scans.readable - scans.read === 1 ? "it" : "them"} now</button>}
 		</div>
 		<button type="button" className="mat-x" aria-label={`Remove ${file.name}`} onClick={() => store.remove(file)}><XIcon aria-hidden /></button>
@@ -178,7 +192,7 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 
 function LocalRow({ store, file }: { store: MaterialsStore; file: LocalFile }) {
 	return <li className="mat-file" data-state={file.state}>
-		<FileTextIcon aria-hidden />
+		{file.state === "failed" ? <TriangleAlertIcon className="mat-bad" aria-hidden /> : <FileTextIcon aria-hidden />}
 		<div>
 			<span className="mat-name">{file.name}</span>
 			{file.state === "failed"
@@ -321,6 +335,7 @@ export function MaterialsPage({ course, start }: { course: string; start: (kind:
 	}, [messages, answer?.text, answer?.activity]);
 	useEffect(() => { if (chooser.choice) setTab("ask"); }, [chooser.choice]);
 	const ready = useMemo(() => shelf?.files.filter(usable) ?? [], [shelf]);
+	const unread = useMemo(() => shelf?.files.filter(file => { const note = textNote(file); return note && !note.waiting; }) ?? [], [shelf]);
 	if (!shelf) return <div className="uuais-materials"><div className="mat-scroll">{view.error
 		? <div role="alert" className="mat-msg"><p>{view.error}</p><div className="mat-acts"><Button variant="outline" onClick={() => void store.load()}>Try again</Button></div></div>
 		: <p role="status" className="mat-msg mat-note">Opening your course materials…</p>}</div></div>;
@@ -354,6 +369,7 @@ export function MaterialsPage({ course, start }: { course: string; start: (kind:
 					{!busy && ready.length > 0 && <div className="mat-msg">
 						<p><b>Your tutor can now use {count(ready.length, "file")}:</b> {materialCounts(ready)}.</p>
 						<p>It opens them when they help, for example to write a question like the ones on your exam. You don&apos;t need to mention them.</p>
+						{unread.length > 0 && <p className="mat-unread"><TriangleAlertIcon aria-hidden /><span>{unread.length === 1 ? `Not all text was read from ${unread[0]!.name}.` : `Not all text was read from ${count(unread.length, "file")}.`} See the {unread.length === 1 ? "note" : "notes"} in the file list.</span></p>}
 						<div className="mat-acts">
 							<Button size="sm" variant={waiting ? "outline" : "default"} onClick={() => start("teaching", exams)}>Start a lesson</Button>
 							<Button size="sm" variant="outline" onClick={() => start("practice", exams)}>{exams ? "Practise exam questions" : "Practise"}</Button>
@@ -438,11 +454,12 @@ function DialogBody({ course, files, onDone }: { course: string; files?: File[];
 }
 
 /** On the course page. */
-export function MaterialsCard({ summary, open }: { summary?: { files: number; summary: string; deletesAt?: string }; open: () => void }) {
+export function MaterialsCard({ summary, open }: { summary?: ShelfSummary; open: () => void }) {
 	return <section className="mat-card" aria-label="Course materials">
 		<div>
 			<b>Course materials</b>
-			<p>{summary ? `${summary.summary}. Your tutor uses them in this course.` : "Add an old exam or problem sheet, and your tutor can match the level of your course."}</p>
+			<p>{summary ? summary.summary ? `${summary.summary}. Your tutor uses them in this course.` : `${count(summary.files, "file")}.` : "Add an old exam or problem sheet, and your tutor can match the level of your course."}</p>
+			{!!summary?.unread && <p className="mat-unread"><TriangleAlertIcon aria-hidden />{summary.unread === summary.files ? "The text has not been read." : `Not all text has been read from ${count(summary.unread, "file")}.`}</p>}
 			{summary?.deletesAt && <p className="mat-warn">Deleted on {new Date(summary.deletesAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/Stockholm" })} unless you study this course before then.</p>}
 		</div>
 		<Button variant="outline" onClick={open}>{summary ? <><FolderOpenIcon aria-hidden />Open</> : <><PlusIcon aria-hidden />Add materials</>}</Button>
