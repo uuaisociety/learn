@@ -90,7 +90,10 @@
 		"zod": "^4.4.3"
 	},
 	"overrides": {
-		"katex": "$katex"
+		"katex": "$katex",
+		"linkedom": {
+			"htmlparser2": "^11.0.0"
+		}
 	},
 	"devDependencies": {
 		"@next/eslint-plugin-next": "^16.4.6",
