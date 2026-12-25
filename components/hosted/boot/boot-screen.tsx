@@ -19,6 +19,7 @@ const STATUS = {
 const MARKUP =
 	'<div class="uuais-boot-rule" aria-hidden="true"></div>' +
 	'<svg class="uuais-boot-map" aria-hidden="true" focusable="false"></svg>' +
+	'<div class="uuais-boot-live" aria-hidden="true"></div>' +
 	'<div class="uuais-boot-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
 	'<path class="uuais-boot-shackle" d="M8 11V8a4 4 0 0 1 8 0v3"/><rect x="5.5" y="11" width="13" height="9.5" rx="2"/><path d="M12 15v2"/></svg></div>' +
 	'<p class="uuais-boot-status" role="status" aria-live="polite"><span></span></p>';

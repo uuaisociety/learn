@@ -117,6 +117,36 @@
 .uuais-boot.is-settled .e { animation: none; opacity: 1; filter: none; transform: none; stroke-dashoffset: 0; }
 .uuais-boot.is-settled .uuais-boot-map { animation: ub-fade 0.2s ease-out both; }
 
+/* ---- signals: after the assembly, dots keep travelling along the edges ---- */
+.uuais-boot-live {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.uuais-boot-live i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px;
+  border-radius: 50%;
+  background: var(--ub-red);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+.uuais-boot.is-play .uuais-boot-live i {
+  animation: ub-signal 3.6s cubic-bezier(0.45, 0, 0.55, 1) calc(var(--d) - var(--t)) infinite;
+}
+@keyframes ub-signal {
+  0% { opacity: 0; transform: translate(var(--x1), var(--y1)); }
+  6%, 26% { opacity: 1; }
+  32%, 100% { opacity: 0; transform: translate(var(--x2), var(--y2)); }
+}
+/* No edges to travel along: the status line breathes instead. */
+.uuais-boot.is-play.is-still .uuais-boot-status { animation: ub-breathe 2.4s ease-in-out infinite; }
+@keyframes ub-breathe { 50% { opacity: 0.45; } }
+
 /* ---- the passkey lock: a small glass pane over the hub ---- */
 .uuais-boot-lock {
   position: absolute;
@@ -174,7 +204,8 @@
   opacity: 0;
   transition: opacity 0.42s var(--ub-ease);
 }
-.uuais-boot.is-leaving .uuais-boot-map {
+.uuais-boot.is-leaving .uuais-boot-map,
+.uuais-boot.is-leaving .uuais-boot-live {
   transform: scale(1.015);
   transition: transform 0.42s var(--ub-ease);
 }
@@ -188,5 +219,8 @@
   .uuais-boot-shackle,
   .uuais-boot-lock { transition-duration: 0.01ms; }
   .uuais-boot-status span { animation: none; }
-  .uuais-boot.is-leaving .uuais-boot-map { transform: none; }
+  .uuais-boot-live { display: none; }
+  .uuais-boot.is-play .uuais-boot-status { animation: ub-breathe 2.4s ease-in-out infinite; }
+  .uuais-boot.is-leaving .uuais-boot-map,
+  .uuais-boot.is-leaving .uuais-boot-live { transform: none; }
 }

@@ -85,6 +85,19 @@ export function paintBoot(root: HTMLElement, opts: PaintOptions): PaintResult {
   var r = R > 250 ? 5.5 : 4.5;
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
   while (svg.firstChild) svg.removeChild(svg.firstChild);
+  // The map and its signals share one fixed box, centred on the lock, so a
+  // later resize (a phone's address bar) can't pull the dots off their lines.
+  var live = root.querySelector<HTMLElement>(".uuais-boot-live");
+  var layers: Array<SVGSVGElement | HTMLElement> = live ? [svg, live] : [svg];
+  for (var y = 0; y < layers.length; y++) {
+    var box = (layers[y] as HTMLElement).style;
+    box.setProperty("inset", "auto");
+    box.setProperty("left", "50%");
+    box.setProperty("top", "44%");
+    box.setProperty("width", W + "px");
+    box.setProperty("height", H + "px");
+    box.setProperty("margin", (-cy).toFixed(1) + "px 0 0 " + (-cx).toFixed(1) + "px");
+  }
 
   var count = shape.n.length / 2;
   var pts: Array<[number, number]> = [];
@@ -114,6 +127,7 @@ export function paintBoot(root: HTMLElement, opts: PaintOptions): PaintResult {
   svg.appendChild(nodeGroup);
 
   var last = 0;
+  var routes: string[][] = [];
   for (var j = 0; j < shape.e.length; j += 2) {
     var a = shape.e[j] as number;
     var b = shape.e[j + 1] as number;
@@ -127,6 +141,11 @@ export function paintBoot(root: HTMLElement, opts: PaintOptions): PaintResult {
     line.setAttribute("x2", pb[0].toFixed(1));
     line.setAttribute("y2", pb[1].toFixed(1));
     line.setAttribute("class", "e");
+    // Signals travel outward, from the concept nearer the hub.
+    var out = (rank[a] as number) < (rank[b] as number);
+    var from = out ? pa : pb;
+    var to = out ? pb : pa;
+    routes.push([from[0].toFixed(1), from[1].toFixed(1), to[0].toFixed(1), to[1].toFixed(1)]);
     var delay = EDGE_START + (Math.max(rank[a] as number, rank[b] as number) / span) * NODE_STAGGER;
     line.style.setProperty("--len", len.toFixed(1));
     line.style.setProperty("--d", delay.toFixed(3) + "s");
@@ -150,6 +169,28 @@ export function paintBoot(root: HTMLElement, opts: PaintOptions): PaintResult {
     last = Math.max(last, nd + 0.9);
     nodeGroup.appendChild(circle);
   }
+
+  // Once the map stands, signals keep travelling along its connections until
+  // the page is ready. HTML dots moved by transform and opacity only, so they
+  // keep running while the main thread is busy hydrating.
+  var MAX_SIGNALS = 16;
+  var SIGNAL_CYCLE = 3.6;
+  var signals = live ? Math.min(routes.length, MAX_SIGNALS) : 0;
+  if (live) while (live.firstChild) live.removeChild(live.firstChild);
+  for (var q = 0; q < signals; q++) {
+    var route = routes[Math.floor((q * routes.length) / signals)] as string[];
+    var dot = document.createElement("i");
+    dot.style.setProperty("--x1", route[0] + "px");
+    dot.style.setProperty("--y1", route[1] + "px");
+    dot.style.setProperty("--x2", route[2] + "px");
+    dot.style.setProperty("--y2", route[3] + "px");
+    // Golden-ratio phases: evenly spread for any count, never in step.
+    var start = (opts.lite ? 0.4 : last * 0.8) + ((q * 0.618) % 1) * SIGNAL_CYCLE;
+    dot.style.setProperty("--d", start.toFixed(3) + "s");
+    (live as HTMLElement).appendChild(dot);
+  }
+  // A map without connections has nothing to travel along: the status breathes.
+  root.classList.toggle("is-still", signals === 0);
 
   root.style.setProperty("--t", Math.max(0, opts.elapsed).toFixed(3) + "s");
   root.classList.toggle("is-starter", starter);

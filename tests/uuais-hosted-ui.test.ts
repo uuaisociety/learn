@@ -42,7 +42,7 @@ test("the shape is capped and empty without a layout", () => {
 });
 
 function stage(stored: string | null) {
-	const dom = parseHTML("<html><body><div id='root'><svg></svg></div></body></html>");
+	const dom = parseHTML("<html><body><div id='root'><svg></svg><div class='uuais-boot-live'></div></div></body></html>");
 	const storage = new Map<string, string>(stored === null ? [] : [["uuais.mapShape", stored]]);
 	Object.assign(globalThis, { window: Object.assign(dom.window, { innerWidth: 1200, innerHeight: 800, localStorage: { getItem: (k: string) => storage.get(k) ?? null } }), document: dom.document });
 	const root = dom.document.getElementById("root") as unknown as HTMLElement;
@@ -68,6 +68,19 @@ test("the boot painter draws a valid cached shape and refuses anything else", ()
 		assert.equal(fallback.result.starter, true, `starter for ${bad}`);
 		assert.equal(fallback.root.querySelectorAll("circle").length, 13);
 	}
+});
+
+test("signals keep the map alive after it has assembled, capped, and an unconnected map falls back", () => {
+	const dots = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".uuais-boot-live i")];
+	const starter = stage(null);
+	assert.equal(dots(starter.root).length, 15, "one per starter connection");
+	assert.ok(!starter.root.classList.contains("is-still"));
+	assert.equal(new Set(dots(starter.root).map(d => d.style.getPropertyValue("--d"))).size, 15, "never in step");
+	const big = stage(JSON.stringify(shapeFromGraph(graph(200))));
+	assert.equal(dots(big.root).length, 16);
+	const lonely = stage(JSON.stringify({ ...shapeFromGraph(graph(12)), e: [] }));
+	assert.equal(dots(lonely.root).length, 0);
+	assert.ok(lonely.root.classList.contains("is-still"));
 });
 
 test("the pre-paint boot script is valid standalone JavaScript", () => {
