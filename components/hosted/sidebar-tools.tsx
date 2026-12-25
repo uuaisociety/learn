@@ -59,7 +59,7 @@ export const percent = (share: number) => share <= 0 ? "0%" : share < 0.01 ? "<1
 const when = (d: Date) => new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(d);
 const LOW = 0.85;
 
-async function readUsage(signal?: AbortSignal): Promise<Usage> {
+export async function readUsage(signal?: AbortSignal): Promise<Usage> {
 	try {
 		const response = await fetch("/gw/api/ai-keys/usage", { cache: "no-store", credentials: "same-origin", signal });
 		return usageOf(response.status, await response.json().catch(() => null));

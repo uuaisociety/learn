@@ -198,3 +198,89 @@ it("a failed pin keeps the row as it was and never announces the exception", asy
 		await view.unmount();
 	}
 });
+
+it("keeps waiting, reading and failed scans out of the composer until retry succeeds", async () => {
+	const saved = globalThis.fetch;
+	const chat = "scan-retry";
+	let attempts = 0;
+	const first = Promise.withResolvers<Response>();
+	globalThis.fetch = async url => {
+		const path = String(url);
+		if (path === "/gw/api/ai-keys/usage") return Response.json({ source: "uuais", limitUsd: 0.09, limitReset: "weekly" });
+		if (path.endsWith("/uploads")) return Response.json({
+			id: "scans", name: "Exam.pdf", textPages: 1, scannedPages: 6, pagesLeftOut: 0, scanNumbers: [2, 3, 4, 5, 6, 7],
+		}, { status: 201 });
+		assert.equal(path, "/api/hosted/sessions/scan-retry/uploads/scans/transcribe");
+		return ++attempts === 1 ? first.promise : Response.json({ completed: 6 });
+	};
+	const view = await mount(<><HostedUploadStrip chatId={chat} /><HostedUploadButton chatId={chat} /></>);
+	const button = (label: string) => [...view.host.querySelectorAll("button")].find(b => b.textContent === label)!;
+	try {
+		const input = view.host.querySelector('[data-testid="upload-input"]')!;
+		Object.defineProperty(input, "files", { value: [new File(["example"], "Exam.pdf")] });
+		await act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
+		assert.match(text(), /Exam.pdf: 6 scanned pages. Reading them uses about 1% of this week's allowance/);
+		assert.match(text(), /isn't attached yet/);
+		assert.equal(pendingUpload(chat), undefined);
+		assert.equal(attempts, 0);
+		await act(async () => { button("Read pages").click(); });
+		assert.match(text(), /Reading pages.*isn't attached yet/);
+		assert.equal(pendingUpload(chat), undefined);
+		await act(async () => { first.resolve(Response.json({ completed: 2, error: "uuais_quota" }, { status: 429 })); });
+		assert.match(text(), /Read 2 of 6 scanned pages.*used this week's AI allowance/);
+		assert.equal(pendingUpload(chat), undefined);
+		await act(async () => { button("Try again").click(); });
+		assert.equal(attempts, 2);
+		assert.equal(pendingUpload(chat)?.id, "scans");
+		assert.match(text(), /Read and ready/);
+	} finally { globalThis.fetch = saved; await view.unmount(); }
+});
+
+it("names skipped and capped pages, removes scan-only files and omits unavailable allowance estimates", async () => {
+	const saved = globalThis.fetch;
+	const chat = "scan-skip";
+	let choice = 0;
+	const scans = [[2, 4, 5], [1], Array.from({ length: 22 }, (_, i) => i + 1)];
+	globalThis.fetch = async url => {
+		const path = String(url);
+		if (path === "/gw/api/ai-keys/usage") {
+			if (choice === 2) throw new Error("private proxy detail");
+			return Response.json({ source: choice === 1 ? "own" : "uuais", limitUsd: 2, limitReset: "weekly" });
+		}
+		if (path.endsWith("/uploads")) {
+			const scanNumbers = scans[choice]!;
+			return Response.json({ id: "scans" + choice, name: "Exam.pdf", textPages: choice ? 0 : 2,
+				scannedPages: scanNumbers.length, pagesLeftOut: Math.max(0, scanNumbers.length - 20), scanNumbers }, { status: 201 });
+		}
+		assert.ok(path.endsWith(choice === 2 ? "/transcribe" : "/skip"));
+		return Response.json({});
+	};
+	const view = await mount(<><HostedUploadStrip chatId={chat} /><HostedUploadButton chatId={chat} /></>);
+	const choose = () => act(async () => {
+		const input = view.host.querySelector('[data-testid="upload-input"]')!;
+		Object.defineProperty(input, "files", { configurable: true, value: [new File(["example"], "Exam.pdf")] });
+		input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+	});
+	const click = (label: string) => act(async () => { [...view.host.querySelectorAll("button")].find(b => b.textContent === label)!.click(); });
+	try {
+		await choose();
+		assert.match(text(), /less than 1%/);
+		await click("Skip");
+		assert.equal(pendingUpload(chat)?.id, "scans0");
+		assert.match(text(), /Pages 2, 4–5 are not included/);
+		choice++;
+		await choose();
+		assert.equal(pendingUpload(chat), undefined);
+		assert.doesNotMatch(text(), /allowance/);
+		await click("Skip");
+		assert.equal(pendingUpload(chat), undefined);
+		assert.doesNotMatch(text(), /Exam.pdf/);
+		choice++;
+		await choose();
+		assert.doesNotMatch(text(), /allowance|private proxy detail/);
+		assert.match(text(), /Only the first 20 scanned pages can be read. Pages 21–22 are not included/);
+		await click("Read pages");
+		assert.equal(pendingUpload(chat)?.id, "scans2");
+		assert.match(text(), /Pages 21–22 are not included/);
+	} finally { globalThis.fetch = saved; await view.unmount(); }
+});

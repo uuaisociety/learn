@@ -168,9 +168,9 @@ async function scanPage(page: PDFPageProxy, signal?: AbortSignal): Promise<PageS
 	return { page, lines };
 }
 
-/** Whether a page without text draws a picture. Asked only of such pages: building the operator list
- * was two thirds of the conversion time when every page paid for it. */
-async function drawsImage(page: PDFPageProxy, signal?: AbortSignal): Promise<boolean> {
+/** Desktop conversion checks raster images only on textless pages. Hosted uploads also
+ * flag painted vector paths and shading, excluding paths ended solely for clipping. */
+export async function drawsImage(page: PDFPageProxy, signal?: AbortSignal, includeVectors = false): Promise<boolean> {
 	signal?.throwIfAborted();
 	const { OPS } = await import("pdfjs-dist/legacy/build/pdf.mjs");
 	signal?.throwIfAborted();
@@ -186,7 +186,9 @@ async function drawsImage(page: PDFPageProxy, signal?: AbortSignal): Promise<boo
 	]);
 	const operators = await page.getOperatorList();
 	signal?.throwIfAborted();
-	return operators.fnArray.some((op) => imageOps.has(op));
+	return operators.fnArray.some((op, i) => imageOps.has(op) || (includeVectors && (
+		op === OPS.shadingFill || (op === OPS.constructPath && operators.argsArray[i]?.[0] !== OPS.endPath)
+	)));
 }
 
 /** Body size: the whole-point size covering the most characters. Whole points, because justified

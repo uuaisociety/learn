@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { PdfUpload } from "./pdf.ts";
 import type { ChatRecord } from "../core/contracts.ts";
 import { StorageQuotaExceeded } from "./errors.ts";
 
@@ -12,7 +13,15 @@ export function storageQuota() {
 // are pointers. Count snapshots in the owning chat, including pre-quota chats.
 // Inline submissions can also bypass the multipart endpoint entirely.
 export function derivedBytes(kind: "chat" | "upload", value: unknown) {
-	if (kind === "upload") return Buffer.byteLength((value as { markdown?: string }).markdown ?? "");
+	if (kind === "upload") {
+		const { markdown, reading } = value as Partial<PdfUpload>;
+		let bytes = Buffer.byteLength(markdown ?? "");
+		for (const page of reading ?? []) {
+			if (page.kind === "scan") bytes += page.image.data.length;
+			else if ("markdown" in page) bytes += Buffer.byteLength(page.markdown);
+		}
+		return bytes;
+	}
 	const { imageSnapshots, messages } = value as ChatRecord;
 	let bytes = 0;
 	for (const image of Object.values(imageSnapshots ?? {})) bytes += image.data.length;

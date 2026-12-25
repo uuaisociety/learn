@@ -24,7 +24,7 @@ export function attachUpload(chatId: string, input: unknown) {
 	if (!("type" in input) || input.type !== "text" || !("text" in input) || typeof input.text !== "string"
 		|| typeof uploadId !== "string" || !/^[a-f0-9-]{36}$/.test(uploadId) || "images" in input) return null;
 	const entry = read<Upload>("upload", uploadId);
-	if (!entry || entry.chatId !== chatId) return null;
+	if (!entry || entry.chatId !== chatId || "reading" in entry) return null;
 	if ("markdown" in entry) {
 		const text = input.text + UPLOAD_SEPARATOR + JSON.stringify(entry.markdown);
 		return { type: "text", text, lhUpload: { name: entry.name, pages: entry.pages } };

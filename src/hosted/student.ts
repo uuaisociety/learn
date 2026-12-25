@@ -2,8 +2,8 @@ import { studentStringify } from "../../lib/hosted-presentation.ts";
 import { randomUUID } from "node:crypto";
 import { Zip, ZipPassThrough, strToU8 } from "fflate";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
-import { convertPdf } from "../agent/subagents/pdf-ops.ts";
-import { joinPages } from "../agent/subagents/pdf-markdown.ts";
+import { hostedPdf, pageMarkdown, type HostedPage } from "./pdf.ts";
+import { resolveScans } from "./transcription.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import { hostedImage } from "./uploads.ts";
 import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions.ts";
@@ -92,33 +92,35 @@ async function upload(request: Request, chatId: string) {
 	try {
 		const form = await readBoundedFormData(request, max + 65_536, signal);
 		const file = form.get("file");
-		if (!(file instanceof File) || form.getAll("file").length !== 1 || !file.size) return failure(400);
+		if (!(file instanceof File) || form.getAll("file").length !== 1) return failure(400);
+		if (!file.size) return Response.json({ error: "empty" }, { status: 400 });
 		if (file.size > max) return failure(413);
 		bytes = new Uint8Array(await file.arrayBuffer());
 		const id = randomUUID();
 		const info = { id, chatId, name: file.name, untrusted: true };
 		let result;
+		let reading: HostedPage[] | undefined;
 		let image: Awaited<ReturnType<typeof hostedImage>> | undefined;
 		if (file.type === "application/pdf") {
-			const pdf = await convertPdf(bytes, Math.min(300, limits.maxPdfPages), { signal });
-			if (pdf.kind === "too-long") return failure(413);
-			if (pdf.kind !== "converted") return failure(400);
-			const markdown = joinPages(pdf.pages);
-			if (!markdown.trim()) return failure(400);
-			result = { ...info, markdown, pages: pdf.pages.length };
-		} else if (file.type.startsWith("image/")) {
+			const pdf = await hostedPdf(bytes, Math.min(300, limits.maxPdfPages), signal);
+			if (pdf.kind !== "converted") return Response.json({ error: pdf.kind }, { status: pdf.kind === "too-long" ? 413 : 400 });
+			if (pdf.summary.scannedPages) reading = pdf.pages;
+			result = { ...info, pages: pdf.pages.length, ...pdf.summary, ...(!reading && { markdown: pageMarkdown(pdf.pages) }) };
+		} else if (["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/bmp"].includes(file.type)) {
 			if (file.size > MAX_LEARNER_IMAGE_BYTES) return failure(413);
 			image = await hostedImage(bytes, signal);
 			result = { ...info, snapshotId: image.snapshotId };
 		} else if (["text/plain", "text/markdown"].includes(file.type)) {
 			const markdown = new TextDecoder("utf8", { fatal: true }).decode(bytes).replaceAll("\r\n", "\n");
-			if (!markdown.trim() || markdown.includes("\0")) return failure(400);
+			if (!markdown.trim()) return Response.json({ error: "empty" }, { status: 400 });
+			if (markdown.includes("\0")) return failure(400);
 			result = { ...info, markdown };
 		} else return failure(415);
+		signal.throwIfAborted();
 		if (!sessionInfo(chatId)) return failure(404);
 		access(() => {
 			if (image) chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
-			write("upload", id, result, { chatId });
+			write("upload", id, reading ? { ...result, reading } : result, { chatId });
 			studyActivity();
 		});
 		metric("upload_parsed", currentUid(), chatId);
@@ -126,6 +128,7 @@ async function upload(request: Request, chatId: string) {
 	} catch (error) {
 		if (error instanceof StorageQuotaExceeded) return quotaResponse();
 		if (storageFailure(error)) throw error;
+		if (signal.aborted) return Response.json({ error: "timeout" }, { status: 408 });
 		return failure(error instanceof FormBodyLimitError ? 413 : 400);
 	} finally { if (bytes?.byteLength) bytes.fill(0); }
 }
@@ -138,7 +141,7 @@ export async function student(request: Request, path: string) {
 	if (path === "/api/hosted/feedback") return feedbackRequest(request);
 	const courses = /^\/api\/hosted\/courses\/([A-Za-z]+)$/.exec(path);
 	if (courses) return coursesRequest(request, courses[1]!);
-	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open|feedback-prompt)(?:\/([a-f0-9-]+))?$/.exec(path);
+	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open|feedback-prompt)(?:\/([a-f0-9-]+)(?:\/(transcribe|skip))?)?$/.exec(path);
 	if (!match) return failure(404);
 	const chatId = match[1]!;
 	if (!match[3] && request.method === "POST") {
@@ -155,9 +158,16 @@ export async function student(request: Request, path: string) {
 	}
 	if (match[2] === "uploads") {
 		if (!match[3] && request.method === "POST") return upload(request, chatId);
-		if (match[3] && request.method === "GET") {
-			const entry = read<{ chatId: string }>("upload", match[3]);
-			if (entry?.chatId === chatId) return Response.json(entry);
+		if (match[3] && match[4] && request.method === "POST") {
+			const { status, ...body } = await resolveScans(chatId, match[3], match[4] === "skip", request.signal);
+			return Response.json(body, { status });
+		}
+		if (match[3] && !match[4] && request.method === "GET") {
+			const entry = read<{ chatId: string; reading?: HostedPage[] }>("upload", match[3]);
+			if (entry?.chatId === chatId) {
+				delete entry.reading;
+				return Response.json(entry);
+			}
 		}
 	}
 	return failure(404);
