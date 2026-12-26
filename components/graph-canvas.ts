@@ -55,6 +55,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import type { Simulation, SimulationLinkDatum } from "d3-force";
 import { clusterHue, type Pt } from "./cluster-geometry.ts";
+import { easeOut, popOut, REVEAL_CAMERA_MS, REVEAL_LINE_MS, REVEAL_NODE_MS, revealSchedule } from "./graph-reveal.ts";
 import type { RenderedMode } from "@/src/core";
 import {
 	CHARGE_STRENGTH,
@@ -649,6 +650,16 @@ export class GraphCanvasRenderer {
 	/** Clock for frame-rate-independent easing (updated every tick). */
 	private lastTickAt = 0;
 	private animating = false;
+	/** A reveal in motion (see reveal()); null at rest and everywhere but the hosted tour. */
+	private revealing: {
+		/** When each arriving node starts, on the performance clock. */
+		at: Map<string, number>;
+		start: number;
+		end: number;
+		camera: { from: { k: number; x: number; y: number }; to: { k: number; x: number; y: number } } | null;
+		/** The regions as they were, faded out under the new ones. */
+		regions: { canvas: HTMLCanvasElement; rect: { minX: number; minY: number; w: number; h: number } } | null;
+	} | null = null;
 
 	private resizeObserver: ResizeObserver;
 	private downPos: Pt | null = null;
@@ -696,8 +707,10 @@ export class GraphCanvasRenderer {
 		// transform change just marks dirty (draws happen in OUR loop).
 		this.zoomBehavior = zoom<HTMLCanvasElement, unknown>()
 			.scaleExtent([0.02, 40])
-			.on("zoom", ({ transform }) => {
+			.on("zoom", ({ transform, sourceEvent }) => {
 				this.transform = transform;
+				// The student took the camera: a reveal keeps its hands off it.
+				if (sourceEvent && this.revealing) this.revealing.camera = null;
 				this.markDirty();
 				// The transform doubles as the persistence payload (view state).
 				this.callbacks.onCameraMove(transform);
@@ -912,6 +925,33 @@ export class GraphCanvasRenderer {
 		);
 	}
 
+	/** Bring `fresh` nodes in one after another while the view glides to the whole
+	 *  map. Call it right after the setData that added them. */
+	reveal(fresh: readonly string[]): void {
+		if (!this.data || !this.worldBBox || fresh.length === 0) return;
+		const w = this.canvas.clientWidth;
+		const h = this.canvas.clientHeight;
+		const first = fresh.length === this.data.nodes.length;
+		if (first || w < 10 || h < 10) this.fit();
+		const now = performance.now();
+		// Nodes still arriving from an earlier reveal keep their own time.
+		const at = new Map(this.revealing?.at);
+		let end = Math.max(now + REVEAL_CAMERA_MS, this.revealing?.end ?? 0);
+		for (const [id, delay] of revealSchedule(fresh, this.data.edges)) {
+			at.set(id, now + delay);
+			end = Math.max(end, now + delay + REVEAL_LINE_MS + REVEAL_NODE_MS);
+		}
+		this.revealing = {
+			at, start: now, end,
+			camera: first || w < 10 || h < 10 ? null
+				: { from: { k: this.transform.k, x: this.transform.x, y: this.transform.y }, to: fitTransform(this.worldBBox, w, h, 40) },
+			regions: !first && this.regionCanvas && this.regionRect ? { canvas: this.regionCanvas, rect: this.regionRect } : null,
+		};
+		this.regionCanvas = null; // the old bitmap is kept above; the next draw builds the new one
+		this.regionBuiltVersion = -1;
+		this.markDirty();
+	}
+
 	/** Refresh the label-gate's "1×" reference from the current bbox +
 	 *  viewport. kFit feeds ONLY zoomRatioOf now (the 2026-09-15 pivot
 	 *  removed it from geometry) — so this never touches geoVersion. */
@@ -951,6 +991,7 @@ export class GraphCanvasRenderer {
 		// Must stay inside the zoomBehavior's scaleExtent [0.02, 40].
 		const k = Math.min(Math.max(current * Math.exp(delta), 0.02), 40);
 		this.zoomTarget = { k, x, y };
+		if (this.revealing) this.revealing.camera = null;
 		// Fresh easing clock so the glide starts gentle, never half-done.
 		this.lastTickAt = performance.now();
 		this.markDirty();
@@ -1137,11 +1178,12 @@ export class GraphCanvasRenderer {
 			const hoverAnim = this.advanceHover();
 			const zoomAnim = this.advanceZoom(dt);
 			const simAnim = this.advanceSim();
+			const revealAnim = this.advanceReveal(now);
 			this.draw();
 			// Keep frames coming ONLY while an animation is in motion (hover
 			// fade, zoom glide, or live physics); an idle graph schedules no
 			// rAF at all.
-			this.animating = hoverAnim || zoomAnim || simAnim;
+			this.animating = hoverAnim || zoomAnim || simAnim || revealAnim;
 		} finally {
 			this.inTick = false;
 		}
@@ -1187,6 +1229,87 @@ export class GraphCanvasRenderer {
 			for (const n of this.data.nodes) positions[n.id] = { x: n.x, y: n.y };
 			this.callbacks.onCommit(positions);
 		}, COMMIT_DEBOUNCE_MS);
+	}
+
+	/** Reveal step: moves the camera; the draw reads each node's own time. */
+	private advanceReveal(now: number): boolean {
+		const reveal = this.revealing;
+		if (!reveal) return false;
+		if (reveal.camera) {
+			const { from, to } = reveal.camera;
+			const t = easeOut((now - reveal.start) / REVEAL_CAMERA_MS);
+			const mix = (a: number, b: number) => a + (b - a) * t;
+			select(this.canvas).call(
+				this.zoomBehavior.transform,
+				zoomIdentity.translate(mix(from.x, to.x), mix(from.y, to.y)).scale(mix(from.k, to.k)),
+			);
+			if (t >= 1) reveal.camera = null;
+		}
+		if (now < reveal.end) return true;
+		this.revealing = null; // this frame draws the finished map from the cached paths
+		return false;
+	}
+
+	/** Edges, nodes and names while a reveal is in motion, each at its own moment. */
+	private drawReveal(reveal: { at: Map<string, number> }, nodeAlpha: number): void {
+		const data = this.data!;
+		const settings = this.settings!;
+		const ctx = this.ctx;
+		const now = performance.now();
+		const { nodeR, glowOuter } = this.world;
+		const isVisible = (id: string) => !this.visible || this.visible.has(id);
+		const since = (id: string) => now - (reveal.at.get(id) ?? -Infinity);
+		if (settings.edgeWidth > 0) {
+			ctx.strokeStyle = data.colors.edge;
+			ctx.fillStyle = data.colors.edge;
+			ctx.lineWidth = settings.edgeWidth / this.transform.k;
+			ctx.lineCap = "round";
+			for (const e of data.edges) {
+				const a = this.nodeById.get(e.from);
+				const b = this.nodeById.get(e.to);
+				const drawn = easeOut(Math.min(since(e.from), since(e.to)) / REVEAL_LINE_MS);
+				if (!a || !b || drawn <= 0 || !isVisible(e.from) || !isVisible(e.to)) continue;
+				const joins = isImpNodeId(e.to);
+				const g = arrowGeometry(a, b, isImpNodeId(e.from) ? 0 : nodeR, joins ? 0 : nodeR, settings.arrowLength);
+				if (!g) continue;
+				// The finished arrow, pulled back towards where it starts.
+				const back = { x: (g.shaftFrom.x - g.tip.x) * (1 - drawn), y: (g.shaftFrom.y - g.tip.y) * (1 - drawn) };
+				const end = joins ? g.tip : g.shaftTo;
+				ctx.globalAlpha = Math.min(drawn * 3, 1);
+				ctx.beginPath();
+				ctx.moveTo(g.shaftFrom.x, g.shaftFrom.y);
+				ctx.lineTo(end.x + back.x, end.y + back.y);
+				ctx.stroke();
+				if (joins) continue;
+				ctx.beginPath();
+				for (const p of [g.tip, g.left, g.right]) ctx.lineTo(p.x + back.x, p.y + back.y);
+				ctx.fill();
+			}
+		}
+		ctx.font = this.worldLabelFont;
+		for (const n of data.nodes) {
+			if (isImpNodeId(n.id) || !isVisible(n.id)) continue;
+			const t = (since(n.id) - REVEAL_LINE_MS) / REVEAL_NODE_MS;
+			if (t <= 0) continue;
+			if (t < 1) {
+				const glow = ctx.createRadialGradient(n.x, n.y, 0, n.x, n.y, glowOuter * 1.5);
+				glow.addColorStop(0, rgbaFromHex(data.colors.node, GLOW_ALPHA));
+				glow.addColorStop(1, rgbaFromHex(data.colors.node, 0));
+				ctx.globalAlpha = Math.sin(Math.PI * t);
+				ctx.fillStyle = glow;
+				ctx.beginPath();
+				ctx.arc(n.x, n.y, glowOuter * 1.5, 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+			ctx.fillStyle = data.colors.node;
+			ctx.beginPath();
+			ctx.arc(n.x, n.y, nodeR * Math.max(popOut(t), 0), 0, Math.PI * 2);
+			ctx.fill();
+			ctx.globalAlpha = nodeAlpha * easeOut(t);
+			if (ctx.globalAlpha > 0.01) drawNameLines(ctx, n.x, n.y, this.labelLines.get(n.id) ?? [], this.world, data.colors.label);
+		}
+		ctx.globalAlpha = 1;
 	}
 
 	/** Hover fade step; returns true while still moving. */
@@ -1660,7 +1783,8 @@ export class GraphCanvasRenderer {
 		// THE camera: one transform, then everything is world coordinates.
 		ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * tx, dpr * ty);
 
-		const ratio = zoomRatioOf(this.kFit, k);
+		// A gliding reveal is on its way to the fit: names keep the fit's look instead of flashing.
+		const ratio = this.revealing?.camera ? 1 : zoomRatioOf(this.kFit, k);
 		const nodeAlpha = labelAlpha(ratio, settings.labelZoom);
 		const regionAlpha = 1 - nodeAlpha;
 		const { nodeR, glowOuter } = this.world;
@@ -1669,11 +1793,22 @@ export class GraphCanvasRenderer {
 		//    blur is the region softness; adjacent cluster tints blend
 		//    source-over where they overlap (decided: multiply is invisible
 		//    on the dark background).
+		const reveal = this.revealing;
+		const revealed = reveal ? easeOut((performance.now() - reveal.start) / (reveal.end - reveal.start)) : 1;
+		if (reveal?.regions) {
+			const { canvas, rect } = reveal.regions;
+			ctx.globalAlpha = 1 - revealed;
+			ctx.drawImage(canvas, rect.minX, rect.minY, rect.w, rect.h);
+			ctx.globalAlpha = 1;
+		}
 		if (this.regionCanvas && this.regionRect) {
 			const { minX, minY, w, h } = this.regionRect;
 			ctx.imageSmoothingEnabled = true;
+			ctx.globalAlpha = revealed;
 			ctx.drawImage(this.regionCanvas, minX, minY, w, h);
+			ctx.globalAlpha = 1;
 		}
+		if (reveal) this.drawReveal(reveal, nodeAlpha);
 
 		// 3. Edges: shafts + arrowheads from cached paths; width constant on
 		// screen (÷ k), geometry in world units (scales with the graph).
@@ -1681,7 +1816,7 @@ export class GraphCanvasRenderer {
 		// heads share the one fill at full geometry (shaft-only ruling).
 		// A true 0-width stroke is undefined on canvas: the ratio's 0 end
 		// floors to a hairline (0.5px on screen — hiding is the toggle's).
-		if (settings.edgeWidth > 0) {
+		if (!reveal && settings.edgeWidth > 0) {
 			ctx.strokeStyle = data.colors.edge;
 			ctx.fillStyle = data.colors.edge;
 			ctx.lineWidth = settings.edgeWidth / k;
@@ -1692,11 +1827,11 @@ export class GraphCanvasRenderer {
 
 		// 4. Nodes: one cached Path2D, one fill.
 		ctx.fillStyle = data.colors.node;
-		ctx.fill(this.nodesPath);
+		if (!reveal) ctx.fill(this.nodesPath);
 
 		// 6. Node labels — one global gate, faded together. World-scaled
 		// with the graph (they grow as you zoom in, Obsidian-style).
-		if (nodeAlpha > 0.01) {
+		if (!reveal && nodeAlpha > 0.01) {
 			ctx.save();
 			ctx.globalAlpha = nodeAlpha;
 			ctx.font = this.worldLabelFont;
@@ -1745,7 +1880,7 @@ export class GraphCanvasRenderer {
 		// centroid line by line.
 		if (settings.clusterLabels && regionAlpha > 0.01) {
 			ctx.save();
-			ctx.globalAlpha = regionAlpha;
+			ctx.globalAlpha = regionAlpha * revealed;
 			ctx.font = `${LABEL_WEIGHT} ${settings.clusterLabelSize / k}px ${data.fontFamily}`;
 			ctx.textAlign = "center";
 			ctx.textBaseline = "middle";

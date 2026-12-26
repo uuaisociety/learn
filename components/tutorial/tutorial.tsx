@@ -49,7 +49,7 @@ export interface TourStep {
 }
 
 export const TOUR_STEPS: TourStep[] = [
-	{ id: "welcome", scene: "lesson", stage: "opening", title: "A three-minute tour",
+	{ id: "welcome", scene: "lesson", stage: "opening", target: '[data-testid="tour-coach"]', title: "A three-minute tour",
 		body: "Try the learning loop on one question: why is the sky blue?" },
 	{ id: "probe", scene: "lesson", stage: "opening", target: '[data-testid="question-dock"]', title: "First, the tutor asks what you know",
 		body: "Every lesson starts here, so the tutor begins at your level.",
