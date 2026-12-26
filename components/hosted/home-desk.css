@@ -163,7 +163,15 @@ html.uuais .uuais-study {
 			bottom: 0;
 			z-index: 1;
 			padding-bottom: 20px;
-			background: linear-gradient(transparent, var(--background) 28px);
+			/* The page's own paper, grain included, so the strip doesn't show as a box. */
+			&::before {
+				content: "";
+				position: absolute;
+				inset: 0;
+				z-index: -1;
+				background: var(--uuais-grain) var(--background);
+				mask-image: linear-gradient(transparent, black 28px);
+			}
 		}
 	}
 }
