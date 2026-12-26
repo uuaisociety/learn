@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ThumbsDown, ThumbsUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
-	claimSessionQuestion, clearRating, dismissSessionQuestion, eligibleForSessionQuestion, feedbackReasons,
-	rateItem, rateSession, readFeedback, type FeedbackReason, type FeedbackState, type ItemTarget, type SessionScore,
+	clearRating, feedbackReasons, lessonCheckDue, MAX_LESSON_NOTE, rateItem, rateLesson, readFeedback,
+	type FeedbackReason, type FeedbackState, type ItemTarget,
 } from "./feedback";
 import { UUAIS_UI } from "./flags";
 
@@ -12,17 +13,17 @@ const labels: Record<FeedbackReason, string> = {
 	unknown_terms: "Used terms I didn't know", too_fast: "Too fast", too_slow: "Too slow or easy",
 	answer_key: "Wrong or unclear answer key", off_topic: "Off topic", other: "Other",
 };
-const Feedback = createContext<{ chatId: string; state?: FeedbackState } | null>(null);
+const Feedback = createContext<{ chatId: string; state?: FeedbackState; setState: (state: FeedbackState) => void } | null>(null);
 
-export function FeedbackProvider({ chatId, children }: { chatId: string; children: ReactNode }) {
+export function FeedbackProvider({ chatId, off = !UUAIS_UI, children }: { chatId: string; off?: boolean; children: ReactNode }) {
 	const [state, setState] = useState<FeedbackState>();
 	useEffect(() => {
-		if (!UUAIS_UI) return;
+		if (off) return;
 		let active = true;
 		void readFeedback(chatId).then(saved => { if (active) setState(saved); }).catch(() => {});
-		return () => { active = false; };
-	}, [chatId]);
-	return UUAIS_UI ? <Feedback.Provider value={{ chatId, state }}>{children}</Feedback.Provider> : children;
+		return () => { active = false; setState(undefined); };
+	}, [chatId, off]);
+	return !off ? <Feedback.Provider value={{ chatId, state, setState }}>{children}</Feedback.Provider> : children;
 }
 
 type Choice<T> = { value: T; reasons: FeedbackReason[] };
@@ -101,48 +102,43 @@ function ItemButtons({ chatId, state, target, item, children }: {
 	</div>;
 }
 
-export function SessionFeedback({ tutorTurns, questionOpen, pauseId, busy }: {
-	tutorTurns: number; questionOpen: boolean; pauseId: string | null; busy: boolean;
-}) {
+/** Whether the student has to rate the lesson before the next question. False until the saved ratings have loaded. */
+export function useLessonCheck(answered: number) {
 	const context = useContext(Feedback);
-	const [claimed, setClaimed] = useState(false);
-	const attempted = useRef<string | null>(null);
-	const chatId = context?.chatId;
-	const initial = context?.state;
-	// A tab can outlive the sitting in which another chat won. Recheck
-	// that temporary veto at a new pause without polling the idle session.
-	const [refresh, setRefresh] = useState<{ pauseId: string; state: FeedbackState }>();
-	const state = refresh?.pauseId === pauseId ? refresh.state : initial;
-	useEffect(() => {
-		if (!chatId || !pauseId || busy || questionOpen || !initial?.sittingClaimed || initial.promptClaimed || initial.session || claimed) return;
-		let active = true;
-		void readFeedback(chatId).then(state => { if (active) setRefresh({ pauseId, state }); }).catch(() => {});
-		return () => { active = false; };
-	}, [chatId, initial, busy, questionOpen, pauseId, claimed]);
-	useEffect(() => {
-		if (!chatId || !state || busy || claimed || !pauseId || attempted.current === pauseId) return;
-		if (!eligibleForSessionQuestion({ tutorTurns, questionOpen, pause: "step_closed", state })) return;
-		attempted.current = pauseId;
-		void claimSessionQuestion(chatId).then(won => { if (won) setClaimed(true); }).catch(() => {});
-	}, [chatId, state, busy, claimed, tutorTurns, questionOpen, pauseId]);
-	if (!chatId || !claimed) return null;
-	return <ClosingCard chatId={chatId} hidden={questionOpen || busy} />;
+	return !!context?.state && lessonCheckDue(answered, context.state);
 }
 
-function ClosingCard({ chatId, hidden }: { chatId: string; hidden: boolean }) {
-	const { value, change, open, saved, follow } = useRating<SessionScore | "dismissed">(undefined,
-		next => next.value === "dismissed" ? dismissSessionQuestion(chatId) : rateSession(chatId, next.value, next.reasons));
-	if (hidden || value === "dismissed") return null;
-	if (saved && !open) return <p role="status" className="study-feedback study-receipt">Thanks, noted.</p>;
-	return <section className="study-feedback study-closing" aria-label="Was this session helpful?">
-		<button type="button" className="study-dismiss" aria-label="Dismiss" onClick={() => change("dismissed", false)}><X size={16} aria-hidden /></button>
-		<h3>Was this session helpful?</h3>
-		<p>One tap. It helps us improve the tutor.</p>
-		<div className="study-scale">
-			{([1, 2, 3, 4, 5] as const).map(score => <button key={score} type="button" aria-pressed={score === value}
-				onClick={() => change(score, score <= 2)}>{score}</button>)}
+export function LessonCheck({ answered }: { answered: number }) {
+	const context = useContext(Feedback)!;
+	const [value, setValue] = useState<"up" | "down">();
+	const [note, setNote] = useState("");
+	const [excerpt, setExcerpt] = useState(false);
+	const [sending, setSending] = useState(false);
+	const id = useId();
+	async function send() {
+		if (!value || sending) return;
+		setSending(true);
+		// A failed save must never keep a student from the lesson.
+		context.setState(await rateLesson(context.chatId, value, note, excerpt)
+			.catch(() => ({ ...context.state!, lessonAt: answered })));
+	}
+	return <section className="study-feedback study-check" aria-labelledby={id + "title"}>
+		<h3 id={id + "title"}>How are the last few questions going?</h3>
+		<div className="study-check-thumbs">
+			{([["up", "Good", ThumbsUp], ["down", "Not good", ThumbsDown]] as const).map(([key, label, Icon]) =>
+				<button key={key} type="button" aria-pressed={value === key} disabled={sending} onClick={() => setValue(key)}>
+					<Icon size={18} aria-hidden />{label}
+				</button>)}
 		</div>
-		<div className="study-scale-ends"><span>Not really</span><span>Very</span></div>
-		{follow}
+		<label htmlFor={id + "note"}>What worked, or what didn&apos;t? (optional)</label>
+		<textarea id={id + "note"} rows={2} maxLength={MAX_LESSON_NOTE} value={note} disabled={sending} onChange={event => setNote(event.target.value)} />
+		<label className="study-check-share">
+			<input type="checkbox" checked={excerpt} disabled={sending} onChange={event => setExcerpt(event.target.checked)} />
+			Include the last question, my answer and the tutor&apos;s reply
+		</label>
+		<div className="study-check-end">
+			<p>UUAIS admins read this without your name.</p>
+			<Button type="button" disabled={!value || sending} onClick={() => { void send(); }}>Continue</Button>
+		</div>
 	</section>;
 }

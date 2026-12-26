@@ -1,90 +1,102 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/lh_banner_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/lh_banner_light.png">
-    <img src="docs/assets/lh_banner_light.png" alt="LearnHarness" width="640">
-  </picture>
-</p>
+# UUAIS Learning System
 
-<p align="center"><strong>An agent harness for learning.</strong></p>
+An AI tutor that finds out what you already know, plans a lesson from there, and asks you to think at every step. [UU AI Society](https://www.uuais.com) runs it for its members at [learn.uuais.com](https://learn.uuais.com).
 
-<p align="center">
-  <a href="https://learnharness.ai">Download</a> ·
-  <a href="#how-it-works">How it works</a> ·
-  <a href="docs/README.md">Documentation</a> ·
-  <a href="https://github.com/amosblomqvist/learnharness/issues">Issues</a> ·
-  <a href="https://discord.gg/5tCHHQEB2e">Discord</a>
-</p>
+It is a hosted version of **[LearnHarness](https://github.com/amosblomqvist/learnharness)**, the open-source learning app by Amos Blomqvist. The teaching method, the lesson engine and the knowledge graph come from there. This repository adds what a shared web service needs, a course catalogue, and its own interface.
 
-LearnHarness uses AI agents to plan and teach lessons from your current understanding to your goal. It builds a detailed picture of what you understand and how you reason. That picture is updated as you learn.
+> **Want a tutor on your own computer?** Use [LearnHarness](https://learnharness.ai). It is a desktop app with your own models, plugins and local files.
 
-Instead of just giving you an explanation, it uses your answers and thinking to decide what you need next. Teaching builds understanding one reasoning step at a time. Practice makes it usable. A persistent knowledge graph carries it across sessions.
+![A lesson in Statistical Machine Learning: the tutor plots why a model is biased, with the next question waiting below](docs/assets/hosted/lesson.png)
 
-![LearnHarness teaching session](docs/assets/teaching-session.png)
+## What a student does
 
-## How it works
+1. **Pick a course or ask about anything.** Course pages show the official syllabus. Start from a single learning outcome or from the whole course.
+2. **Answer a few questions first.** The tutor finds where your understanding ends before it teaches.
+3. **Follow the plan.** Each step builds on the last. You predict, read a short explanation, then check yourself.
+4. **Practise later.** Practice sessions pose mixed problems without telling you which idea to use.
+5. **Watch the map grow.** Ideas you have worked through are linked together and carried into later lessons.
 
-1. **Measure.** Before teaching, the agent finds where your understanding ends on each part the lesson depends on. Your answers, confidence, and thinking show it where to start.
-2. **Plan.** It works out a dependency map from that starting point to your goal. You can see the plan, and the lesson adapts when your understanding turns out different.
-3. **Teach.** Each step builds on something you already understand. You predict, get an explanation, and check your understanding. Confusions are repaired before anything is built on them. The aim is for the goal to feel obviously true, not merely familiar.
-4. **Practice.** Separate sessions pose varied problems that require the right knowledge to come to mind without being named first. Problems and hints adapt to your reasoning.
+| Start from a course | Pick up where you left off | See how the ideas connect |
+| --- | --- | --- |
+| ![A course page with its learning outcomes](docs/assets/hosted/course.png) | ![The home page with the current lesson, a warm-up question and the course outcomes](docs/assets/hosted/home.png) | ![Reasoning chains from the lesson: which ideas lead to which conclusion](docs/assets/hosted/map.png) |
 
-**Think out loud.** The thinking fields let you explain your reasoning, uncertainties, and reactions in your own words. This is how the agent gets a detailed picture rather than just a record of right and wrong answers. You can type or use dictation.
+## What this fork adds
 
-**Bring your files.** In the desktop app, attach PDFs, photos, or any other file with the paperclip, or drag them in. The file stays where it is: the message carries its path, and the agent reads it from there.
+| | LearnHarness | This fork |
+| --- | --- | --- |
+| Runs | On your computer | On a server, for many students, in the browser and on phones |
+| AI models | You choose and pay | The society chooses. Each student has a weekly allowance and can connect their own OpenRouter account |
+| Storage | Plain files you can open | One encrypted database per student, locked with a key the student holds |
+| Courses | Optional plugin | Built in: search, syllabus versions, outcome marks and course materials |
+| Home | Session list | A study desk: where you left off, quick recall questions, next steps |
+| Tools | Files, code, plugins, dictation, web research | Teaching tools and uploads only |
+| Feedback | – | Thumbs on answers, and a short check every five questions |
 
-The agent can also research questions in the background, create visual explanations, show your own images in the lesson and mark them up with arrows and labels (including figures it crops straight out of your PDFs, such as lecture slides), and build interactive demonstrations.
+Without the hosted build flag, the code still builds the ordinary LearnHarness app.
 
-## Knowledge that carries forward
+## How it fits together
 
-What you are taught accumulates as propositions and reasoning chains: individual claims and the premises that lead to them. The graph shows this structure, with links back to the source sessions. You can also import notes.
-
-Future teaching sessions can read the graph instead of starting from scratch. Practice sessions can draw their material from it. It stores the ideas and their connections, not ratings of your ability.
-
-![LearnHarness knowledge graph](docs/assets/knowledge-graph.png)
-
-## Download and get started
-
-**[Download from learnharness.ai](https://learnharness.ai)** · [GitHub Releases](https://github.com/amosblomqvist/learnharness/releases)
-
-- **macOS (Apple Silicon):** signed and notarized DMG. Drag the app to Applications.
-- **Windows (x64):** run the installer. It is currently unsigned; Windows may show an “unknown publisher” or SmartScreen warning.
-- **Linux (x64):** make the AppImage executable and open it, or install the Debian/Ubuntu `.deb`.
-
-Choose your models, then start a session with what you want to understand. You can use provider API keys, supported subscription connections in the desktop app, an installed [Claude Code CLI](docs/claude-code.md), or a [custom OpenAI-compatible endpoint](docs/custom-providers.md), including a local model server. Dictation supports cloud services, a custom transcription server, and on-device Parakeet with an explicitly downloaded speech model.
-
-For optional web search, add a key under Settings → Providers → Search for Tavily, Brave, Exa, Firecrawl, hosted Ollama, or DeepSeek Search. DeepSeek Search sends queries to DeepSeek and uses your account balance. Adding a DeepSeek model key alone does not activate search.
-
-See [Getting started](docs/getting-started.md) for model setup, dictation, files, and notes imports, and [context, caching, and costs](docs/compaction-accounting.md) for advanced cache preferences.
-
-All three platforms support in-app updates.
-
-## Your keys, your data
-
-- **Your keys and models.** No LearnHarness subscription or markup. Billing depends on your provider, CLI configuration, subscription, or local setup. The live cost meter estimates known API costs, not subscription, CLI, or custom-endpoint charges.
-- **Local storage.** Your chats, graph, settings, and API keys live on your machine. Learning records are plain files you can inspect.
-- **External services.** Models run through your configured providers. Model requests send the context needed for the task; web research and dictation also contact external services. Local storage does not mean offline processing.
-- **Inspectable behavior.** System prompts are visible and editable. The app is open source under the AGPL-3.0 license.
-
-## Development and support
-
-```bash
-npm ci
-npm run plugins:setup
-npm run dev        # http://localhost:3000
-npm test           # fixtures and fake providers
+```mermaid
+flowchart LR
+  B[Browser] --> G[Gateway<br/>sign-in, keys, allowance]
+  G --> A[This app<br/>lessons and interface]
+  A --> D[(One encrypted<br/>database per student)]
+  A -- AI requests --> G
+  G --> O[OpenRouter<br/>zero data retention]
 ```
 
-See the [documentation index](docs/README.md) for all guides, [development](docs/development.md) for setup and checks, [architecture](docs/architecture.md) for the runtime, [keyboard shortcuts](docs/keyboard.md), [themes](docs/themes.md) for the theme file format, and [desktop builds and releases](docs/desktop-release.md).
+**The gateway is not in this repository.** It handles sign-in, passes the student's key to the app while they study, picks the model and counts the allowance. The app refuses requests that the gateway hasn't signed, so the hosted version does not run on its own. The [hosted guide](docs/hosted/README.md) describes the settings, requests and signatures a gateway has to provide.
 
-For trusted local plugins, start with the [authoring guide and capability map](docs/plugin-authoring.md), or open **Settings → Community plugins → Download authoring skill** for the guide, examples and SDK in one ZIP. To publish a release ZIP for automatic Community catalog discovery, see [Get your plugin discovered](docs/plugin-authoring.md#get-your-plugin-discovered). Use [`examples/plugins/`](examples/plugins/) for small runnable templates, [`plugins/`](plugins/) for feature source projects, and the [host architecture](docs/plugin-architecture.md) for internals.
+While a student is studying, the server holds their key in memory to run the tutor. Someone with full access to the server could read an open session, so this is encryption at rest, not end-to-end encryption.
 
-Questions, bug reports, and feature requests: [GitHub Issues](https://github.com/amosblomqvist/learnharness/issues).
+## Run it
 
-Security vulnerabilities: report privately as described in [SECURITY.md](SECURITY.md), not in public issues.
+You need Node 24.
 
-## License
+**The ordinary app**, with your own model key, at http://localhost:3000:
 
-[AGPL-3.0](LICENSE)
+```sh
+npm ci
+npm run plugins:setup
+npm run dev
+```
 
-The app is free and open forever. If we ever charge for anything, it will be for convenience — managed keys, hosting — never for features you can run locally.
+**The hosted app**, behind your own gateway, with the [required settings](docs/hosted/README.md#required-configuration):
+
+```sh
+npm ci
+npm run plugins:setup
+npm run build:hosted
+UUAIS_HOSTED=1 npm run start:hosted
+```
+
+`node scripts/smoke-hosted.mjs` checks a hosted build against a stand-in gateway, without calling an AI.
+
+## Where to look
+
+| You want to | Start here |
+| --- | --- |
+| Reuse the interface | [`components/hosted/`](components/hosted) and [`app/uuais.css`](app/uuais.css) |
+| Use the course catalogue in desktop LearnHarness | [`plugins/course-selector/`](plugins/course-selector) |
+| See how student data is separated and encrypted | [`src/hosted/`](src/hosted) and [Storage and retention](docs/hosted/README.md#storage-and-retention) |
+| Merge a new LearnHarness version | [Merge checklist](docs/hosted/SEAMS.md) |
+| Know what is tested and what isn't | [Status](docs/hosted/STATUS.md) |
+| Understand the lesson engine | [LearnHarness documentation](docs/README.md) |
+
+## Status
+
+This is a pilot with a small group of students. We have no evidence yet that it improves results, and the tutor can be wrong.
+
+## Questions and contributions
+
+- **This fork:** open an [issue](https://github.com/uuaisociety/learn/issues) or write to it@uuais.com. Report security problems in the hosted parts by email, not in an issue.
+- **The lesson engine, desktop app and plugins:** go to [LearnHarness](https://github.com/amosblomqvist/learnharness/issues), so everyone gets the fix. Its [security policy](SECURITY.md) covers that code.
+
+## Licence and credits
+
+[AGPL-3.0](LICENSE). If you run a changed version for others, you have to offer them its source.
+
+- **[LearnHarness](https://github.com/amosblomqvist/learnharness)** by Amos Blomqvist and contributors (AGPL-3.0)
+- **[course-atlas](https://github.com/All-Light/course-atlas)** for syllabus data (CC BY-SA 4.0)
+
+UU AI Society is a student society. The service is not run or endorsed by the university.

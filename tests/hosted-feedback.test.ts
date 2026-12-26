@@ -1,20 +1,33 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	claimSessionQuestion, clearRating, dismissSessionQuestion, eligibleForSessionQuestion, rateItem, rateSession, readFeedback,
-} from "../components/hosted/feedback.ts";
-import { quizMetric } from "../src/hosted/feedback.ts";
+import { clearRating, rateItem, rateLesson, readFeedback } from "../components/hosted/feedback.ts";
+import { answeredQuestions, lessonCheckDue, quizMetric } from "../lib/hosted-feedback.ts";
+import { lessonExcerpt } from "../src/hosted/feedback.ts";
+import { newAnswerResult, newThinkingMessage, newUserMessage, type LhMessage, type QuestionAnswerData } from "../src/core/index.ts";
 
-test("the session question requires an eligible pause and is asked only once", () => {
-	const ready = { tutorTurns: 8, questionOpen: false, state: { items: [] }, pause: "leaving" } as const;
-	for (const pause of ["leaving", "plan_completed", "step_closed"] as const) {
-		assert.equal(eligibleForSessionQuestion({ ...ready, state: { items: [] }, pause }), true);
-	}
-	for (const change of [{ tutorTurns: 7 }, { questionOpen: true }, { pause: null },
-		{ state: { items: [], sittingClaimed: true } }, { state: { items: [], promptClaimed: true } }, { state: { items: [], session: { value: "dismissed" as const, reasons: [] } } },
-		{ state: { items: [], session: { value: 5 as const, reasons: [] } } }]) {
-		assert.equal(eligibleForSessionQuestion({ ...ready, state: { items: [] }, ...change }), false);
-	}
+const quizAnswer = (changes: Partial<QuestionAnswerData> = {}): QuestionAnswerData => ({ kind: "quiz", questionText: "Which?", dontKnow: false,
+	correct: true, options: [{ index: 1, label: "One" }, { index: 2, label: "Two" }], answers: [{ label: "Two" } as never], answeredAt: "now", ...changes });
+const assistant = (...content: unknown[]) => ({ id: "a", role: "assistant", content } as LhMessage);
+
+test("the lesson is rated after every fifth answered quiz or practice problem", () => {
+	assert.deepEqual([4, 5, 9].map(n => lessonCheckDue(n, { items: [] })), [false, true, true]);
+	assert.deepEqual([9, 10, 12].map(n => lessonCheckDue(n, { items: [], lessonAt: 5 })), [false, true, true]);
+	const messages = [
+		newAnswerResult("1", "quiz", quizAnswer()), newAnswerResult("2", "probe", quizAnswer({ dontKnow: true, correct: undefined })),
+		newAnswerResult("3", "quiz", quizAnswer({ dismissed: true })), newAnswerResult("4", "recall", quizAnswer({ kind: "explain" })),
+		newUserMessage("Why?"), newThinkingMessage("p", "First try"), newThinkingMessage("p", "Second try"), newThinkingMessage("q", "Other"),
+	];
+	assert.deepEqual(answeredQuestions(messages), [0, 1, 5, 7]);
+});
+
+test("the shared excerpt holds the last question, the student's answer and the reply that followed", () => {
+	const messages = [assistant({ type: "text", text: "Earlier" }), newAnswerResult("1", "quiz", quizAnswer({ correct: false, thinking: "Because" })),
+		assistant({ type: "thinking", thinking: "hidden" }, { type: "text", text: "Not quite." }), assistant({ type: "text", text: "Next." })];
+	assert.deepEqual(lessonExcerpt(messages, 1), { question: "Which?\n- One\n- Two", answer: "Two (not correct) \nThinking: Because", reply: "Not quite.\n\nNext." });
+	assert.equal(lessonExcerpt([newAnswerResult("1", "quiz", quizAnswer({ dontKnow: true, answers: [] }))], 0).answer, "Don't know");
+	const practice = [assistant({ type: "toolCall", id: "p", name: "problem", arguments: { statement: "Solve" } }), newThinkingMessage("p", "x = 2"), assistant({ type: "text", text: "Yes." })];
+	assert.deepEqual(lessonExcerpt(practice, 1), { question: "Solve", answer: "x = 2", reply: "Yes." });
+	assert.equal(lessonExcerpt([...practice.slice(0, 2), assistant({ type: "text", text: "y".repeat(9000) })], 1).reply.length, 8000);
 });
 
 test("only graded quizzes and probes yield closed categories, and only the question note counts", () => {
@@ -31,27 +44,25 @@ test("only graded quizzes and probes yield closed categories, and only the quest
 	assert.equal(quizMetric("recall", answer), undefined);
 });
 
-test("the client sends strict item, session and claim requests", async t => {
+test("the client sends strict item and lesson requests", async t => {
 	const calls: unknown[] = [];
 	t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
 		calls.push([url, init.method ?? "GET", init.body && JSON.parse(String(init.body))]);
-		return Response.json(url.endsWith("feedback-prompt") ? { claimed: true } : { items: [] });
+		return Response.json({ items: [] });
 	});
 	assert.deepEqual(await readFeedback("chat"), { items: [] });
 	await rateItem("chat", "message", "m", "up");
 	await rateItem("chat", "quiz", "a", "down", ["answer_key"]);
 	await clearRating("chat", "quiz", "a");
-	assert.equal(await claimSessionQuestion("chat"), true);
-	await rateSession("chat", 4);
-	await dismissSessionQuestion("chat");
+	await rateLesson("chat", "up", "  ", false);
+	await rateLesson("chat", "down", " Too fast ", true);
 	const url = "/api/hosted/feedback?chatId=chat";
 	assert.deepEqual(calls, [
 		[url, "GET", undefined],
 		[url, "POST", { target: "message", item: "m", value: "up", reasons: [] }],
 		[url, "POST", { target: "quiz", item: "a", value: "down", reasons: ["answer_key"] }],
 		[url, "POST", { target: "quiz", item: "a", value: "cleared", reasons: [] }],
-		["/api/hosted/sessions/chat/feedback-prompt", "POST", {}],
-		["/api/hosted/feedback", "POST", { target: "session", chatId: "chat", value: 4, reasons: [] }],
-		["/api/hosted/feedback", "POST", { target: "session", chatId: "chat", value: "dismissed", reasons: [] }],
+		[url, "POST", { target: "lesson", value: "up", excerpt: false }],
+		[url, "POST", { target: "lesson", value: "down", note: "Too fast", excerpt: true }],
 	]);
 });

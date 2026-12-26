@@ -134,7 +134,7 @@ import type { TranscriptEntryDescriptor, TranscriptPluginActionScope } from "./t
 import { readingThinkingEntry } from "./thinking-block";
 import { UUAIS_UI } from "./hosted/flags";
 import { feedbackTranscript } from "./hosted/feedback-transcript";
-import { FeedbackProvider, ItemFeedback, SessionFeedback } from "./hosted/feedback-ui";
+import { FeedbackProvider, ItemFeedback, LessonCheck, useLessonCheck } from "./hosted/feedback-ui";
 import { RecallWhileYouWait } from "./hosted/recall-card";
 import { LessonMaterials } from "./hosted/materials";
 import { replyStarted } from "./hosted/recall-pick";
@@ -1889,8 +1889,8 @@ export function Chat({
 
 	const canonicalSourceIds = useMemo(() => new Set(canonicalMessages.map(message => message.id)), [canonicalMessages]);
 	// The scripted tutorial has no saved chat or feedback endpoints.
-	const feedback = useMemo(() => UUAIS_UI && !pagePath ? feedbackTranscript(nativeMessages, messages, turns, planTree) : null,
-		[nativeMessages, messages, turns, planTree, pagePath]);
+	const feedback = useMemo(() => UUAIS_UI && !pagePath ? feedbackTranscript(nativeMessages, messages, turns) : null,
+		[nativeMessages, messages, turns, pagePath]);
 	const [notices, setNotices] = useState<Record<string, HostedNotice["action"]>>({});
 	useServerEvent("hosted-notice", event => {
 		if (HOSTED && event.chatId === chatId) setNotices(current => ({ ...current, [event.messageId]: event.action }));
@@ -2164,10 +2164,6 @@ export function Chat({
 			{retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
-	if (feedback) transcriptTail.push({ key: "session-feedback", kind: "anchor", node: <SessionFeedback
-		tutorTurns={feedback.tutorTurns} pauseId={feedback.pauseId}
-		questionOpen={!!pending || pluginOwnsDock || !!activeProblem || malformedQuestions.length > 0}
-		busy={busy || compacting || !!error || pathname !== `/chat/${encodeURIComponent(chatId)}`} /> });
 	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
 	// the tail, so whatever arrives when the wait ends lands above its reserve.
 	if (UUAIS_UI) transcriptTail.push({ key: "uuais-recall", kind: "anchor", node: <RecallWhileYouWait chatId={chatId}
@@ -2185,6 +2181,7 @@ export function Chat({
 			}}
 		>
 		<LessonMaterials chatId={chatId}>
+		<FeedbackProvider chatId={chatId} off={!feedback}>
 		<SessionMermaidContext.Provider
 			value={{
 				openMermaid: setMermaidFocus,
@@ -2341,7 +2338,7 @@ export function Chat({
 					<TranscriptElementReporter onElement={setTranscriptElement} />
 					<ConversationContent className="min-h-full gap-0 p-0" style={dockExitFloor ? { minHeight: `max(100%, ${dockExitFloor}px)` } : undefined}>
 						<div ref={transcriptColumnRef} data-session-find-root="" className={`${COLUMN} lh-transcript-flow flex ${dockExitFloor ? "flex-none" : "flex-1"} flex-col pt-4`}>
-							{feedback ? <FeedbackProvider key={chatId} chatId={chatId}>{transcript}</FeedbackProvider> : transcript}
+							{transcript}
 						</div>
 
 						{/* The dock's reserved tail (DockOverlay reports its height):
@@ -2358,6 +2355,8 @@ export function Chat({
 				    height morph (typing, a question growing the band, the
 				    fold) and NEVER overlaps the composer. */}
 				<DockOverlay
+					answered={feedback?.answered ?? 0}
+					settled={!busy && !compacting && !error}
 					statsPortalHostRef={sessionFindScopeRef}
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
@@ -2563,6 +2562,7 @@ export function Chat({
 		</SavedDispatchReturnsContext.Provider>
 		</JobsContext.Provider>
 		</SessionMermaidContext.Provider>
+		</FeedbackProvider>
 		</LessonMaterials>
 		{/* The BYOK setup flow (owner, 2026-09-22): one mount serves the
 		    persistent CTA, the refused-send interception, and the job cards'
@@ -2745,7 +2745,12 @@ export function DockOverlay({
 	dictationCancel,
 	setupCta,
 	queuedSteers,
+	answered = 0,
+	settled = true,
 }: {
+	/** Hosted builds: questions answered so far. Every few, the student rates the lesson before the next one. */
+	answered?: number;
+	settled?: boolean;
 	viewReader?: SessionInputViewReader;
 	viewTargets?: SessionViewTargets;
 	unavailableOccurrence?: import("@/src/core").PluginSubmissionOccurrence;
@@ -2916,7 +2921,9 @@ export function DockOverlay({
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
-	const mode = pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
+	const checkDue = useLessonCheck(answered);
+	const checkFirst = checkDue && ownsDock;
+	const mode = checkFirst ? "lesson-check" : pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
 		? `question:${pending.key}`
 		: practice
 			? `practice:${pluginPractice?.snapshot.problemId ?? practiceDraftKey ?? practice.toolCallId}`
@@ -3290,6 +3297,7 @@ export function DockOverlay({
 					<div ref={viewportRef} data-dock-viewport="" className="pointer-events-auto">
 					<div ref={bodyRef}>
 					{setupCta}
+					{checkDue && !ownsDock && settled && <div className="pointer-events-auto mb-2 rounded-2xl border bg-card shadow-lg"><LessonCheck answered={answered} /></div>}
 					{reconciliation === "failed" && <div role="alert" className="mb-2 rounded-2xl border bg-card px-4 py-3 text-sm">Could not sync the saved session. <Button type="button" variant="ghost" onClick={onRetrySync}>Retry syncing</Button></div>}
 					{/* The queued-steer indicator (owner spec 2026-10-03): quiet
 					    one-liners above the shell - right-aligned to where its corner
@@ -3300,7 +3308,7 @@ export function DockOverlay({
 					    teach-phase check waits — the same cue that collapses it. It
 					    claims dictated speech until the learner reveals the check
 					    (the dock reclaims then). Rides the check answer on submit. */}
-					{(pending || pluginQuestion) && requiresReveal && (
+					{(pending || pluginQuestion) && requiresReveal && !checkFirst && (
 						<ReadingThinkingField
 							inputRef={readingInputRef}
 							value={readingThinking}
@@ -3328,7 +3336,7 @@ export function DockOverlay({
 							key={mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
-							{pluginQuestion && pluginDraft ? (
+							{checkFirst ? <LessonCheck answered={answered} /> : pluginQuestion && pluginDraft ? (
 								<PluginQuestionDockContent viewReader={customViewReader} widthPreference={widthPreference} registration={questionRegistration} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">

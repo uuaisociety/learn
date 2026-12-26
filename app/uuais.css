@@ -613,10 +613,10 @@ html.uuais {
 	& .study-rating { display: flex; align-items: center; gap: 2px; }
 	& .study-rating span { margin-right: 6px; }
 	& .study-turn-feedback .study-rating::after { content: ""; flex: 1; height: 1px; margin-left: 6px; background: var(--border); }
-	& .study-rating button, & .study-dismiss {
+	& .study-rating button {
 		display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: var(--muted-foreground);
 	}
-	& .study-rating button:is(:hover:enabled, [aria-pressed=true]), & .study-dismiss:hover { color: var(--foreground); background: var(--accent); }
+	& .study-rating button:is(:hover:enabled, [aria-pressed=true]) { color: var(--foreground); background: var(--accent); }
 	& .study-rating button:last-child[aria-pressed=true] { color: var(--lh-error); }
 	& .study-quiz-feedback {
 		display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
@@ -626,23 +626,31 @@ html.uuais {
 	& .study-quiz-feedback [data-testid="tucked-explanation"] { display: contents; }
 	& .study-quiz-feedback [data-testid="tucked-explanation"] > div, & .study-quiz-feedback > [aria-live] { grid-column: 1 / -1; }
 	& .study-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-	& .study-reasons button, & .study-scale button {
+	& .study-reasons button {
 		border: 1px solid var(--border); background: var(--card); color: var(--foreground);
 		border-radius: 999px; padding: 4px 11px; font-size: 12.5px;
 	}
-	& .study-reasons button:hover, & .study-scale button:hover { border-color: var(--foreground); }
-	& :is(.study-reasons, .study-scale) button[aria-pressed=true] {
+	& .study-reasons button:hover { border-color: var(--foreground); }
+	& .study-reasons button[aria-pressed=true] {
 		background: var(--foreground); color: var(--background); border-color: var(--foreground);
 	}
 	& .study-reasons small { flex-basis: 100%; min-height: 1.5em; font-size: 12.5px; }
-	& .study-closing, & .study-receipt { flex: none; margin-block: 16px 8px; }
-	& .study-closing { position: relative; border: 1px solid var(--border); border-radius: 16px; padding: 16px 18px; background: var(--card); }
-	& .study-closing h3 { margin: 0 24px 4px 0; font-size: 16px; font-weight: 600; color: var(--foreground); }
-	& .study-closing p { margin-bottom: 12px; font-size: 13.5px; }
-	& .study-dismiss { position: absolute; top: 8px; right: 8px; }
-	& .study-scale { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-	& .study-scale button { background: var(--background); border-radius: 10px; padding: 8px 0; font: 400 13px/1.5 var(--font-mono); }
-	& .study-scale-ends { display: flex; justify-content: space-between; font-size: 11.5px; margin-top: 4px; }
+	& .study-check { display: grid; gap: 10px; padding: 16px 18px; font-size: 14px; }
+	& .study-check h3 { font-size: 16px; font-weight: 600; color: var(--foreground); }
+	& .study-check-thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+	& .study-check-thumbs button {
+		display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;
+		border: 1px solid var(--border); border-radius: 10px; background: var(--background); color: var(--foreground); font-size: 15px;
+	}
+	& .study-check-thumbs button:hover:enabled { border-color: var(--foreground); }
+	& .study-check-thumbs button[aria-pressed=true] { background: var(--foreground); color: var(--background); border-color: var(--foreground); }
+	& .study-check textarea {
+		width: 100%; resize: vertical; min-height: 60px; padding: 8px 11px; border: 1px solid var(--input); border-radius: 10px;
+		background: var(--background); color: var(--foreground); font-size: 15px;
+	}
+	& .study-check-share { display: flex; align-items: flex-start; gap: 8px; color: var(--foreground); cursor: pointer; }
+	& .study-check-share input { flex: none; width: 16px; height: 16px; margin-top: 2px; accent-color: var(--foreground); }
+	& .study-check-end { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 	@media (prefers-reduced-motion: no-preference) {
 		& .study-feedback button { transition: background-color .15s var(--ease-ios), color .15s, border-color .15s; }
 	}

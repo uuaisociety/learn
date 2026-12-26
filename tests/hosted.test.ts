@@ -460,6 +460,24 @@ async function tutorTurn(id: string, input: { type: "text"; text: string } | { t
 	return as("alice", () => chatStore.getChat(id)!.messages);
 }
 
+test("only a teaching turn without a plan asks the gateway for its planner", async () => {
+	const handedOver = [
+		{ role: "assistant", id: "probe", stopReason: "toolUse", content: [{ type: "toolCall", id: "done", name: "probe_done", arguments: { assessment: "Ready" } }] },
+		{ role: "toolResult", id: "probed", toolCallId: "done", toolName: "probe_done", content: [{ type: "text", text: "ok" }], details: { ok: true }, isError: false, timestamp: 1 },
+	] as never[];
+	const steps = async (prepare: (id: string) => void) => {
+		const id = await as("alice", () => { const chat = chatStore.createChat("Plan"); prepare(chat.id); return chat.id; });
+		await tutorTurn(id, { type: "text", text: "Go on" });
+		return calls.filter(c => c.fields.chatId === id && c.fields.role === "tutor").map(c => c.fields.step);
+	};
+	assert.deepEqual(await steps(() => {}), [undefined], "the warm-up is not planning");
+	assert.deepEqual(await steps(id => chatStore.saveMessages(id, handedOver)), ["plan"]);
+	assert.deepEqual(await steps(id => {
+		chatStore.saveMessages(id, handedOver);
+		chatStore.saveTree(id, { nodes: [{ id: "a", title: "A" }], edges: [], version: 1 });
+	}), [undefined], "the session's own tutor teaches from the plan");
+});
+
 test("hosted Practice starts and settles with problem and conclude but no desktop tools", async () => {
 	const id = await as("alice", () => chatStore.createChat("Calculus", "practice").id);
 	const messages = await tutorTurn(id, { type: "text", text: "lets practice calculus" });
@@ -880,31 +898,21 @@ test("authenticated feedback is strict, session-key encrypted, replaceable, and 
 		{ ...initial, value: 1 }, { ...initial, target: "user" }, { ...initial, item: "" }, { ...initial, reasons: null },
 		{ ...initial, chatId }, { ...initial, item: "x".repeat(5000) }]) assert.equal((await hostedPost(path, body)).status, 400);
 	assert.equal((await hostedPost(path, { ...initial, item: "not-an-answer" })).status, 404);
-	const session = { target: "session", chatId, value: 4, reasons: ["too_fast"] };
-	for (const value of [0, 6, 2.5, "4", null]) assert.equal((await hostedPost("feedback", { ...session, value })).status, 400);
-	assert.equal((await hostedPost("feedback", { ...session, text: "PRIVATE" })).status, 400);
 	assert.equal((await hostedPost(path + "&unknown=1", initial)).status, 400);
-	assert.equal((await hostedPost(path, session)).status, 400);
 	assert.deepEqual(await (await hostedPost(path, initial)).json(), { items: [{ ...initial, item: answer.id }] });
 	const updated = { target: "quiz", item: answer.id, value: "up", reasons: [] };
 	assert.deepEqual(await (await hostedPost(path, updated)).json(), { items: [updated] });
 	const message = { target: "message", item: "PRIVATE_message", value: "up", reasons: [] };
 	assert.deepEqual(await (await hostedPost(path, message)).json(), { items: [updated, message] });
 	await hostedPost(path, { ...initial, value: "cleared", reasons: [] });
-	const claim = () => hostedPost("sessions/" + chatId + "/feedback-prompt", {}).then(r => r.json());
-	assert.deepEqual((await Promise.all([claim(), claim()])).map(r => r.claimed).sort(), [false, true]);
-	await hostedPost("feedback", session);
-	await hostedPost("feedback", { ...session, value: "dismissed", reasons: [] });
-	assert.deepEqual(await (await get("alice")).json(), { items: [message], promptClaimed: true, sittingClaimed: true, session: { value: "dismissed", reasons: [] } });
+	assert.deepEqual(await (await get("alice")).json(), { items: [message] });
 	const hash = (item: string) => createHmac("sha256", appKey).update(chatId + "|" + item).digest("hex").slice(0, 32);
-	const events = await metricsFor(chatId, 6);
+	const events = await metricsFor(chatId, 4);
 	assert.deepEqual(events, [
 		{ type: "rating", meta: { ...initial, item: hash(answer.id) } },
 		{ type: "rating", meta: { ...updated, item: hash(answer.id) } },
 		{ type: "rating", meta: { ...message, item: hash(message.item) } },
 		{ type: "rating", meta: { ...updated, value: "cleared", item: hash(answer.id) } },
-		{ type: "session_rating", meta: { value: 4, reasons: ["too_fast"] } },
-		{ type: "session_rating", meta: { value: "dismissed", reasons: [] } },
 	]);
 	assert.ok(!JSON.stringify(events).includes(answer.id));
 	assert.doesNotMatch(JSON.stringify(events), /PRIVATE/);
@@ -1033,37 +1041,32 @@ test("hosted student settings, seeds, histories, usage, errors and both exports 
 		assert.match(strFromU8(files[path]!), /Visible learner text/);
 });
 
-test("one claim across chats per continuous sitting, with a permanent limit per chat", async t => {
-	const minute = 60_000;
-	const first = Date.now() + 30 * minute;
-	t.mock.timers.enable({ apis: ["Date"], now: first });
-	const [a, b, c] = await as("alice", () => ["A", "B", "C"].map(title => chatStore.createChat(title).id));
-	const claim = async (id: string) => (await (await hostedPost("sessions/" + id + "/feedback-prompt", {})).json()).claimed;
-	const readState = async (id: string) => (await fetch(origin + "/api/hosted/feedback?chatId=" + id, { headers: auth("alice") })).json();
-	assert.equal(await claim(a!), true);
-	assert.equal((await readState(b!)).sittingClaimed, true);
-	assert.equal(await claim(b!), false);
-	await as("alice", () => settingsStore.writeSettings({ version: 1, appearance: { compactSessionList: true } }));
-	t.mock.timers.tick(14 * minute);
-	await hostedPost("sessions/" + b + "/open", { timeZone: "UTC" });
-	t.mock.timers.tick(14 * minute);
-	assert.equal(await claim(b!), false, "28 minutes but no 15-minute gap");
-	t.mock.timers.tick(14 * minute);
-	await fetch(origin + "/api/chat", { method: "POST", headers: auth("alice"), body: JSON.stringify({ chatId: b, input: { type: "answer" } }) });
-	t.mock.timers.tick(14 * minute);
-	assert.equal(await claim(b!), false, "a foreground submission continued the sitting");
-	t.mock.timers.tick(10 * minute);
-	await fetch(origin + "/api/chats/" + b + "?view=stats", { headers: auth("alice") });
-	t.mock.timers.tick(5 * minute);
-	assert.equal((await readState(b!)).sittingClaimed, undefined, "polling did not extend the sitting");
-	assert.equal(await claim(a!), false, "the previous card stays claimed");
-	assert.equal(await claim(b!), true);
-	assert.equal(await claim(c!), false);
-	const settings = await as("alice", () => read<{ sitting: { lastActivityAt: number; lastClaimAt: number } }>("settings", "0")!);
-	assert.equal(settings.sitting.lastClaimAt, Date.now());
-	assert.equal(settings.sitting.lastActivityAt, Date.now());
-	assert.doesNotMatch(JSON.stringify(await readState(b!)), /lastClaimAt|lastActivityAt/);
-	assert.equal(await as("alice", () => settingsStore.readSettings()?.appearance?.compactSessionList), true);
-	t.mock.timers.tick(15 * minute);
-	assert.equal(await claim(c!), true);
+test("a lesson thumb is taken once per five answers, and content leaves the session only when shared", async () => {
+	const { newAnswerResult } = await import("../src/core/native-messages.ts");
+	const chatId = await as("alice", () => chatStore.createChat("PRIVATE subject").id);
+	const answers = (count: number) => as("alice", () => chatStore.saveMessages(chatId, [
+		...Array.from({ length: count }, (_, i) => newAnswerResult("q" + i, "quiz", privateAnswer)),
+		{ role: "assistant", id: "reply", content: [{ type: "text", text: "PRIVATE reply" }] } as never,
+	]));
+	const path = "feedback?chatId=" + chatId;
+	const thumb = { target: "lesson", value: "down", excerpt: false };
+	const sent = async (count: number) => {
+		const found = () => calls.filter(c => c.path === "/internal/lesson-feedback" && c.body.chatId === chatId);
+		for (let i = 0; i < 80 && found().length < count; i++) await delay(10);
+		return found().map(c => c.body);
+	};
+	await answers(4);
+	assert.deepEqual(await (await hostedPost(path, thumb)).json(), { items: [] });
+	await answers(5);
+	for (const bad of [{ value: "ok" }, { note: "" }, { note: "x".repeat(1001) }, { excerpt: "yes" }, { excerpt: undefined }, { question: "x" }])
+		assert.equal((await hostedPost(path, { ...thumb, ...bad })).status, 400);
+	assert.equal((await hostedPost(path, thumb, "bob")).status, 404);
+	const both = await Promise.all([hostedPost(path, thumb), hostedPost(path, thumb)]);
+	for (const response of both) assert.deepEqual(await response.json(), { items: [], lessonAt: 5 });
+	assert.deepEqual(await sent(1), [{ uid: "alice", chatId, value: "down" }]);
+	await answers(10);
+	await hostedPost(path, { ...thumb, value: "up", note: " Clear ", excerpt: true });
+	assert.deepEqual((await sent(2))[1], { uid: "alice", chatId, value: "up", note: "Clear",
+		excerpt: { question: "PRIVATE quiz?", answer: "(correct) \nThinking: PRIVATE thinking?", reply: "PRIVATE reply" } });
+	assert.equal((await sent(2)).length, 2);
 });

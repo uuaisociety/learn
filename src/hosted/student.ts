@@ -17,9 +17,8 @@ import { admitted } from "./admission.ts";
 import { access, ids, read, snapshot, write } from "./db.ts";
 import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
-import { claimFeedbackPrompt, feedbackRequest, openedSession } from "./feedback.ts";
+import { feedbackRequest, openedSession } from "./feedback.ts";
 import { metric, policy, preferences } from "./policy.ts";
-import { studyActivity } from "./study-sitting.ts";
 import { sessionInfo } from "./stores.ts";
 import { currentUid } from "./tenant.ts";
 
@@ -128,7 +127,6 @@ async function receive(request: Request, chatId: string, limits: NonNullable<Ret
 		access(() => {
 			if (image) chatStore.saveImageSnapshot(chatId, image.snapshotId, image);
 			write("upload", id, reading ? { ...result, reading } : result, { chatId });
-			studyActivity();
 		});
 		metric("upload_parsed", currentUid(), chatId);
 		return Response.json(result, { status: 201 });
@@ -150,13 +148,10 @@ export async function student(request: Request, path: string) {
 	if (courses) return coursesRequest(request, courses[1]!);
 	const materials = /^\/api\/hosted\/materials\/([a-f0-9-]{36})((?:\/[a-z0-9]+){0,4})$/.exec(path);
 	if (materials) return materialsRequest(request, materials[1]!, materials[2]!.split("/").slice(1));
-	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open|feedback-prompt)(?:\/([a-f0-9-]+)(?:\/(transcribe|skip))?)?$/.exec(path);
+	const match = /^\/api\/hosted\/sessions\/([a-zA-Z0-9_-]+)\/(pin|uploads|open)(?:\/([a-f0-9-]+)(?:\/(transcribe|skip))?)?$/.exec(path);
 	if (!match) return failure(404);
 	const chatId = match[1]!;
-	if (!match[3] && request.method === "POST") {
-		if (match[2] === "open") return openedSession(request, chatId);
-		if (match[2] === "feedback-prompt") return claimFeedbackPrompt(request, chatId);
-	}
+	if (match[2] === "open" && !match[3] && request.method === "POST") return openedSession(request, chatId);
 	if (!sessionInfo(chatId)) return failure(404);
 	if (match[2] === "pin" && !match[3] && request.method === "PUT") {
 		const body = await readBoundedJson(request, 1024).catch(() => null);

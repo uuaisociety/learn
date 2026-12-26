@@ -1,10 +1,12 @@
 import { beginClassification } from "./safety.ts";
 import { createProvider, type Api, type Model, type MutableModels } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import type { ChatRecord } from "../core/contracts/chat.ts";
 import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
 import type { InferenceReporter } from "./observability.ts";
 import { signApp } from "./auth.ts";
+import { read } from "./db.ts";
 // Names from a leaf module: the tools themselves import the model engine.
 import { courseToolLabels, materialToolLabels } from "../../lib/hosted-tool-labels.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
@@ -44,7 +46,10 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 			const { uid } = unlocked();
 			const chatId = tenant.getStore()?.chatId ?? options?.sessionId ?? null;
 			const { model, level } = select();
-			const auth = signApp({ uid, chatId, role }, 300);
+			// Until the session has a plan, the gateway has its planner write the reply.
+			const planning = role === "tutor" && !!chatId && context.messages.some(message => "toolsAdded" in message && message.toolsAdded?.some(tool => tool.name === "plan_init")) &&
+				!read<ChatRecord>("chat", chatId)?.tree;
+			const auth = signApp({ uid, chatId, role, ...(planning && { step: "plan" }) }, 300);
 			const report = (globalThis as typeof globalThis & { __uuaisInference?: InferenceReporter }).__uuaisInference;
 			const start = Date.now();
 			let status = 0;
