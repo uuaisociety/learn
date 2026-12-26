@@ -12,7 +12,7 @@ The UUAIS Learning System at [learn.uuais.com](https://learn.uuais.com) is a hos
 
 UU AI Society (UUAIS) members, mostly UU students on the Uppsala and Gotland campuses and across all programmes, use the tutor to prepare for seminars, labs and exams, practise a skill or catch up on a concept. They often study late, on laptops, in short to medium sessions. Students can start with a UU course or ask a question without one.
 
-Society admins monitor usage and spend. Superadmins manage model policy and allowances. The admin dashboard has no conversation browser. Every five answered questions, students rate how the lesson is going. Admins read that rating and any comment without a name, and see the last question, answer and reply only when the student ticks the box. Students can also write to the society directly.
+Society admins monitor usage and spend. Superadmins manage model policy and allowances. The admin dashboard has no conversation browser. After 5, 10, 20 and 40 answered questions in a session, and so on, students rate how the lesson is going. Admins read that rating and any comment without a name, and see the last question, answer and reply only when the student ticks the box. Students can also write to the society directly.
 
 ## Product Purpose
 

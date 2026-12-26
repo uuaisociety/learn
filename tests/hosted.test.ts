@@ -1041,7 +1041,7 @@ test("hosted student settings, seeds, histories, usage, errors and both exports 
 		assert.match(strFromU8(files[path]!), /Visible learner text/);
 });
 
-test("a lesson thumb is taken once per five answers, and content leaves the session only when shared", async () => {
+test("a lesson thumb is taken once per step, and content leaves the session only when shared", async () => {
 	const { newAnswerResult } = await import("../src/core/native-messages.ts");
 	const chatId = await as("alice", () => chatStore.createChat("PRIVATE subject").id);
 	const answers = (count: number) => as("alice", () => chatStore.saveMessages(chatId, [
@@ -1068,5 +1068,10 @@ test("a lesson thumb is taken once per five answers, and content leaves the sess
 	await hostedPost(path, { ...thumb, value: "up", note: " Clear ", excerpt: true });
 	assert.deepEqual((await sent(2))[1], { uid: "alice", chatId, value: "up", note: "Clear",
 		excerpt: { question: "PRIVATE quiz?", answer: "(correct) \nThinking: PRIVATE thinking?", reply: "PRIVATE reply" } });
+	await answers(19);
+	assert.deepEqual(await (await hostedPost(path, thumb)).json(), { items: [], lessonAt: 10 });
 	assert.equal((await sent(2)).length, 2);
+	await answers(20);
+	assert.deepEqual(await (await hostedPost(path, thumb)).json(), { items: [], lessonAt: 20 });
+	assert.equal((await sent(3)).length, 3);
 });
