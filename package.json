@@ -98,6 +98,10 @@
 	"devDependencies": {
 		"@next/eslint-plugin-next": "^16.5.3",
 		"@tailwindcss/postcss": "^4.3.5",
+		"@types/d3-force": "^3.0.10",
+		"@types/d3-selection": "^3.0.14",
+		"@types/d3-shape": "^3.2.0",
+		"@types/d3-zoom": "^3.0.9",
 		"@types/node": "^24.0.0",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
