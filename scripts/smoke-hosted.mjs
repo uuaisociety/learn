@@ -90,7 +90,9 @@ try {
 	for (const url of ["/api/activity", "/api/models", "/api/graph", "/api/graph/status", "/api/graph/render-settings"])
 		await request(url, "a");
 	const settings = await (await request("/api/settings", "a")).json();
-	assert.equal(settings.settings.models.strong.model.provider, "uuais");
+	// Students never see which model teaches them.
+	assert.ok(settings.settings);
+	assert.equal(settings.settings.models, undefined);
 	const a = await (await request("/api/chats", "a", { title: "production smoke" })).json();
 	assert.ok(a.id);
 	const path = "/api/chats/" + a.id;
@@ -144,7 +146,7 @@ try {
 		assert.ok(!received.includes(a.id) && !received.includes("turn-started") && !received.includes("turn-settled"));
 	} finally { await reader.cancel(); }
 	// Course selector: the page, the Setup hand-over and sealed per-student choices.
-	assert.ok((await (await request("/courses", "a")).text()).includes("Course selector"));
+	assert.ok((await (await request("/courses", "a")).text()).includes("My courses"));
 	const setup = await fetch(base + "/?setup=course", { headers: auth("a"), redirect: "manual", signal: AbortSignal.timeout(30_000) });
 	assert.equal(setup.status, 307);
 	assert.equal(new URL(setup.headers.get("location"), base).pathname, "/courses");
