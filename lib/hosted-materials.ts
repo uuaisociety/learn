@@ -102,17 +102,27 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLo
 const patterns: [MaterialType, RegExp][] = [
 	["solutions", /losning|facit|\bsvar\b|solution|answer.?key|\bsol\b/],
 	["formulas", /formel|formula|cheat.?sheet|tabell(?:samling|verk)/],
-	["exam", /tenta(?!tiv)|dugga|kontrollskrivning|omprov|\bprov\b|\bexam|midterm|\bfinal\b|\bquiz/],
-	["problems", /ovning|uppgift|problem|exercise|assignment|homework|seminari|lektion|\bpset|worksheet|inlamning|\blabb?\b/],
+	["exam", /tenta(?!tiv)|dugga|kontrollskrivning|omprov|\bprov\b|\bexam(?!ple|ensarbet)|midterm|\bfinal\b|\bquiz/],
+	["problems", /ovning|uppgift|problem|exercise|assignment|homework|seminari|lektion|lesson|\bpset|worksheet|inlamning|\blabb?\b/],
 	["notes", /forelasning|anteckning|lecture|notes|slides|kompendi|chapter|kapitel|sammanfattning|summary/],
 ];
+// Short forms that only mean something in a file name. On a page they are ordinary words.
+const inNames: Partial<Record<MaterialType, RegExp>> = {
+	solutions: /\blosn|\d ?sol\b|\bsoln?s?\d*\b|\banswers?\b|rattningsmall|marking.?scheme/,
+	formulas: /fusklapp|lathund|reference.?sheet/,
+	exam: /exam(?!ple|ensarbet)|tentor|\bskrivning|delprov|past.?paper|\bks ?\d/,
+	problems: /tutorial|recitation|laboration|arbetsblad|instuderingsfragor|\bquestions\b|\bhw ?\d|\bpset/,
+	notes: /handout|overhead|presentation|\bbilder\b|\bforel|\blect? ?\d|^f ?\d{1,2}\b/,
+};
+/** What the file name says, if anything. */
+export function nameType(name: string): MaterialType | undefined {
+	const title = fold(name).replace(/\.[a-z]+$/, "").replace(/[_-]+/g, " ");
+	return patterns.find(([type, pattern]) => pattern.test(title) || inNames[type]?.test(title))?.[0];
+}
 /** A first guess the student can change: the file name decides, then the top of the first page. */
 export function guessType(name: string, firstPage = ""): MaterialType {
-	const title = fold(name).replace(/\.[a-z]+$/, "").replace(/[_-]+/g, " ");
-	for (const [type, pattern] of patterns) if (pattern.test(title)) return type;
 	const top = fold(firstPage).slice(0, 600);
-	for (const [type, pattern] of patterns) if (pattern.test(top)) return type;
-	return "other";
+	return nameType(name) ?? patterns.find(([, pattern]) => pattern.test(top))?.[0] ?? "other";
 }
 
 /** `#material-f3-2` in an answer: file f3, page 2. */

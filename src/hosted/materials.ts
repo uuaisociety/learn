@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import {
-	guessType, isMaterialType, materialCounts, MAX_MATERIAL_FILES, MAX_NAME, unreadPages, usable,
+	guessType, isMaterialType, nameType, materialCounts, MAX_MATERIAL_FILES, MAX_NAME, unreadPages, usable,
 	type MaterialFile, type MaterialMessage, type MaterialPageView, type MaterialType, type SessionMaterials, type ShelfState, type ShelfSummary,
 } from "../../lib/hosted-materials.ts";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
@@ -24,6 +24,7 @@ import { hostedPdf } from "./pdf.ts";
 import { policy } from "./policy.ts";
 import { tenantState } from "./tenant.ts";
 import { readingFailure, transcribe } from "./transcription.ts";
+import { withProgress, type OnPage } from "./upload-progress.ts";
 import { hostedImage } from "./uploads.ts";
 
 const DAY = 86_400_000;
@@ -34,7 +35,11 @@ const TEXT_PAGE = 5000;
 /** Sealed in the student's courses record: which shelf belongs to which course. */
 export interface ShelfLink { id?: string; code: string; title: string; permittedAt?: string; askedAt?: string; /** How many shelves this course has had. */ shelves?: number }
 
-interface Shelf { version: 1; next: number; files: MaterialFile[] }
+interface Shelf {
+	version: 1; next: number; files: MaterialFile[];
+	/** The type the student chose last. New files get it when their name says nothing. */
+	recentType?: MaterialType;
+}
 interface Page { number: number; text: string; scan?: "unread" | "read"; figure?: true; image?: true; leftOut?: true }
 interface Material { pages: Page[] }
 
@@ -203,10 +208,10 @@ export function cleanName(name: string) {
 type Added = { pages: Page[]; pictures: Map<number, Pick<ImageSnapshot, "data" | "mimeType">> };
 const fail = (error: unknown, status: number) => Response.json({ error }, { status });
 
-async function parse(file: File, bytes: Uint8Array, maxPages: number, signal: AbortSignal): Promise<Added | Response> {
+async function parse(file: File, bytes: Uint8Array, maxPages: number, signal: AbortSignal, onPage: OnPage): Promise<Added | Response> {
 	const pictures: Added["pictures"] = new Map();
 	if (file.type === "application/pdf") {
-		const pdf = await hostedPdf(bytes, maxPages, signal, KEEP);
+		const pdf = await hostedPdf(bytes, maxPages, signal, KEEP, onPage);
 		if (pdf.kind !== "converted") return fail(pdf.kind, pdf.kind === "too-long" ? 413 : 400);
 		const pages = pdf.pages.map((page): Page => {
 			const { number } = page;
@@ -241,9 +246,9 @@ async function addFile(request: Request, id: string, permission: Permission) {
 	const limits = policy()?.uploads;
 	if (!limits) return fail("Unavailable", 503);
 	const max = Math.min(limits.maxBytes, 25 * 1024 * 1024);
-	return admitted(request, max, () => receive(request, id, permission, limits.maxPdfPages, max));
+	return withProgress(request, onPage => admitted(request, max, () => receive(request, id, permission, limits.maxPdfPages, max, onPage)));
 }
-async function receive(request: Request, id: string, permission: Permission, maxPages: number, max: number) {
+async function receive(request: Request, id: string, permission: Permission, maxPages: number, max: number, onPage: OnPage) {
 	let bytes: Uint8Array | undefined;
 	const receiving = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
 	let working: AbortSignal | undefined;
@@ -259,8 +264,9 @@ async function receive(request: Request, id: string, permission: Permission, max
 		// Cloudflare gives up on an answer after 100 seconds. Say why before that.
 		const until = working = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
 		const added = await reading(request.signal, async () => {
+			onPage();
 			bytes = new Uint8Array(await file.arrayBuffer()); // a second copy, so only when it is this file's turn
-			return parse(file, bytes, Math.min(300, maxPages), until);
+			return parse(file, bytes, Math.min(300, maxPages), until, onPage);
 		});
 		if (added instanceof Response) return added;
 		request.signal.throwIfAborted();
@@ -271,7 +277,7 @@ async function receive(request: Request, id: string, permission: Permission, max
 		const saved = access(() => updateShelf(id, shelf => {
 			if (shelf.files.length >= MAX_MATERIAL_FILES) return null;
 			const entry: MaterialFile = {
-				id: "f" + shelf.next++, name, type: guessType(name, pages[0]?.text), pages: pages.length, addedAt: now(),
+				id: "f" + shelf.next++, name, type: nameType(name) ?? shelf.recentType ?? guessType(name, pages[0]?.text), pages: pages.length, addedAt: now(),
 				...(scans && { scans: { total: scans, readable: Math.min(scans, MAX_SCAN_PAGES), read: 0, state: "waiting" as const } }),
 				...(leftOut && { leftOut }),
 			};
@@ -303,12 +309,27 @@ function changeFile(id: string, file: string, change: { name?: unknown; type?: u
 		const entry = shelf.files.find(f => f.id === file);
 		if (!entry) return null;
 		if (name !== undefined) entry.name = cleanName(name as string);
-		if (type !== undefined) entry.type = type as MaterialType;
+		if (type !== undefined) entry.type = shelf.recentType = type as MaterialType;
 		return entry;
 	});
 	if (!saved) return fail("Not found", 404);
 	shelfChanged();
 	return Response.json(saved);
+}
+/** One type for several files. Files removed in the meantime are passed over. */
+function changeTypes(id: string, { ids, type }: { ids?: unknown; type?: unknown }) {
+	if (!Array.isArray(ids) || !ids.length || ids.length > MAX_MATERIAL_FILES || !ids.every(file => typeof file === "string") || !isMaterialType(type))
+		return fail("Invalid request", 400);
+	const saved = updateShelf(id, shelf => {
+		const files = shelf.files.filter(file => ids.includes(file.id));
+		if (!files.length) return null;
+		for (const file of files) file.type = type;
+		shelf.recentType = type;
+		return shelf.files;
+	});
+	if (!saved) return fail("Not found", 404);
+	shelfChanged();
+	return Response.json({ files: saved });
 }
 
 function removeFile(id: string, file: string) {
@@ -348,7 +369,7 @@ async function runScans(id: string, file: string, signal: AbortSignal) {
 					if (!text.trim()) entry.scans.blank = (entry.scans.blank ?? 0) + 1;
 					if (entry.scans.read >= entry.scans.readable) entry.scans.state = "read";
 					// The name said nothing, so let the first page we could read decide.
-					if (number === 1 && entry.type === "other") entry.type = guessType(entry.name, text);
+					if (number === 1 && entry.type === "other" && !shelf.recentType) entry.type = guessType(entry.name, text);
 					write("material", id + "/" + file, current, { chatId: id });
 					return entry;
 				}));
@@ -409,6 +430,7 @@ export async function fileRequest(request: Request, id: string, path: string[], 
 	const [resource, file, action, page] = path;
 	const { method } = request;
 	if (resource === "files" && !file && method === "POST") return addFile(request, id, permission);
+	if (resource === "files" && !file && method === "PATCH") return changeTypes(id, (await body() ?? {}) as Record<string, unknown>);
 	if (resource !== "files" || !file || !/^f\d{1,6}$/.test(file)) return fail("Not found", 404);
 	if (!action) {
 		if (method === "DELETE") return removeFile(id, file);

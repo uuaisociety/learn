@@ -34,7 +34,7 @@ const { erase, expire, MATERIALS_DAYS } = await import("../src/hosted/maintenanc
 const { toolAllowed } = await import("../src/hosted/provider.ts");
 const { newUserMessage } = await import("../src/core/native-messages.ts");
 const { chatStore } = await import("../src/store/chats.ts");
-const users = { alice: lease("alice", randomBytes(32), 300_000), bob: lease("bob", randomBytes(32), 300_000), carol: lease("carol", randomBytes(32), 300_000) };
+const users = { alice: lease("alice", randomBytes(32), 300_000), bob: lease("bob", randomBytes(32), 300_000), carol: lease("carol", randomBytes(32), 300_000), dana: lease("dana", randomBytes(32), 300_000), erin: lease("erin", randomBytes(32), 300_000) };
 const original = globalThis.fetch;
 before(() => atlas());
 after(() => {
@@ -96,9 +96,13 @@ test("types are guessed in Swedish and English, and counted in plain words", () 
 	for (const [name, type] of [
 		["Tenta 1MA013 2024-01-10.pdf", "exam"], ["Lösningar tenta 2023.pdf", "solutions"], ["Omtentamen_aug.pdf", "exam"], ["Formelblad.pdf", "formulas"],
 		["Föreläsning 1–8.pdf", "notes"], ["Övningsuppgifter v3.pdf", "problems"], ["seminarium-2.pdf", "problems"], ["Midterm 1.pdf", "exam"],
-		["tentativ plan.pdf", "other"], ["scan0001.pdf", "other"],
+		["tentativ plan.pdf", "other"], ["scan0001.pdf", "other"], ["finalexam2023.pdf", "exam"], ["Exam_Jan.pdf", "exam"], ["Gamla tentor.pdf", "exam"], ["KS1.pdf", "exam"],
+		["Exam2023sol.pdf", "solutions"], ["Exam 2023 solutions.pdf", "solutions"], ["tenta_230110_losn.pdf", "solutions"], ["Tenta med svar.pdf", "solutions"],
+		["Lesson 3.pdf", "problems"], ["Lektion 4.pdf", "problems"], ["HW2.pdf", "problems"], ["Lecture 5.pdf", "notes"], ["LectureNotes1.pdf", "notes"], ["F12.pdf", "notes"],
+		["Worked examples.pdf", "other"], ["Examensarbete.pdf", "other"], ["Console.pdf", "other"],
 	] as const) assert.equal(guessType(name), type, name);
 	assert.equal(guessType("scan0001.pdf", "Matematiska institutionen\nTentamen i Envariabelanalys"), "exam");
+	assert.equal(guessType("scan0001.pdf", "Welcome to the course. Questions about the presentation?"), "other");
 	assert.equal(materialCounts([{ type: "exam" }, { type: "exam" }, { type: "notes" }]), "2 old exams, 1 set of lecture notes");
 	assert.deepEqual(materialLink("https://x/chat/1#material-f12-3"), { file: "f12", page: 3 });
 	assert.equal(materialLink("#atlas=x"), null);
@@ -164,6 +168,44 @@ test("permission, storage, editing and what the tutor is told", () => users.alic
 	assert.equal((await shelf(id, "/files/f1", "DELETE")).status, 404);
 	assert.deepEqual([ids("material"), ids("material-image")], [[id + "/f2"], []]);
 	assert.equal((await added(id, "Tenta.txt", "x")).id, "f3"); // an old link must never open a new file
+}));
+
+test("new files take the type chosen last, unless their name says what they are", () => users.dana.run(async () => {
+	const { id } = await open();
+	const first = await added(id, "a1.txt", "x"), second = await added(id, "a2.txt", "x");
+	const set = (body: object) => shelf(id, "/files", "PATCH", body);
+	const changed = await set({ ids: [first.id, second.id, "f999"], type: "solutions" });
+	assert.equal(changed.status, 200);
+	assert.deepEqual((await changed.json()).files.map((file: MaterialFile) => file.type), ["solutions", "solutions"]);
+	assert.deepEqual([(await added(id, "a3.txt", "Föreläsning 1")).type, (await added(id, "Formelblad.txt", "x")).type], ["solutions", "formulas"]);
+	assert.equal((await shelf(id, "/files/" + first.id, "PATCH", { type: "exam" })).status, 200);
+	assert.equal((await added(id, "a4.txt", "x")).type, "exam");
+	for (const body of [{}, { ids: [], type: "exam" }, { ids: [first.id] }, { ids: [first.id], type: "secret" }, { ids: [1], type: "exam" }, { ids: "f1", type: "exam" }]) assert.equal((await set(body)).status, 400);
+	assert.equal((await set({ ids: ["f999"], type: "exam" })).status, 404);
+	await users.bob.run(async () => assert.equal((await set({ ids: [first.id], type: "other" })).status, 404));
+}));
+
+test("a page that asks is told of every page read, and gets the same answer", () => users.erin.run(async () => {
+	const { id } = await open();
+	const send = (bytes: string | Uint8Array<ArrayBuffer>, type: string, permitted = true, path = `/api/hosted/materials/${id}/files`) => {
+		const form = new FormData();
+		form.set("file", new File([bytes], "Lines.pdf", { type }));
+		if (permitted) form.set("permitted", "yes");
+		return student(new Request("http://app" + path, { method: "POST", body: form, headers: { accept: "application/x-ndjson" } }), path);
+	};
+	const refused = await send("x", "text/plain", false);
+	assert.deepEqual([refused.status, await refused.json()], [403, { error: "permission" }]);
+	const response = await send(tinyPdf([{ runs }, { runs }, { runs }]), "application/pdf");
+	assert.match(response.headers.get("content-type")!, /ndjson/);
+	const lines = await events_(response);
+	assert.deepEqual(lines.slice(0, -1), [{}, { page: 1, of: 3 }, { page: 2, of: 3 }, { page: 3, of: 3 }]);
+	assert.deepEqual([lines.at(-1).status, lines.at(-1).body.name, lines.at(-1).body.pages], [201, "Lines.pdf", 3]);
+	assert.deepEqual((await events_(await send("not a PDF", "application/pdf"))).at(-1), { status: 400, body: { error: "damaged" } });
+	const chat = await session();
+	const attached = await events_(await send(tinyPdf([{ runs }, { runs }]), "application/pdf", false, `/api/hosted/sessions/${chat}/uploads`));
+	assert.deepEqual(attached.slice(0, -1), [{ page: 1, of: 2 }, { page: 2, of: 2 }]);
+	assert.equal(attached.at(-1).status, 201);
+	await shelf(id, "/files/" + lines.at(-1).body.id, "DELETE");
 }));
 
 test("one student or course never reaches another's files", async () => {

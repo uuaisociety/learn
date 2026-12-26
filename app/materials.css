@@ -102,9 +102,20 @@ html.uuais :is(.uuais-materials, .mat-dialog, .mat-view, .mat-card) {
 	& .mat-unread svg { width: 15px; height: 15px; margin-top: 2px; color: var(--warning); }
 	& .mat-unread[data-waiting] svg { color: var(--muted-foreground); }
 	& .mat-keep { font-size: 13px; margin-top: 14px; }
-	& .mat-bar { height: 3px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 8px; }
-	& .mat-bar i { display: block; height: 100%; width: 35%; background: var(--foreground); }
-	& .mat-done i { transition: width .4s var(--ease-ios); }
+	& .mat-head > div { display: flex; gap: 6px; }
+	& .mat-ok, & .mat-file > svg.mat-ok { color: color-mix(in oklab, var(--lh-success) 55%, var(--foreground)); }
+	& .mat-now { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+	& .mat-batch { margin-block: 8px 6px; }
+	& .mat-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 10px; margin-block: 8px 4px; border-radius: var(--radius-lg); background: var(--accent); font-size: 14px; }
+	& .mat-tools label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+	& .mat-tools > span { margin-left: auto; color: var(--muted-foreground); font-size: 13.5px; }
+	& .mat-tools select { min-height: 32px; padding: 4px 8px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); color: var(--foreground); }
+	& .mat-tools select:disabled { opacity: .5; }
+	& .mat-pick { display: flex; flex: 1; min-width: 0; gap: 10px; cursor: pointer; }
+	& .mat-pick > span { flex: 1; min-width: 0; }
+	& .mat-pick .mat-note { display: block; }
+	& :is(.mat-tools, .mat-pick) input { width: 17px; height: 17px; margin-top: 1px; flex: none; accent-color: var(--lh-accent); }
+	& .mat-narrow { display: none; }
 	& .mat-scan { border: 1px solid var(--border); border-radius: var(--radius-2xl); background: var(--card); padding: 14px 16px; margin-bottom: 24px; font-size: 14.5px; }
 	& .mat-scan .mat-acts { margin-top: 11px; }
 
@@ -129,6 +140,11 @@ html.uuais :is(.uuais-materials, .mat-dialog, .mat-view, .mat-card) {
 	& .mat-toast button { flex: none; min-height: 32px; padding: 0 11px; border-radius: var(--radius-lg); background: color-mix(in oklab, var(--background) 18%, transparent); font-weight: 600; cursor: pointer; }
 	& .mat-toast :focus-visible { outline-color: var(--background); }
 }
+
+/* A file on its way, here and in a lesson's composer */
+html.uuais .uuais-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 7px; }
+html.uuais .uuais-bar i { display: block; height: 100%; background: var(--foreground); transition: width .3s var(--ease-ios); }
+html.uuais .uuais-bar[data-moving] i { opacity: .35; }
 
 /* In running text, also in lessons */
 html.uuais .mat-src { display: inline; padding: 1px 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: var(--foreground); font-size: .85em; text-align: left; cursor: pointer; box-decoration-break: clone; }
@@ -180,7 +196,7 @@ html.uuais .mat-page .mat-note, html.uuais .mat-page details { margin-top: 14px;
 
 @media (prefers-reduced-motion: no-preference) {
 	html.uuais .mat-view { animation: mat-in .25s var(--ease-ios); }
-	html.uuais .mat-file[data-state="reading"] .mat-bar i { animation: mat-read 1.4s ease-in-out infinite alternate; }
+	html.uuais .uuais-bar[data-moving] i { width: 35%; opacity: 1; animation: mat-read 1.4s ease-in-out infinite alternate; }
 	html.uuais .mat-working i { animation: mat-dot 1.1s infinite; }
 	html.uuais .mat-working i:nth-child(2) { animation-delay: .15s; }
 	html.uuais .mat-working i:nth-child(3) { animation-delay: .3s; }
@@ -195,6 +211,7 @@ html.uuais .mat-page .mat-note, html.uuais .mat-page details { margin-top: 14px;
 		& .mat-tabs { display: flex; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
 		& .mat-tabs button { flex: 1; min-height: 40px; border-radius: var(--radius-lg); font-weight: 550; color: var(--muted-foreground); cursor: pointer; }
 		& .mat-tabs [aria-selected="true"] { background: var(--accent); color: var(--foreground); }
+		& .mat-narrow { display: block; }
 		&[data-tab="ask"] .mat-files, &[data-tab="files"] .mat-talk { display: none; }
 		& .mat-files { border: 0; }
 	}

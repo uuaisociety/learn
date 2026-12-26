@@ -7,7 +7,7 @@ import type { Conversion, HostedPage, Keep } from "./pdf.ts";
 import { drawsFigure } from "./pdf-figure.ts";
 
 /** Runs in a worker (./pdf-worker.ts). Everyone's lessons share the server's own thread. */
-export async function convertPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal, keep: Keep): Promise<Conversion> {
+export async function convertPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal, keep: Keep, onPage?: (page: number, of: number) => void): Promise<Conversion> {
 	let opened: Awaited<ReturnType<typeof openPdfBytes>> | undefined;
 	async function picture(page: Parameters<typeof renderOpenPdfPage>[0], fitLongSide: number): Promise<ImageSnapshot> {
 		const png = await renderOpenPdfPage(page, { fitLongSide }, signal);
@@ -25,6 +25,7 @@ export async function convertPdf(bytes: Uint8Array, maxPages: number, signal: Ab
 		let textPages = 0, figures = 0;
 		for (let number = 1; number <= doc.numPages; number++) {
 			signal.throwIfAborted();
+			onPage?.(number, doc.numPages);
 			const page = await doc.getPage(number);
 			try {
 				const [parsed] = await documentToMarkdown(doc, [number], signal);

@@ -16,6 +16,8 @@ import { FileTextIcon, LoaderCircleIcon, PaperclipIcon, XIcon } from "lucide-rea
 import type { LhMessage } from "@/src/core";
 import { MAX_SCAN_PAGES, SCAN_PAGE_COST_USD, UPLOAD_SEPARATOR, type PdfSummary } from "@/lib/hosted-upload";
 import { hostedError } from "@/lib/hosted-errors";
+import { postFile, progressText, type FileProgress } from "@/components/hosted/post-file";
+import { ProgressBar } from "@/components/hosted/progress-bar";
 import { readUsage } from "@/components/hosted/sidebar-tools";
 import { AddMaterialsDialog } from "@/components/hosted/materials";
 import { coursesCall } from "@/components/hosted/materials-store";
@@ -28,7 +30,7 @@ type ScannedUpload = ReadyUpload & PdfSummary;
 type ScanAction = "transcribe" | "skip";
 
 export interface UploadSource {
-	upload(chatId: string, file: File, signal?: AbortSignal): Promise<ReadyUpload | ScannedUpload>;
+	upload(chatId: string, file: File, signal?: AbortSignal, onProgress?: (progress: FileProgress) => void): Promise<ReadyUpload | ScannedUpload>;
 	resolveScans?(chatId: string, id: string, action: ScanAction, signal: AbortSignal): Promise<void>;
 }
 
@@ -51,6 +53,7 @@ export function uploadFailure(status: number, error?: unknown): string {
 	if (error === "blank") return "This PDF is blank.";
 	if (error === "empty") return "This file is empty.";
 	if (error === "too-long") return "This PDF has too many pages. The limit is 300 pages.";
+	if (error === "slow") return "The upload took too long. Try a faster connection or a smaller file.";
 	if (status === 408) return "Reading this file took too long. Try a smaller file.";
 	if (status === 423) return hostedError("uuais_locked").message;
 	if (typeof error === "object" && error && "code" in error && typeof error.code === "string") return hostedError(error.code).message;
@@ -58,7 +61,7 @@ export function uploadFailure(status: number, error?: unknown): string {
 	if (status === 415) return "That file type isn't supported. Upload a PDF, an image, or a .txt or .md file.";
 	if (status === 400) return "We couldn't read this file. Try another copy.";
 	if (status === 503) return "Uploads aren't available right now. Try again in a minute.";
-	return "The upload didn't work. Try again.";
+	return status ? "The upload didn't work. Try again." : "The upload stopped. Check your connection and try again.";
 }
 
 class UploadFailure extends Error {
@@ -66,12 +69,11 @@ class UploadFailure extends Error {
 }
 
 export const networkUploads: UploadSource = {
-	async upload(chatId, file, signal) {
+	async upload(chatId, file, signal, onProgress = () => {}) {
 		const form = new FormData();
 		form.append("file", typedFile(file));
-		const response = await fetch(`/api/hosted/sessions/${encodeURIComponent(chatId)}/uploads`, { method: "POST", body: form, signal });
-		const body = await response.json().catch(() => null) as (PdfSummary & { id?: unknown; name?: unknown; error?: unknown }) | null;
-		if (response.status !== 201 || typeof body?.id !== "string") throw new UploadFailure(uploadFailure(response.status, body?.error));
+		const { status, body } = await postFile(`/api/hosted/sessions/${encodeURIComponent(chatId)}/uploads`, form, onProgress, signal);
+		if (status !== 201 || typeof body?.id !== "string") throw new UploadFailure(uploadFailure(status || 500, body?.error));
 		const ready = { id: body.id, name: typeof body.name === "string" ? body.name : file.name };
 		const { textPages, scannedPages, scanNumbers, pagesLeftOut } = body;
 		return scannedPages ? { ...ready, textPages, scannedPages, scanNumbers, pagesLeftOut } : ready;
@@ -112,7 +114,7 @@ function usePendingUpload(chatId: string) {
 // ── The composer pieces ───────────────────────────────────────────────────────
 
 type ScanStatus = { state: "scans"; file: ScannedUpload; busy?: ScanAction; failure?: { message: string; action: ScanAction; completed: number } };
-type Status = ScanStatus | { state: "idle" } | { state: "uploading"; name: string } | { state: "failed"; message: string };
+type Status = ScanStatus | { state: "idle" } | { state: "uploading"; name: string; size: number; progress?: FileProgress } | { state: "failed"; message: string };
 const statusStore = new Map<string, Status>();
 const idle: Status = { state: "idle" };
 function setStatus(chatId: string, status: Status) {
@@ -144,9 +146,10 @@ export function HostedUploadButton({ chatId }: { chatId: string }) {
 		transfers.get(chatId)?.abort();
 		const next = new AbortController();
 		transfers.set(chatId, next);
-		setStatus(chatId, { state: "uploading", name: file.name });
+		const uploading = { state: "uploading", name: file.name, size: file.size } as const;
+		setStatus(chatId, uploading);
 		try {
-			const ready = await source.upload(chatId, file, next.signal);
+			const ready = await source.upload(chatId, file, next.signal, progress => { if (!next.signal.aborted) setStatus(chatId, { ...uploading, progress }); });
 			if (next.signal.aborted) return;
 			originals.set(chatId, file); // together with what the row shows
 			if ("scannedPages" in ready) {
@@ -254,6 +257,14 @@ function KeepForCourse({ chatId, file }: { chatId: string; file: File }) {
 	</>;
 }
 
+function Uploading({ name, size, progress }: { name: string; size: number; progress?: FileProgress }) {
+	const { text, share } = progress ? progressText(progress, size) : { text: "Reading" };
+	return <div data-testid="upload-progress" className="px-2 pt-1 text-xs text-muted-foreground">
+		<p className="flex justify-between gap-3"><span className="min-w-0 truncate">{name}</span><span className="shrink-0 tabular-nums">{text}</span></p>
+		<ProgressBar share={share} />
+	</div>;
+}
+
 /** Above the composer row: the file waiting for the next message, or what went wrong. */
 export function HostedUploadStrip({ chatId }: { chatId: string }) {
 	const ready = usePendingUpload(chatId);
@@ -266,7 +277,7 @@ export function HostedUploadStrip({ chatId }: { chatId: string }) {
 	return <>
 		<span role="status" className="sr-only">{announcement}</span>
 		{status.state === "scans" && <ScanStrip key={status.file.id} chatId={chatId} status={status} />}
-		{status.state === "uploading" && <p className="px-2 pt-1 text-xs text-muted-foreground">Reading {status.name}…</p>}
+		{status.state === "uploading" && <Uploading {...status} />}
 		{status.state === "failed" && <p className="px-2 pt-1 text-xs text-destructive">{status.message}</p>}
 		{!!ready?.omitted?.length && <p role="status" className="px-2 pt-1 text-xs">{omittedPages(ready.omitted)}</p>}
 		{ready && status.state !== "uploading" && <div data-testid="upload-ready" className="mx-2 mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">

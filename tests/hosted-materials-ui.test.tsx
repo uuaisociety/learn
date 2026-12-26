@@ -4,8 +4,10 @@ import { test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import type { MaterialFile, ShelfState } from "../lib/hosted-materials.ts";
 
+import { FetchXhr } from "./helpers/fetch-xhr.ts";
 process.env.LH_HOSTED = "1";
 Object.assign(globalThis, { React });
+Object.assign(globalThis, { XMLHttpRequest: FetchXhr });
 const { mountPluginChrome } = await import("./helpers/plugin-chrome.tsx"); // after LH_HOSTED: it loads the message renderer
 const { choose } = await import("../components/hosted/materials-files.ts");
 const { MaterialsPage, MaterialsCard } = await import("../components/hosted/materials.tsx");
@@ -38,7 +40,7 @@ test("a selection is sorted into what can be added and what can't, with the reas
 });
 
 const file = (id: string, name: string, more: Partial<MaterialFile> = {}): MaterialFile => ({ id, name, type: "exam", pages: 4, addedAt: "2026-12-25T10:00:00Z", ...more });
-function server(files: MaterialFile[] = [], ref = "se/uu/1MA013") {
+function server(files: MaterialFile[] = [], ref = "se/uu/1MA013", slow?: (added: MaterialFile) => Response) {
 	const permitted = files.length > 0;
 	const shelf: ShelfState = { id: "11111111-1111-4111-8111-111111111111", ref, code: "1MA013", title: "Single Variable Calculus", permitted, files, messages: [] };
 	const calls: string[] = [];
@@ -47,12 +49,21 @@ function server(files: MaterialFile[] = [], ref = "se/uu/1MA013") {
 		if (path.startsWith("/gw/")) return Response.json({ source: "uuais", limitUsd: 0.25, remainingUsd: 0.2, limitReset: "weekly" });
 		if (method !== "GET") calls.push(`${method} ${path}`);
 		if (path === "courses/sessionMaterials") return Response.json({ ref: shelf.ref, code: shelf.code, title: shelf.title, shelf: shelf.id, files: shelf.files.length, permitted: shelf.permitted });
+		if (path === "materials/ID/files" && method === "PATCH") {
+			const { ids, type } = JSON.parse(String(init!.body)) as { ids: string[]; type: MaterialFile["type"] };
+			calls.push(`${ids.join()}=${type}`);
+			if (type === "other") return Response.json({ error: "Invalid request" }, { status: 400 });
+			shelf.files = shelf.files.map(entry => ids.includes(entry.id) ? { ...entry, type } : entry);
+			return Response.json({ files: shelf.files });
+		}
 		if (path === "materials/ID/files") {
 			const form = init!.body as FormData, sent = form.get("file") as File;
 			calls.push(`permitted=${form.get("permitted")}`);
 			if (sent.name === "locked.pdf") return Response.json({ error: "password" }, { status: 400 });
+			if (sent.name === "gone.txt") throw new Error("offline");
 			const added = file("f" + (shelf.files.length + 1), sent.name);
 			Object.assign(shelf, { permitted: true, files: [...shelf.files, added] });
+			if (slow) return slow(added);
 			return Response.json(added, { status: 201 });
 		}
 		if (path.endsWith("/pages/2")) return Response.json({ name: files[0]!.name, page: 2, pages: 4, text: "Beräkna gränsvärdet." });
@@ -104,6 +115,80 @@ test("the first files need a yes about permission, and a file that fails says wh
 		await pick(document, [text("Tenta 2.txt")]);
 		await settle(40);
 		assert.match(document.body.textContent!, /Your tutor can now use 2 files/);
+	} finally { await fixture.close(); }
+});
+
+test("a file shows how far it is, page by page, and that it was added", async () => {
+	let line!: (value: object) => void, end!: () => void;
+	const { fetch } = server([file("f1", "Tenta 1.pdf")], "se/uu/1MA016", added => new Response(new ReadableStream({ start(stream) {
+		line = value => stream.enqueue(new TextEncoder().encode(JSON.stringify(value) + "\n"));
+		end = () => { line({ status: 201, body: added }); stream.close(); };
+	} }), { headers: { "content-type": "application/x-ndjson; charset=utf-8" } }));
+	const fixture = await mountPluginChrome({ activate() {} }, <MaterialsPage course="se/uu/1MA016" start={() => {}} />, { fetch });
+	const { document } = fixture;
+	const list = () => document.querySelector(".mat-files")!.textContent!;
+	try {
+		await settle();
+		await pick(document, [text("Tenta 2.txt")]);
+		assert.match(list(), /Adding your files: 0 of 1 done.*Tenta 2\.txtUploaded\. Waiting to be read/s);
+		await act(async () => line({}));
+		await settle();
+		assert.match(list(), /Tenta 2\.txtReading/);
+		assert.ok(document.querySelector(".mat-file [data-moving]"), "without pages to count, the bar moves");
+		await act(async () => line({ page: 14, of: 40 }));
+		await settle();
+		assert.match(list(), /Reading page 14 of 4035%/);
+		assert.equal(document.querySelector<HTMLElement>(".mat-file .uuais-bar i")!.getAttribute("style")!.replace(/\s/g, ""), "width:35%");
+		await act(async () => end());
+		await settle();
+		assert.match(list(), /1 file added\./);
+		assert.deepEqual([...document.querySelectorAll("li.mat-file")].map(row => /Added/.test(row.textContent!)), [false, true]);
+	} finally { await fixture.close(); }
+});
+
+test("a lost connection says so, can be tried again, and is counted", async () => {
+	const { fetch } = server([file("f1", "Tenta 1.pdf")], "se/uu/1MA017");
+	const fixture = await mountPluginChrome({ activate() {} }, <MaterialsPage course="se/uu/1MA017" start={() => {}} />, { fetch });
+	const { document } = fixture;
+	const list = () => document.querySelector(".mat-files")!.textContent!;
+	try {
+		await settle();
+		await pick(document, [text("gone.txt"), text("Tenta 2.txt")]);
+		await settle(60);
+		assert.match(list(), /1 of 2 files added\. 1 file didn't work\. See why in the list\./);
+		assert.match(list(), /gone\.txtThe upload stopped\. Check your connection and try again\. Try again/);
+	} finally { await fixture.close(); }
+});
+
+test("several files get one type together, and keep their own when that fails", async () => {
+	const { fetch, calls } = server([file("f1", "a.pdf", { type: "other" }), file("f2", "b.pdf", { type: "other" }), file("f3", "c.pdf", { type: "notes" })], "se/uu/1MA018");
+	const fixture = await mountPluginChrome({ activate() {} }, <MaterialsPage course="se/uu/1MA018" start={() => {}} />, { fetch });
+	const { document, click } = fixture;
+	const boxes = () => [...document.querySelectorAll<HTMLInputElement>(".mat-files input[type=checkbox]")];
+	const types = () => [...document.querySelectorAll(".mat-files li .mat-note")].map(note => note.textContent!.split(" · ")[0]);
+	const menu = () => document.querySelector<HTMLSelectElement>(".mat-tools select")!;
+	const set = async (value: string) => {
+		Object.defineProperty(menu(), "value", { configurable: true, value });
+		await act(async () => { menu().dispatchEvent(new (document.defaultView as unknown as typeof globalThis).Event("change", { bubbles: true })); });
+		await settle();
+	};
+	try {
+		await settle();
+		await click(button(document, "Select"));
+		assert.equal(menu().disabled, true);
+		await click(boxes()[1]!);
+		await click(boxes()[2]!);
+		assert.match(document.querySelector(".mat-tools")!.textContent!, /2 selected/);
+		await set("exam");
+		assert.ok(calls.includes("f1,f2=exam"));
+		assert.deepEqual(types(), ["Old exam", "Old exam", "Lecture notes"]);
+		assert.match(document.querySelector(".mat-tools")!.textContent!, /2 files set to Old exam/);
+		await click(boxes()[0]!);
+		await set("other"); // refused by this server
+		assert.ok(calls.includes("f1,f2,f3=other"));
+		assert.deepEqual(types(), ["Old exam", "Old exam", "Lecture notes"]);
+		await click(button(document, "Done"));
+		assert.equal(document.querySelectorAll(".mat-files .mat-meta select").length, 3);
 	} finally { await fixture.close(); }
 });
 

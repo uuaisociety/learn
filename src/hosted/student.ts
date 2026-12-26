@@ -4,6 +4,7 @@ import { Zip, ZipPassThrough, strToU8 } from "fflate";
 import { FormBodyLimitError, readBoundedFormData } from "../../lib/bounded-form-data.ts";
 import { hostedPdf, pageMarkdown, type HostedPage } from "./pdf.ts";
 import { resolveScans } from "./transcription.ts";
+import { withProgress, type OnPage } from "./upload-progress.ts";
 import { readBoundedJson } from "../server/custom-provider-body.ts";
 import { hostedImage } from "./uploads.ts";
 import { MAX_LEARNER_IMAGE_BYTES } from "../agent/tools/learner-image-dimensions.ts";
@@ -90,9 +91,9 @@ async function upload(request: Request, chatId: string) {
 	const limits = policy()?.uploads;
 	if (!limits) return failure(503);
 	const max = Math.min(limits.maxBytes, 25 * 1024 * 1024);
-	return admitted(request, max, () => receive(request, chatId, limits, max));
+	return withProgress(request, onPage => admitted(request, max, () => receive(request, chatId, limits, max, onPage)));
 }
-async function receive(request: Request, chatId: string, limits: NonNullable<ReturnType<typeof policy>>["uploads"], max: number) {
+async function receive(request: Request, chatId: string, limits: NonNullable<ReturnType<typeof policy>>["uploads"], max: number, onPage: OnPage) {
 	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(90_000)]);
 	let bytes: Uint8Array | undefined;
 	try {
@@ -108,7 +109,7 @@ async function receive(request: Request, chatId: string, limits: NonNullable<Ret
 		let reading: HostedPage[] | undefined;
 		let image: Awaited<ReturnType<typeof hostedImage>> | undefined;
 		if (file.type === "application/pdf") {
-			const pdf = await hostedPdf(bytes, Math.min(300, limits.maxPdfPages), signal);
+			const pdf = await hostedPdf(bytes, Math.min(300, limits.maxPdfPages), signal, undefined, onPage);
 			if (pdf.kind !== "converted") return Response.json({ error: pdf.kind }, { status: pdf.kind === "too-long" ? 413 : 400 });
 			if (pdf.summary.scannedPages) reading = pdf.pages;
 			result = { ...info, pages: pdf.pages.length, ...pdf.summary, ...(!reading && { markdown: pageMarkdown(pdf.pages) }) };

@@ -3,15 +3,16 @@ import { MAX_MATERIAL_FILES } from "@/lib/hosted-materials";
 import { hostedError } from "@/lib/hosted-errors";
 import { typedFile, uploadFailure } from "@/components/hosted-upload";
 import type { Picked } from "./materials-files";
+import { postFile, type FileProgress } from "./post-file";
 
 /** A chosen file on its way to the server, or the reason it did not get there. */
-export interface LocalFile { key: string; name: string; state: "waiting" | "reading" | "failed"; message?: string; file?: File; tries?: number; /** The file itself is the problem, so sending it again can't work. */ final?: boolean }
+export interface LocalFile { key: string; name: string; state: "waiting" | "sending" | "failed"; progress?: FileProgress; message?: string; file?: File; tries?: number; /** The file itself is the problem, so sending it again can't work. */ final?: boolean }
 export interface MaterialsView {
 	shelf: ShelfState | null;
 	error?: string;
 	local: LocalFile[];
-	/** This round of added files. */
-	batch: { done: number; total: number } | null;
+	/** This round of added files, also after the last one, until the student moves on. */
+	batch: { done: number; total: number; failed: number; added: string[] } | null;
 	/** Scanned pages being read now. */
 	scanning: { done: number; total: number } | null;
 	scanError?: string;
@@ -25,13 +26,14 @@ class RequestFailure extends Error {
 	constructor(message: string, readonly status: number, readonly reason?: unknown) { super(message); }
 }
 const code = (body: { error?: unknown } | null) => typeof body?.error === "object" && body.error && "code" in body.error ? String(body.error.code) : typeof body?.error === "string" ? body.error : "";
+function failureOf(status: number, body: { error?: unknown } | null) {
+	const reason = status === 423 ? "uuais_locked" : status === 401 ? "uuais_unauthenticated" : code(body);
+	return new RequestFailure(hostedError(reason).message, status, body?.error);
+}
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
 	const response = await fetch("/api/hosted/" + path, { cache: "no-store", ...init });
 	const body = response.status === 204 ? null : await response.json().catch(() => null);
-	if (!response.ok) {
-		const reason = response.status === 423 ? "uuais_locked" : response.status === 401 ? "uuais_unauthenticated" : code(body);
-		throw new RequestFailure(hostedError(reason).message, response.status, body?.error);
-	}
+	if (!response.ok) throw failureOf(response.status, body);
 	return body as T;
 }
 const send = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -107,8 +109,8 @@ export class MaterialsStore {
 		if (!fresh.length) return;
 		const { shelf, batch } = this.view;
 		if (permitted && shelf) this.set({ shelf: { ...shelf, permitted: true } });
-		const running = batch && batch.done < batch.total ? batch : { done: 0, total: 0 };
-		this.set({ local: [...this.view.local, ...fresh], batch: { done: running.done, total: running.total + fresh.length }, scanError: undefined });
+		const running = batch && batch.done < batch.total ? batch : { done: 0, total: 0, failed: 0, added: [] };
+		this.set({ local: [...this.view.local, ...fresh], batch: { ...running, total: running.total + fresh.length }, scanError: undefined });
 		// Two at a time: the server reads two files at once for everyone.
 		while (this.workers < 2) { this.workers++; void this.work().finally(() => { this.workers--; }); }
 	}
@@ -119,33 +121,44 @@ export class MaterialsStore {
 		for (;;) {
 			const next = this.view.local.find(file => file.state === "waiting");
 			if (!next) return;
-			this.local(next.key, { state: "reading" });
+			this.local(next.key, { state: "sending" });
 			try {
 				const form = new FormData();
 				if (this.view.shelf!.permitted) form.set("permitted", "yes");
 				form.set("file", next.file!);
-				const saved = await call<MaterialFile>(this.path("/files"), { method: "POST", body: form });
+				const { status, body } = await postFile("/api/hosted/" + this.path("/files"), form, progress => this.local(next.key, { progress }));
+				if (status !== 201) throw failureOf(status, body);
+				const saved = body as MaterialFile;
 				++this.sequence;
 				this.local(next.key, null);
 				this.patchFile(saved);
+				this.count({ added: saved.id });
 			} catch (error) {
 				const failure = error instanceof RequestFailure ? error : null;
 				const tries = (next.tries ?? 0) + 1;
 				if (failure?.reason === "busy" && tries < 60) {
-					this.local(next.key, { state: "waiting", tries });
+					this.local(next.key, { state: "waiting", tries, progress: undefined });
 					await new Promise(resolve => setTimeout(resolve, 5000));
 					continue;
 				}
 				const text = failure ? addFailure(failure) : uploadFailure(0);
+				this.count({ failed: 1 });
 				this.local(next.key, { state: "failed", message: text, final: !!failure && [400, 413, 415].includes(failure.status) && code({ error: failure.reason }) !== "uuais_quota_storage" });
 				// The rest would fail the same way. Say so at once.
-				if (failure && ([401, 404, 423].includes(failure.status) || failure.reason === "too-many" || code({ error: failure.reason }) === "uuais_quota_storage"))
-					this.set({ local: this.view.local.map(file => file.state === "waiting" ? { ...file, state: "failed", message: text } : file), batch: this.view.batch && { ...this.view.batch, done: this.view.batch.total - 1 } });
+				const rest = this.view.local.filter(file => file.state === "waiting").length;
+				if (failure && ([401, 404, 423].includes(failure.status) || failure.reason === "too-many" || code({ error: failure.reason }) === "uuais_quota_storage")) {
+					this.set({ local: this.view.local.map(file => file.state === "waiting" ? { ...file, state: "failed", message: text } : file) });
+					this.count({ failed: rest });
+				}
 			}
-			const { batch } = this.view;
-			if (batch) this.set({ batch: { ...batch, done: Math.min(batch.total, batch.done + 1) } });
 		}
 	}
+	private count({ added, failed = 0 }: { added?: string; failed?: number }) {
+		const { batch } = this.view;
+		if (batch) this.set({ batch: { ...batch, done: Math.min(batch.total, batch.done + failed + (added ? 1 : 0)), failed: batch.failed + failed, added: added ? [...batch.added, added] : batch.added } });
+	}
+	/** The student has seen how it went. */
+	settle = () => { const { batch } = this.view; if (batch && batch.done >= batch.total) this.set({ batch: null }); };
 	retry(key: string) {
 		const file = this.view.local.find(entry => entry.key === key);
 		if (!file?.file) return;
@@ -201,6 +214,20 @@ export class MaterialsStore {
 		++this.sequence;
 		try { this.patchFile(await call<MaterialFile>(this.path("/files/" + file.id), send("PATCH", change))); }
 		catch (error) { this.patchFile(file); this.set({ notice: message(error) }); }
+	}
+	/** One type for several files. */
+	async setType(files: MaterialFile[], type: MaterialType) {
+		const chosen = new Set(files.map(file => file.id)), before = this.view.shelf!;
+		++this.sequence;
+		this.accept({ ...before, files: before.files.map(file => chosen.has(file.id) ? { ...file, type } : file) });
+		try {
+			await call(this.path("/files"), send("PATCH", { ids: [...chosen], type }));
+			++this.sequence;
+		} catch (error) {
+			const old = new Map(files.map(file => [file.id, file.type])), shelf = this.view.shelf!;
+			this.accept({ ...shelf, files: shelf.files.map(file => ({ ...file, type: old.get(file.id) ?? file.type })) });
+			this.set({ notice: message(error) });
+		}
 	}
 	/** Removal waits for the undo. Leaving the page completes it. */
 	remove(file: MaterialFile) {
