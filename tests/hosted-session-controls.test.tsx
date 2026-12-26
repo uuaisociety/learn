@@ -1,6 +1,7 @@
 /** The hosted session expiry and Keep on sidebar rows, and the upload control,
  *  end to end: the real components, their requests answered by the real hosted
  *  routes and the student's sealed records. */
+import { FetchXhr } from "./helpers/fetch-xhr.ts";
 import React, { act } from "react";
 (globalThis as Record<string, unknown>).React = React;
 import assert from "node:assert/strict";
@@ -36,6 +37,7 @@ dom.window.HTMLElement.prototype.click = function (this: HTMLElement) {
 	allowlist: ["t"], sessions: { expireDays: 30, warnFromDay: 23 }, uploads: { maxBytes: 4096, maxPdfPages: 1 },
 };
 
+Object.assign(globalThis, { XMLHttpRequest: FetchXhr });
 const { createRoot } = await import("react-dom/client");
 const { lease } = await import("../src/hosted/tenant.ts");
 const { access, read } = await import("../src/hosted/db.ts");
@@ -178,7 +180,7 @@ it("never displays a raw upload transport exception", async () => {
 		const input = view.host.querySelector('[data-testid="upload-input"]')!;
 		Object.defineProperty(input, "files", { value: [new File(["x"], "notes.md")] });
 		await act(async () => { input.dispatchEvent(new dom.window.Event("change", { bubbles: true })); });
-		assert.match(text(), /The upload didn't work/);
+		assert.match(text(), /The upload stopped\. Check your connection and try again\./);
 		assert.doesNotMatch(text(), /private proxy detail/);
 	} finally { await view.unmount(); }
 });

@@ -31,6 +31,8 @@ export function pageMarkdown(pages: HostedPage[], skip = false) {
 
 export type Conversion = { kind: "converted"; pages: HostedPage[]; summary: PdfSummary }
 	| { kind: "password" | "damaged" | "blank" | "too-long" };
+/** What the thread says before each page. */
+export interface PageNote { page: number; of: number }
 /** Pictures to keep: of pages without text, and of text pages with a figure. */
 export interface Keep { scans: number; figures: number }
 const ATTACHMENT: Keep = { scans: MAX_SCAN_PAGES, figures: 0 };
@@ -82,7 +84,7 @@ async function lane(signal: AbortSignal) {
 }
 
 /** Reads a PDF. The bytes move to the thread, so the caller's array is empty afterwards. */
-export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal, keep = ATTACHMENT): Promise<Conversion> {
+export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: AbortSignal, keep = ATTACHMENT, onPage?: (page: number, of: number) => void): Promise<Conversion> {
 	signal.throwIfAborted();
 	await lane(signal);
 	try {
@@ -92,16 +94,21 @@ export async function hostedPdf(bytes: Uint8Array, maxPages: number, signal: Abo
 		return await new Promise<Conversion>((resolve, reject) => {
 			const settle = () => {
 				signal.removeEventListener("abort", stop);
-				worker.off("error", crashed).off("exit", crashed).off("message", done);
+				worker.off("error", crashed).off("exit", crashed).off("message", heard);
 			};
 			// A thread that is going away may still report why. Nobody needs to hear it.
 			// The lane is free only when its memory is.
 			const end = () => { settle(); worker.on("error", () => {}); return worker.terminate().catch(() => {}); };
 			const stop = () => { void end().then(() => reject(signal.reason)); };
 			const crashed = () => { void end().then(() => resolve({ kind: "damaged" })); };
-			const done = (result: Conversion) => { settle(); park(worker); resolve(result); };
+			const heard = (message: Conversion | PageNote) => {
+				if ("page" in message) return onPage?.(message.page, message.of);
+				settle();
+				park(worker);
+				resolve(message);
+			};
 			signal.addEventListener("abort", stop, { once: true });
-			worker.once("error", crashed).once("exit", crashed).once("message", done);
+			worker.once("error", crashed).once("exit", crashed).on("message", heard);
 			worker.postMessage({ bytes: own, maxPages, keep }, [own.buffer as ArrayBuffer]);
 		});
 	} finally {

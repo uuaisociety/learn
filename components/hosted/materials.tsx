@@ -4,7 +4,7 @@
  * lesson. The student may never have used an AI tool, so every state says what
  * happens next, and nothing needs a word written to the assistant. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, FolderOpenIcon, PaperclipIcon, PlusIcon, SquareIcon, TriangleAlertIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, FileTextIcon, FolderOpenIcon, PaperclipIcon, PlusIcon, SquareIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { HostDialog } from "@/components/host-dialog";
 import { useServerEvent } from "@/components/server-events";
@@ -18,6 +18,8 @@ import { SCAN_PAGE_COST_USD } from "@/lib/hosted-upload";
 import { OpenMaterial, type Opener } from "./material-links";
 import { ACCEPTED_MATERIALS, choose, type Choice } from "./materials-files";
 import { coursesCall, materialsStore, pageOf, type LocalFile, type MaterialsStore } from "./materials-store";
+import { progressText } from "./post-file";
+import { ProgressBar } from "./progress-bar";
 import { readUsage } from "./sidebar-tools";
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -158,6 +160,8 @@ export function textNote(file: MaterialFile): { title: string; details: string[]
 	};
 }
 
+const typeOptions = MATERIAL_TYPES.map(type => <option key={type} value={type}>{TYPE_LABELS[type]}</option>);
+
 function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialFile; open: (file: string, page: number) => void }) {
 	const [name, setName] = useState<string | null>(null);
 	const save = () => {
@@ -166,8 +170,9 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 	};
 	const { scans } = file;
 	const note = textNote(file);
+	const added = store.view.batch?.added.includes(file.id);
 	return <li className="mat-file">
-		<FileTextIcon aria-hidden />
+		{added ? <CheckIcon className="mat-ok" aria-hidden /> : <FileTextIcon aria-hidden />}
 		<div>
 			{name === null
 				? <button type="button" className="mat-name" onClick={() => open(file.id, 1)} title="See what your tutor sees">{file.name}</button>
@@ -175,8 +180,9 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 					onKeyDown={event => { if (event.key === "Enter") save(); if (event.key === "Escape") { event.stopPropagation(); setName(null); } }} />}
 			<div className="mat-meta">
 				<select aria-label={`Type of ${file.name}`} value={file.type} onChange={event => void store.change(file, { type: event.target.value as MaterialType })}>
-					{MATERIAL_TYPES.map(type => <option key={type} value={type}>{TYPE_LABELS[type]}</option>)}
+					{typeOptions}
 				</select>
+				{added && <span className="mat-ok">Added</span>}
 				<span>{count(file.pages, "page")}</span>
 				<button type="button" className="mat-link" onClick={() => setName(file.name)}>Rename<span className="sr-only"> {file.name}</span></button>
 			</div>
@@ -191,23 +197,78 @@ function FileRow({ store, file, open }: { store: MaterialsStore; file: MaterialF
 }
 
 function LocalRow({ store, file }: { store: MaterialsStore; file: LocalFile }) {
+	const { text, share } = file.state === "sending" ? progressText(file.progress ?? { stage: "uploading", sent: 0 }, file.file?.size ?? 0)
+		: { text: file.tries ? "Many files are being read right now. Trying again soon" : "Waiting" };
 	return <li className="mat-file" data-state={file.state}>
 		{file.state === "failed" ? <TriangleAlertIcon className="mat-bad" aria-hidden /> : <FileTextIcon aria-hidden />}
 		<div>
 			<span className="mat-name">{file.name}</span>
 			{file.state === "failed"
 				? <p className="mat-note mat-bad">{file.message}{!file.final && <>{" "}<button type="button" className="mat-link" onClick={() => store.retry(file.key)}>Try again</button></>}</p>
-				: <><p className="mat-note">{file.state === "reading" ? "Reading…" : "Waiting…"}</p>{file.state === "reading" && <div className="mat-bar" aria-hidden="true"><i /></div>}</>}
+				: <><p className="mat-note mat-now"><span>{text}</span>{share !== undefined && <span>{Math.round(100 * share)}%</span>}</p>{file.state === "sending" && <ProgressBar share={share} />}</>}
 		</div>
 		{file.state === "failed" && <button type="button" className="mat-x" aria-label={`Dismiss ${file.name}`} onClick={() => store.dismiss(file.key)}><XIcon aria-hidden /></button>}
 	</li>;
 }
 
+/** How far the whole round is, and how it went. Files already on their way count in part. */
+function BatchCard({ store }: { store: MaterialsStore }) {
+	const { batch, local } = store.view;
+	if (!batch) return null;
+	const { done, total, failed } = batch;
+	if (done >= total) {
+		const added = total - failed;
+		return <div className="mat-scan mat-batch" role="status">
+			<p className={failed ? undefined : "mat-ok"}><b>{failed ? `${added} of ${count(total, "file")} added.` : `${count(added, "file")} added.`}</b>{failed > 0 && ` ${count(failed, "file")} didn't work. See why in the list.`}</p>
+		</div>;
+	}
+	// Sending is the first half of a file's way, reading the second.
+	const under = local.reduce((sum, { state, progress }) => sum + (state !== "sending" || !progress ? 0
+		: progress.stage === "uploading" ? progress.sent / 2 : .5 + (progress.stage === "reading" && progress.of ? progress.page! / progress.of / 2 : 0)), 0);
+	return <div className="mat-scan mat-batch">
+		<p role="status"><b>Adding your files:</b> {done} of {total} done</p>
+		<ProgressBar share={Math.min(1, (done + under) / total)} />
+	</div>;
+}
+
+/** Ticking files, to give them a type together. */
+function SelectList({ store, files, done }: { store: MaterialsStore; files: MaterialFile[]; done: () => void }) {
+	const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+	const [said, setSaid] = useState("");
+	const chosen = files.filter(file => ticked.has(file.id));
+	const all = chosen.length === files.length;
+	const tick = (id: string) => setTicked(old => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next; });
+	return <>
+		<div className="mat-head"><h2>{count(files.length, "file")}</h2><Button variant="outline" size="sm" onClick={done}>Done</Button></div>
+		<div className="mat-tools">
+			<label><input type="checkbox" checked={all} ref={box => { if (box) box.indeterminate = !all && chosen.length > 0; }} onChange={() => setTicked(new Set(all ? [] : files.map(file => file.id)))} />Select all</label>
+			<span role="status">{said || `${chosen.length} selected`}</span>
+			<select aria-label="Set the type of the selected files" value="" disabled={!chosen.length} onChange={event => {
+				const type = event.target.value as MaterialType;
+				void store.setType(chosen, type);
+				setSaid(`${count(chosen.length, "file")} set to ${TYPE_LABELS[type]}`);
+				setTicked(new Set());
+			}}><option value="" disabled>Set type…</option>{typeOptions}</select>
+		</div>
+		<ul>{files.map(file => <li key={file.id} className="mat-file"><label className="mat-pick">
+			<input type="checkbox" checked={ticked.has(file.id)} onChange={() => { setSaid(""); tick(file.id); }} />
+			<span><span className="mat-name">{file.name}</span><span className="mat-note">{TYPE_LABELS[file.type]} · {count(file.pages, "page")}</span></span>
+		</label></li>)}</ul>
+	</>;
+}
+
 function FileList({ store, chooser, open }: { store: MaterialsStore; chooser: Chooser; open: (file: string, page: number) => void }) {
 	const { shelf, local } = store.view;
 	const files = shelf!.files;
+	const [selecting, setSelecting] = useState(false);
+	useEffect(() => store.settle, [store]); // the result has been seen once the list is left
+	if (selecting && files.length) return <SelectList store={store} files={files} done={() => setSelecting(false)} />;
 	return <>
-		<div className="mat-head"><h2>{count(files.length + local.filter(file => file.state !== "failed").length, "file")}</h2><Button variant="outline" size="sm" disabled={chooser.opening} onClick={chooser.pick}><PlusIcon aria-hidden />Add files</Button></div>
+		<div className="mat-head"><h2>{count(files.length + local.filter(file => file.state !== "failed").length, "file")}</h2><div>
+			{files.length > 1 && <Button variant="ghost" size="sm" onClick={() => setSelecting(true)}>Select</Button>}
+			<Button variant="outline" size="sm" disabled={chooser.opening} onClick={chooser.pick}><PlusIcon aria-hidden />{chooser.opening ? "Opening…" : "Add files"}</Button>
+		</div></div>
+		<BatchCard store={store} />
 		<ul>{files.map(file => <FileRow key={file.id} store={store} file={file} open={open} />)}{local.map(file => <LocalRow key={file.key} store={store} file={file} />)}</ul>
 		<p className="mat-keep">Only you can see these files. When your tutor opens one, the text goes to an AI service that doesn&apos;t store it. Files are deleted if you don&apos;t study this course for 6 months.</p>
 		<p className="mat-keep">Only upload material you have permission to upload, distribute and use with an AI.</p>
@@ -231,7 +292,7 @@ function ScanCard({ store }: { store: MaterialsStore }) {
 	}, [asking]);
 	if (scanning) return <div className="mat-scan" role="status">
 		<p><b>Reading the scanned pages.</b> {scanning.done} of {scanning.total} done. You can go to other pages here, but keep this tab open.</p>
-		<div className="mat-bar mat-done" aria-hidden="true"><i style={{ width: `${Math.round(100 * scanning.done / scanning.total)}%` }} /></div>
+		<ProgressBar share={scanning.done / scanning.total} />
 	</div>;
 	if (!pages) return null;
 	const share = limit && pages * SCAN_PAGE_COST_USD * 100 / limit;
@@ -365,7 +426,7 @@ export function MaterialsPage({ course, start }: { course: string; start: (kind:
 					</ul>
 					<p className="mat-note">Only you can see these files. No files? That&apos;s fine, your tutor also works from the syllabus.</p>
 				</> : <>
-					{busy ? <p className="mat-msg" role="status">Reading your files. {batch?.done ?? 0} of {batch?.total ?? local.length} done.</p> : <ScanCard store={store} />}
+					{busy ? <div className="mat-msg"><p>Adding your files. {batch?.done ?? 0} of {batch?.total ?? local.length} done.</p><div className="mat-narrow"><BatchCard store={store} /></div></div> : <ScanCard store={store} />}
 					{!busy && ready.length > 0 && <div className="mat-msg">
 						<p><b>Your tutor can now use {count(ready.length, "file")}:</b> {materialCounts(ready)}.</p>
 						<p>It opens them when they help, for example to write a question like the ones on your exam. You don&apos;t need to mention them.</p>
@@ -446,7 +507,7 @@ function DialogBody({ course, files, onDone }: { course: string; files?: File[];
 			: !has ? <><DropZone chooser={chooser} compact /><p className="mat-note">Your lesson waits while you do this.</p></>
 				: <>{!busy && <ScanCard store={store} />}<FileList store={store} chooser={chooser} open={(file, page) => setOpened({ file, page })} /></>}
 		{!chooser.choice && <div className="mat-acts mat-foot">
-			<Button variant={has ? "default" : "outline"} disabled={busy} onClick={onDone}>{busy ? "Reading your files…" : has ? "Continue the lesson" : "Continue without files"}</Button>
+			<Button variant={has ? "default" : "outline"} disabled={busy} onClick={onDone}>{busy ? "Adding your files…" : has ? "Continue the lesson" : "Continue without files"}</Button>
 		</div>}
 		{(view.removed || view.notice) && <div className="mat-toast" role="status">{view.notice ?? "File removed"}<button type="button" onClick={view.notice ? store.clearNotice : store.undo}>{view.notice ? "OK" : "Undo"}</button></div>}
 		{opened && <Viewer shelf={shelf.id} {...opened} name={shelf.files.find(file => file.id === opened.file)?.name} close={() => setOpened(null)} go={page => setOpened({ ...opened, page })} />}
