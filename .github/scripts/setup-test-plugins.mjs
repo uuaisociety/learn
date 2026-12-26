@@ -35,7 +35,9 @@ if (sdkCommands.some(({ manifest }) => manifest.scripts.sdk !== "node ../../scri
 		await run(first);
 		for (const { cwd } of copies) cpSync(join(first.cwd, ".sdk"), join(cwd, ".sdk"), { recursive: true });
 	}
-	const results = await Promise.allSettled(commands.filter(command => command.args[0] === "ci").map(run));
+	// The shared SDK follows the source, so it is always rebuilt. Installed packages link to it.
+	const cached = process.env.PLUGIN_PACKAGES_CACHED === "true";
+	const results = await Promise.allSettled(commands.filter(command => !cached && command.args[0] === "ci").map(run));
 	const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
 	if (failures.length) throw new AggregateError(failures, "Plugin dependency installation failed");
 }
