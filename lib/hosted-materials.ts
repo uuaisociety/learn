@@ -40,6 +40,8 @@ export interface MaterialMessage {
 	role: "user" | "assistant";
 	text: string;
 	at: string;
+	/** What the assistant opened for this answer, so later answers know. */
+	opened?: { name: string; arguments: Record<string, unknown> }[];
 	stopped?: true;
 	error?: string;
 }
