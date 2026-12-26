@@ -20,7 +20,7 @@ function profile() {
 const run = promisify(execFile);
 
 async function child(home: string, mode: "mutate" | "inspect", action = "key", fault = "none", envKey?: string) {
-	const env = {
+	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH,
 		HOME: home,
 		USERPROFILE: home,
@@ -33,7 +33,7 @@ async function child(home: string, mode: "mutate" | "inspect", action = "key", f
 		...(envKey ? { CUSTOM_OPENAI_API_KEY: envKey } : {}),
 	};
 	const { exit, stdout } = await run(process.execPath, ["--import", "tsx", "tests/helpers/custom-provider-crash.ts", mode, action, fault], {
-		cwd: process.cwd(), env, timeout: 15_000,
+		cwd: process.cwd(), env, encoding: "utf8", timeout: 15_000,
 	}).then(
 		result => ({ exit: 0, stdout: result.stdout }),
 		error => {
