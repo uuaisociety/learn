@@ -17,7 +17,7 @@ export const MermaidError = ({
 	retry,
 	className,
 	displayOnly = false,
-}: Pick<MermaidErrorComponentProps, "chart" | "error" | "retry"> & { className?: string; displayOnly?: boolean }) => (
+}: MermaidErrorComponentProps & { className?: string; displayOnly?: boolean }) => (
 	<div
 		className={cn(
 			"my-4 rounded-xl border border-destructive/40 bg-destructive/5 p-4",
