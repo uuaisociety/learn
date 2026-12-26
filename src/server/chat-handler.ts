@@ -1,6 +1,6 @@
 import { hostedGuidance } from "../hosted/guidance.ts";
 import { tutorPaused } from "../../lib/hosted-errors.ts";
-import { quizMetric } from "../hosted/feedback.ts";
+import { quizMetric } from "../../lib/hosted-feedback.ts";
 import { currentUid } from "../hosted/tenant.ts";
 import { metric, policy } from "../hosted/policy.ts";
 import { hostedStorageResponse } from "../hosted/errors.ts";

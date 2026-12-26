@@ -8,7 +8,7 @@ import type { FeedbackState } from "../components/hosted/feedback.ts";
 
 Object.assign(globalThis, { React });
 Object.assign(process.env, { LH_HOSTED: "1", LH_UUAIS_UI: "1" });
-const { FeedbackProvider, ItemFeedback, SessionFeedback } = await import("../components/hosted/feedback-ui.tsx");
+const { FeedbackProvider, ItemFeedback, LessonCheck, useLessonCheck } = await import("../components/hosted/feedback-ui.tsx");
 const { feedbackTranscript } = await import("../components/hosted/feedback-transcript.ts");
 const { projectView, newUserMessage, newAnswerResult } = await import("../src/core/index.ts");
 const { AnsweredCard } = await import("../components/answered-card.tsx");
@@ -25,7 +25,6 @@ const quiz = (nodeId: string) => ({ type: "toolCall", id: "same", name: "quiz", 
 const answer: QuestionAnswerData = { kind: "quiz", questionText: "Which?", explanation: "Because.", answers: [],
 	dontKnow: false, correct: true, answeredAt: "now" };
 const result = (id: string) => ({ ...newAnswerResult("same", "quiz", { ...answer }), id });
-const tree = { version: 1, nodes: ["a", "b"].map(id => ({ id, title: id })), edges: [] };
 
 function renderChat(messages: LhMessage[]) {
 	const router = { bfcacheId: "test", back() {}, forward() {}, refresh() {}, hmrRefresh() {}, push() {}, replace() {}, async prefetch() {} };
@@ -51,22 +50,13 @@ test("one line follows the last tutor prose per turn, apart from the independent
 	assert.equal(doc.querySelectorAll('[data-testid="dock-spacer"]').length, 1);
 });
 
-test("saved turns exclude side usage, repeated call ids retain distinct answer ids, and pauses require a resolved advance", () => {
+test("saved turns exclude side usage, and repeated call ids retain distinct answer ids", () => {
 	const messages = [assistant("one", text("A")), assistant("wake", text("B"), quiz("a")), result("first"),
-		assistant("next", quiz("b"))];
-	const inspect = () => feedbackTranscript(messages, projectView(messages), [{ messageId: "wake" }, { messageId: "side" }], tree);
-	assert.equal(inspect().tutorTurns, 3);
-	assert.equal(inspect().ends.size, 2);
-	assert.equal(inspect().pauseId, null);
-	messages.push(result("second"), assistant("done", text("Done")));
-	assert.deepEqual([...inspect().answers.values()], ["first", "second"]);
-	assert.equal(inspect().pauseId, "second");
-	messages.push(assistant("again", quiz("b")), result("third"));
-	assert.equal(inspect().pauseId, null);
-	messages.push({ ...result("concluded"), toolName: "conclude" });
-	assert.equal(inspect().pauseId, "concluded");
-	messages.push(newUserMessage("Next"));
-	assert.equal(inspect().pauseId, null);
+		assistant("next", text("C"), quiz("b")), result("second"), assistant("done", text("Done"))];
+	const seen = feedbackTranscript(messages, projectView(messages), [{ messageId: "wake" }, { messageId: "side" }]);
+	assert.equal(seen.ends.size, 4);
+	assert.deepEqual([...seen.answers.values()], ["first", "second"]);
+	assert.equal(seen.answered, 2);
 });
 
 test("only answered, graded quizzes and probes have a Good question? footer", () => {
@@ -85,19 +75,19 @@ test("only answered, graded quizzes and probes have a Good question? footer", ()
 	}
 });
 
-async function mount(t: TestContext, node: React.ReactNode, state: FeedbackState = { items: [] }, win: boolean | Promise<boolean> = true) {
+async function mount(t: TestContext, node: React.ReactNode, state: FeedbackState = { items: [] }, fail = false) {
 	const { window, document } = parseHTML("<html><body><main></main></body></html>");
 	Object.assign(globalThis, { window, document, HTMLElement: window.HTMLElement, Element: window.Element, IS_REACT_ACT_ENVIRONMENT: true });
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(document.querySelector("main")!);
 	const writes: unknown[] = [];
-	let claims = 0;
-	t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-		if (url.endsWith("feedback-prompt")) {
-			claims++;
-			return Response.json({ claimed: await win });
+	t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+		if (init.body) {
+			const body = JSON.parse(String(init.body));
+			writes.push(body);
+			if (fail) return new Response(null, { status: 503 });
+			if (body.target === "lesson") return Response.json({ ...state, lessonAt: 5 });
 		}
-		if (init.body) writes.push(JSON.parse(String(init.body)));
 		return Response.json(state);
 	});
 	const render = async (content: React.ReactNode) => act(async () => {
@@ -110,7 +100,7 @@ async function mount(t: TestContext, node: React.ReactNode, state: FeedbackState
 		assert.ok(button, selector);
 		button.click();
 	});
-	return { document, writes, click, render, claims: () => claims };
+	return { document, writes, click, render };
 }
 
 test("restored thumb clears, switches, and saves optional reason toggles in order with a resetting timeout", async t => {
@@ -140,71 +130,37 @@ test("restored thumb clears, switches, and saves optional reason toggles in orde
 	assert.equal(document.querySelector(down)?.getAttribute("aria-pressed"), "false");
 });
 
-const session = (changes = {}) => <SessionFeedback tutorTurns={8} busy={false} questionOpen={false} pauseId="pause" {...changes} />;
+function Gate({ answered }: { answered: number }) {
+	return useLessonCheck(answered) ? <LessonCheck answered={answered} /> : <p>Next question</p>;
+}
 
-test("the winning tab only asks at a settled pause and hides the card during any question", async t => {
-	const { document, render, claims, click, writes } = await mount(t, session({ tutorTurns: 7 }));
-	for (const gate of [{ busy: true }, { questionOpen: true }, { pauseId: null }]) await render(session(gate));
-	assert.equal(claims(), 0);
-	await render(session());
-	assert.equal(claims(), 1);
-	assert.match(document.body.textContent!, /Was this session helpful\?One tap\. It helps us improve the tutor\./);
-	assert.match(document.body.textContent!, /Not reallyVery/);
-	assert.deepEqual([...document.querySelectorAll(".study-scale button")].map(b => b.textContent), ["1", "2", "3", "4", "5"]);
-	await render(session({ questionOpen: true }));
-	assert.equal(document.querySelector("section"), null);
-	await render(session());
-	assert.equal(claims(), 1);
-	t.mock.timers.enable({ apis: ["setTimeout"] });
-	await click(".study-scale button:nth-child(2)");
-	assert.equal(document.querySelector(".study-scale button:nth-child(2)")?.getAttribute("aria-pressed"), "true");
-	await click(".study-reasons button:nth-child(5)");
-	await act(async () => t.mock.timers.tick(2600));
-	assert.equal(document.querySelector("section"), null);
-	assert.equal(document.querySelector('[role="status"]')?.textContent, "Thanks, noted.");
-	assert.deepEqual(writes.at(-1), { target: "session", chatId: "test", value: 2, reasons: ["off_topic"] });
+test("the fifth answer asks for a thumb first, and only a thumb opens the next question", async t => {
+	const { document, render, click, writes } = await mount(t, <Gate answered={4} />);
+	assert.equal(document.body.textContent, "Next question");
+	await render(<Gate answered={5} />);
+	assert.match(document.body.textContent!, /How are the last few questions going\?/);
+	const next = () => document.querySelector<HTMLButtonElement>(".study-check-end button")!;
+	const share = document.querySelector<HTMLInputElement>(".study-check-share input")!;
+	assert.equal(next().disabled, true);
+	assert.equal(share.checked, false, "the excerpt is off until the student ticks it");
+	await click(".study-check-thumbs button:last-child");
+	assert.equal(document.querySelector(".study-check-thumbs button:last-child")!.getAttribute("aria-pressed"), "true");
+	assert.equal(next().disabled, false);
+	assert.deepEqual(writes, [], "nothing is sent before Continue");
+	await click(".study-check-end button");
+	assert.deepEqual(writes, [{ target: "lesson", value: "down", excerpt: false }]);
+	assert.equal(document.body.textContent, "Next question");
+	await render(<Gate answered={9} />);
+	assert.equal(document.body.textContent, "Next question");
+	await render(<Gate answered={10} />);
+	assert.match(document.body.textContent!, /last few questions/);
 });
 
-test("a high score collapses to a receipt without chips", async t => {
-	const { document, click, writes } = await mount(t, session());
-	await click(".study-scale button:last-child");
-	assert.equal(document.body.textContent, "Thanks, noted.");
-	assert.deepEqual(writes, [{ target: "session", chatId: "test", value: 5, reasons: [] }]);
-});
-
-test("dismissal removes the prompt and does not ask again", async t => {
-	const { document, render, click, claims, writes } = await mount(t, session());
-	await click('[aria-label="Dismiss"]');
-	await render(session({ pauseId: "later" }));
-	assert.equal(document.body.textContent, "");
-	assert.equal(claims(), 1);
-	assert.deepEqual(writes, [{ target: "session", chatId: "test", value: "dismissed", reasons: [] }]);
-});
-
-test("a refused claim never renders the closing card", async t => {
-	const { document, claims } = await mount(t, session(), { items: [] }, false);
-	assert.equal(claims(), 1);
-	assert.equal(document.body.textContent, "");
-});
-
-
-test("a claim resolving under an open question stays hidden until the question closes", async t => {
-	let grant!: (value: boolean) => void;
-	const pending = new Promise<boolean>(resolve => { grant = resolve; });
-	const { document, render, claims } = await mount(t, session(), { items: [] }, pending);
-	assert.equal(claims(), 1);
-	await render(session({ questionOpen: true }));
-	await act(async () => { grant(true); });
-	assert.equal(document.body.textContent, "");
-	await render(session());
-	assert.ok(document.querySelector(".study-closing"));
-	assert.equal(claims(), 1);
-});
-
-test("saved vetoes prevent even attempting a prompt claim", async t => {
-	const { document, claims } = await mount(t, session(), { items: [], sittingClaimed: true });
-	assert.equal(claims(), 0);
-	assert.equal(document.body.textContent, "");
+test("a rating that can't be saved never locks the lesson", async t => {
+	const { document, click } = await mount(t, <Gate answered={7} />, { items: [] }, true);
+	await click(".study-check-thumbs button");
+	await click(".study-check-end button");
+	assert.equal(document.body.textContent, "Next question");
 });
 
 test("a quiz downvote uses its saved result id and the optional chips time out without a selection", async t => {

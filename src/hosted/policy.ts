@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ItemRating, SessionRating } from "../../lib/hosted-feedback.ts";
+import type { ItemRating, QuizMetric } from "../../lib/hosted-feedback.ts";
 import type { UserSettings } from "../core/settings.ts";
 import { signApp, type FeedbackItemHash } from "./auth.ts";
 
@@ -42,7 +42,7 @@ export function gateway() {
 	return url.origin;
 }
 
-export async function callGateway(path: "/internal/policy" | "/internal/events" | "/internal/safety", body?: unknown) {
+export async function callGateway(path: "/internal/policy" | "/internal/events" | "/internal/lesson-feedback" | "/internal/safety", body?: unknown) {
 	const res = await fetch(gateway() + path, {
 		method: body ? "POST" : "GET", signal: AbortSignal.timeout(10_000), redirect: "error", cache: "no-store",
 		headers: { "content-type": "application/json", "x-uuais-internal": signApp({ path }) },
@@ -75,20 +75,13 @@ export async function ensurePolicy() {
 	catch { console.warn("Hosted policy unavailable"); }
 }
 
-export interface QuizMetric {
-	result: "correct" | "incorrect" | "dont_know";
-	kind: "predict" | "check" | "probe";
-	note_is_question: boolean;
-}
-
 type MetricArgs =
 	| [type: "export", uid: string]
 	| [type: "session_started" | "session_expired" | "upload_parsed", uid: string, chatId: string]
 	| [type: "session_ended", uid: string, chatId: string, meta?: { nodes_completed: number }]
 	| [type: "side_question" | "session_resumed", uid: string, chatId: string, meta: Record<string, never>]
 	| [type: "quiz_answered", uid: string, chatId: string, meta: QuizMetric]
-	| [type: "rating", uid: string, chatId: string, meta: ItemRating & { item: FeedbackItemHash }]
-	| [type: "session_rating", uid: string, chatId: string, meta: SessionRating];
+	| [type: "rating", uid: string, chatId: string, meta: ItemRating & { item: FeedbackItemHash }];
 
 export function metric(...[type, uid, chatId, meta]: MetricArgs) {
 	if (!policy()) return;
@@ -96,6 +89,14 @@ export function metric(...[type, uid, chatId, meta]: MetricArgs) {
 	// its metrics secret so events join its AI-call records. No content is ever sent.
 	void callGateway("/internal/events", { type, uid, ts: new Date().toISOString(),
 		...(chatId && { chatId }), ...(meta && { meta }) }).then(res => res.body?.cancel()).catch(() => {});
+}
+
+export interface LessonExcerpt { question: string; answer: string; reply: string }
+
+/** The only call that carries learner content out of the session, and only what the student typed or ticked. */
+export function sendLessonFeedback(uid: string, chatId: string, lesson: { value: "up" | "down"; note?: string; excerpt?: LessonExcerpt }) {
+	void callGateway("/internal/lesson-feedback", { uid, chatId, ...lesson })
+		.then(res => res.body?.cancel()).catch(() => console.warn("Lesson feedback was not delivered"));
 }
 
 // Keep the student's delta independent from the gateway's current settings.

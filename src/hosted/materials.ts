@@ -22,7 +22,6 @@ import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts
 import { MATERIALS_DAYS } from "./maintenance.ts";
 import { hostedPdf } from "./pdf.ts";
 import { policy } from "./policy.ts";
-import { studyActivity } from "./study-sitting.ts";
 import { tenantState } from "./tenant.ts";
 import { readingFailure, transcribe } from "./transcription.ts";
 import { hostedImage } from "./uploads.ts";
@@ -279,7 +278,6 @@ async function receive(request: Request, id: string, permission: Permission, max
 			shelf.files.push(entry);
 			write("material", id + "/" + entry.id, { pages } satisfies Material, { chatId: id });
 			for (const [page, picture] of pictures) write("material-image", image(id, entry.id, page), picture, { chatId: id });
-			studyActivity();
 			return entry;
 		}));
 		if (!saved) return readShelf(id) ? fail("too-many", 409) : fail("Not found", 404);
