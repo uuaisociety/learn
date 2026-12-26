@@ -45,27 +45,75 @@ jobs:
           echo "::warning title=npm audit::high or critical advisories found (non-blocking on the weekly schedule)"
           echo "npm audit found high or critical advisories; run it locally for details." >> "$GITHUB_STEP_SUMMARY"
 
-  test:
+  test-shard:
+    name: test-shard (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with: { node-version: 24, cache: npm }
+      - id: node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: hosted-npm-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'plugins/*/package-lock.json') }}
       - run: npm ci
-      - run: npm run plugins:setup
+      - run: node .github/scripts/setup-test-plugins.mjs
+      - name: App tests
+        env:
+          NODE_ENV: test
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+        run: |
+          scratch="$(mktemp -d "$RUNNER_TEMP/app-tests.XXXXXXXX")"
+          export LH_DATA_DIR="$scratch/data" LH_AUTH_FILE="$scratch/auth.json"
+          node .github/scripts/run-test-shard.mjs "$SHARD_INDEX" "$SHARD_COUNT"
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - id: node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with: { node-version: 24, package-manager-cache: false }
+      # This job alone saves downloads. Each job still installs from its own lockfiles.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25  # v5.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: hosted-npm-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'plugins/*/package-lock.json') }}
+      - run: npm ci
+      - run: node .github/scripts/setup-test-plugins.mjs
       - run: npx tsc --noEmit
-      - name: Tests (scratch data, never a real profile)
+      - name: Course selector tests
+        env:
+          NODE_ENV: test
         run: |
-          export LH_DATA_DIR="$RUNNER_TEMP/data" LH_AUTH_FILE="$RUNNER_TEMP/auth.json"
-          npm test
-      - name: Hosted-mode suites
-        if: hashFiles('tests/hosted-*.test.ts') != ''
+          scratch="$(mktemp -d "$RUNNER_TEMP/course-selector-tests.XXXXXXXX")"
+          export LH_DATA_DIR="$scratch/data" LH_AUTH_FILE="$scratch/auth.json"
+          npm --prefix plugins/course-selector test
+
+  test:
+    needs: [test-shard, typecheck]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all test and typecheck jobs
+        env:
+          SHARDS: ${{ needs.test-shard.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
         run: |
-          export LH_DATA_DIR="$RUNNER_TEMP/hdata" LH_AUTH_FILE="$RUNNER_TEMP/hauth.json"
-          NODE_ENV=test npx tsx --test tests/hosted-*.test.ts
-      - run: npm --prefix plugins/course-selector test
+          echo "App tests: $SHARDS; typecheck and course-selector tests: $TYPECHECK"
+          [[ "$SHARDS" == success && "$TYPECHECK" == success ]]
 
   # Build, push by commit SHA, then sign (cosign keyless, GitHub OIDC) and attach an SPDX SBOM attestation.
   # `main` is a moving tag that only marks "newest" for the staging deploy script; the SHA tag is the identity.
