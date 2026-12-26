@@ -154,6 +154,7 @@ test("drives every step on the real components, with no AI call and no student w
 	try {
 		// 1. Welcome, over the opening of the scripted lesson.
 		await t.at("welcome");
+		assert.equal(t.doc.querySelector(TOUR_STEPS[0]!.target!), t.doc.querySelector('[data-testid="tour-coach"]'), "the first step points at the tour card");
 		await t.until("the lesson", () => t.text().includes("Why is the sky blue? I see it every day"));
 		assert.match(t.text(), /Tour · step 1 of 10/);
 

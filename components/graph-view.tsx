@@ -75,6 +75,7 @@ import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, Wayp
 import { graphFolderIds, graphFolderVisibleIds, incrementalLayout, propositionSessionHref, type GraphCostSummary, type GraphNode, type GraphSnapshot } from "@/src/core";
 import { planCostLabel } from "@/components/usage-format";
 import { CLUSTER_LIGHTNESS, GraphCanvasRenderer, type GraphRenderSettings } from "./graph-canvas.ts";
+import { prefersLiteMotion } from "./hosted/boot/paint";
 import { useAppearance } from "@/components/settings/appearance";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
@@ -1473,8 +1474,14 @@ export function GraphView({
 
 	// The tutorial adds a scripted group of nodes. Reframe the existing canvas
 	// after setData so the table, its focus and the student's camera survive.
+	// Its ideas arrive one by one; with reduced motion the finished map shows at once.
+	const tourShown = useRef<ReadonlySet<string>>(new Set());
 	useEffect(() => {
-		if (tutorialGrown && snapshot) rendererRef.current?.fit();
+		if (tutorialGrown === undefined || !snapshot || !rendererRef.current) return;
+		const fresh = snapshot.nodes.map((n) => n.id).filter((id) => !tourShown.current.has(id));
+		tourShown.current = new Set(snapshot.nodes.map((n) => n.id));
+		if (prefersLiteMotion()) rendererRef.current.fit();
+		else rendererRef.current.reveal(fresh);
 	}, [tutorialGrown, snapshot]);
 
 	// Feed #2 — settings: just marks the frame dirty. No rebuild, no
