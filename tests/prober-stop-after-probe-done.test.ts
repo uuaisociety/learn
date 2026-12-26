@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { after, describe, it } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import { after, describe, it, type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
@@ -114,6 +114,17 @@ function concludedProbePair(): [LhMessage, Extract<LhMessage, { role: "toolResul
 		content: [{ type: "text", text: "Concluded." }], isError: false, details: { ok: true }, timestamp: Date.now(),
 	};
 	return [call, result];
+}
+
+function mockWakeClock(t: TestContext) {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	return async (ms: number) => {
+		// Give promise continuations a turn to schedule the next poll between ticks.
+		for (let elapsed = 0; elapsed < ms; elapsed += 25) {
+			t.mock.timers.tick(Math.min(25, ms - elapsed));
+			await setImmediate();
+		}
+	};
 }
 
 describe("issue #461: prober stops cleanly after probe_done", () => {
@@ -298,7 +309,8 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			"job-recovery": "recovers the handoff before a pending job in the same wake",
 			"late-job": "recovers the handoff before a newly finished job in the same wake",
 		}[mode];
-		it(`a successful conclusion ${title}`, { timeout: 15_000 }, async () => {
+		it(`a successful conclusion ${title}`, { timeout: 15_000 }, async (t) => {
+			const advance = mockWakeClock(t);
 			const chatId = chatStore.createChat("Probe handoff integration").id;
 			chatStore.saveSettings(chatId, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
 			const prober = scripted("openrouter", "z-ai/glm-5.3-flash", [
@@ -387,7 +399,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 						kind: "quiz", questionText: PROBE_QUESTION.question, dontKnow: true, answers: [], answeredAt: new Date().toISOString(),
 					});
 					assert.equal(SessionModel.needsContinuation([...concluded.messages, answer]), true, "a later real sibling answer still owes a reaction");
-					await delay(1600); // longer than the idle grace + poll interval
+					await advance(1600); // longer than the idle grace + poll interval
 					assert.equal(wakes, 0, "an unanswered question holds the wake");
 					assert.equal(delivered, false);
 					// The canonical dismissal append resolves the question silently,
@@ -398,7 +410,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 					chatStore.saveMessages(chatId, dismissed);
 					assert.ok(!hasUnresolvedQuestion(dismissed));
 					assert.ok(endsInDismissal(dismissed));
-					await delay(1600);
+					await advance(1600);
 					assert.equal(wakes, 0, "a dismissal holds the wake even without an open question");
 					assert.equal(delivered, false);
 					assert.equal(await turn({ type: "text", text: "Let's move on." }), 200);
@@ -438,7 +450,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 					}
 				}
 
-				for (let i = 0; i < 200 && !wakeFinished; i++) await delay(25);
+				for (let i = 0; i < 200 && !wakeFinished; i++) await advance(25);
 				assert.ok(wakeFinished, "the queued handoff must wake a new planning turn");
 				assert.equal(wakeStatus, 200);
 				assert.equal(wakes, 1);
@@ -460,7 +472,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 				assert.equal(projectView(saved.messages).flatMap(m => m.parts).filter(p => p.type === "data-probe-handoff").length, 1);
 				listJobs(chatId);
 				listJobs(chatId);
-				await delay(1100);
+				await advance(1100);
 				assert.equal(wakes, 1, "repeated mounts after delivery must not wake again");
 				assert.deepEqual(attemptedChats, [chatId], "only the chat with a genuine pending wake starts a turn");
 				if (stale) {
@@ -477,7 +489,8 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		});
 	}
 
-	it("mount recovery does not replay non-terminal, refused, unmatched or already delivered probe conclusions", async () => {
+	it("mount recovery does not replay non-terminal, refused, unmatched or already delivered probe conclusions", async (t) => {
+		const advance = mockWakeClock(t);
 		const [call, result] = concludedProbePair();
 		const closing = { ...fauxAssistantMessage("The probe is complete."), id: "old-closing" } as LhMessage;
 		const withSibling = {
@@ -511,7 +524,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			return { id, original };
 		});
 		try {
-			await delay(1600);
+			await advance(1600);
 			assert.equal(wakes, 0);
 			for (const { id, original } of chats) assert.deepEqual(chatStore.getChat(id)!.messages, original);
 		} finally {
@@ -519,7 +532,8 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		}
 	});
 
-	it("activityFeed() does not wake unopened chats or run per-chat getChat recovery", async () => {
+	it("activityFeed() does not wake unopened chats or run per-chat getChat recovery", async (t) => {
+		const advance = mockWakeClock(t);
 		const chatId = chatStore.createChat("Unopened concluded probe").id;
 		chatStore.saveSettings(chatId, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
 		chatStore.saveMessages(chatId, concludedProbePair());
@@ -536,7 +550,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		});
 		try {
 			activityFeed();
-			await delay(1100);
+			await advance(1100);
 			assert.equal(getChatCalls, 0, "activityFeed must not call stores.chatStore.getChat for unopened chats");
 			assert.equal(wakes, 0, "activityFeed must not wake unopened chats");
 		} finally {
@@ -547,7 +561,8 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		}
 	});
 
-	it("failed probe-handoff recovery stays quiet across repeated listJobs polls until foreground reset or pending job wake", { timeout: 30_000 }, async () => {
+	it("failed probe-handoff recovery stays quiet across repeated listJobs polls until foreground reset or pending job wake", { timeout: 30_000 }, async (t) => {
+		const advance = mockWakeClock(t);
 		const chatId = chatStore.createChat("Failed probe-handoff recovery").id;
 		chatStore.saveSettings(chatId, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
 		chatStore.saveMessages(chatId, concludedProbePair());
@@ -568,9 +583,9 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		const originalGetChat = stores.chatStore.getChat;
 		try {
 			listJobs(chatId);
-			for (let i = 0; i < 200 && wakes < 1; i++) await delay(25);
+			for (let i = 0; i < 200 && wakes < 1; i++) await advance(25);
 			assert.equal(wakes, 1, "first mount poll attempts probe-handoff recovery once");
-			await delay(50);
+			await advance(50);
 
 			let suppressedReads = 0;
 			stores.chatStore.getChat = (id) => {
@@ -581,7 +596,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			listJobs(chatId);
 			listJobs(chatId);
 			stores.chatStore.getChat = originalGetChat;
-			await delay(1100);
+			await advance(1100);
 			assert.equal(wakes, 1, "repeated listJobs polls must not retry a failed handoff");
 			assert.equal(suppressedReads, 0, "suppressed listJobs polls must skip reading the full transcript");
 
@@ -589,18 +604,18 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			registerLiveAgent(chatId, fakeAgent, false);
 			unregisterLiveAgent(chatId);
 			listJobs(chatId);
-			await delay(1100);
+			await advance(1100);
 			assert.equal(wakes, 1, "non-foreground registerLiveAgent(..., false) must keep failed handoff suppressed");
 
 			// Foreground registration (allowDeferred = true) resets suppression.
 			registerLiveAgent(chatId, fakeAgent, true);
 			unregisterLiveAgent(chatId);
 			listJobs(chatId);
-			for (let i = 0; i < 200 && wakes < 2; i++) await delay(25);
+			for (let i = 0; i < 200 && wakes < 2; i++) await advance(25);
 			assert.equal(wakes, 2, "foreground registerLiveAgent(..., true) resets failed handoff suppression");
-			await delay(50);
+			await advance(50);
 			listJobs(chatId);
-			await delay(1100);
+			await advance(1100);
 			assert.equal(wakes, 2, "a second failure re-suppresses repeated listJobs polls");
 
 			// A genuine pending job wake still prepends the owed handoff even while suppressed.
@@ -609,7 +624,7 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			const job = jobStore.createJob({ kind: "research", chatId, toolCallId: "after-failed-handoff" });
 			const doneJob = jobStore.updateJob(job.id, { status: "done", result, delivery: { kind: "result", status: "pending" } })!;
 			const jobSteer = buildSubagentSteer(doneJob, result);
-			await deliverJobResult(jobSteer);
+			await Promise.all([deliverJobResult(jobSteer), advance(1600)]);
 			assert.equal(wakes, 3);
 			assert.equal(capturedSteers.length, 2, "pending job wake must carry both handoff and job steer");
 			assert.ok(
@@ -627,7 +642,8 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 		}
 	});
 
-	it("direct deliverJobResult(probe-handoff) still rejects on failure and suppresses listJobs retries", async () => {
+	it("direct deliverJobResult(probe-handoff) still rejects on failure and suppresses listJobs retries", async (t) => {
+		const advance = mockWakeClock(t);
 		const chatId = chatStore.createChat("Direct probe-handoff failure").id;
 		chatStore.saveSettings(chatId, { model: { provider: "openrouter", id: "z-ai/glm-5.3-flash" } });
 		chatStore.saveMessages(chatId, concludedProbePair());
@@ -637,11 +653,14 @@ describe("issue #461: prober stops cleanly after probe_done", () => {
 			return 503;
 		});
 		try {
-			await assert.rejects(() => deliverJobResult(buildProbeHandoffSteer(chatId)), /status 503/);
+			await Promise.all([
+				assert.rejects(() => deliverJobResult(buildProbeHandoffSteer(chatId)), /status 503/),
+				advance(1600),
+			]);
 			assert.equal(wakes, 1);
 			listJobs(chatId);
 			listJobs(chatId);
-			await delay(1100);
+			await advance(1100);
 			assert.equal(wakes, 1, "subsequent listJobs polls must not retry a failed direct handoff");
 		} finally {
 			setTurnRunner(async () => 500);
