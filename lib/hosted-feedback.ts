@@ -16,11 +16,14 @@ export interface FeedbackState {
 	lessonAt?: number;
 }
 
-/** The lesson is rated once per this many answered questions. */
-export const LESSON_CHECK_EVERY = 5;
+/** The lesson is first rated after this many answered questions, then each time that number doubles: 5, 10, 20, 40. */
+const FIRST_LESSON_CHECK = 5;
 export const MAX_LESSON_NOTE = 1000;
-export const lessonCheckDue = (answered: number, state: FeedbackState) =>
-	answered - (state.lessonAt ?? 0) >= LESSON_CHECK_EVERY;
+export function lessonCheckDue(answered: number, { lessonAt = 0 }: FeedbackState) {
+	let next = FIRST_LESSON_CHECK;
+	while (next <= lessonAt) next *= 2;
+	return answered >= next;
+}
 
 export interface QuizMetric {
 	result: "correct" | "incorrect" | "dont_know";

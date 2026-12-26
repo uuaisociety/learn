@@ -9,9 +9,14 @@ const quizAnswer = (changes: Partial<QuestionAnswerData> = {}): QuestionAnswerDa
 	correct: true, options: [{ index: 1, label: "One" }, { index: 2, label: "Two" }], answers: [{ label: "Two" } as never], answeredAt: "now", ...changes });
 const assistant = (...content: unknown[]) => ({ id: "a", role: "assistant", content } as LhMessage);
 
-test("the lesson is rated after every fifth answered quiz or practice problem", () => {
+test("the lesson is rated after 5, 10, 20, 40 answered quizzes or practice problems, and so on", () => {
 	assert.deepEqual([4, 5, 9].map(n => lessonCheckDue(n, { items: [] })), [false, true, true]);
-	assert.deepEqual([9, 10, 12].map(n => lessonCheckDue(n, { items: [], lessonAt: 5 })), [false, true, true]);
+	const asked: number[] = [];
+	for (let n = 1; n <= 100; n++) if (lessonCheckDue(n, { items: [], lessonAt: asked.at(-1) })) asked.push(n);
+	assert.deepEqual(asked, [5, 10, 20, 40, 80]);
+	// A late rating counts for the step it passed, not as a new starting point.
+	assert.deepEqual([9, 10].map(n => lessonCheckDue(n, { items: [], lessonAt: 7 })), [false, true]);
+	assert.deepEqual([19, 20].map(n => lessonCheckDue(n, { items: [], lessonAt: 15 })), [false, true]);
 	const messages = [
 		newAnswerResult("1", "quiz", quizAnswer()), newAnswerResult("2", "probe", quizAnswer({ dontKnow: true, correct: undefined })),
 		newAnswerResult("3", "quiz", quizAnswer({ dismissed: true })), newAnswerResult("4", "recall", quizAnswer({ kind: "explain" })),

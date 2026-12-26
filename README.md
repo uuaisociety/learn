@@ -30,7 +30,7 @@ It is a hosted version of **[LearnHarness](https://github.com/amosblomqvist/lear
 | Courses | Optional plugin | Built in: search, syllabus versions, outcome marks and course materials |
 | Home | Session list | A study desk: where you left off, quick recall questions, next steps |
 | Tools | Files, code, plugins, dictation, web research | Teaching tools and uploads only |
-| Feedback | – | Thumbs on answers, and a short check every five questions |
+| Feedback | – | Thumbs on answers, and a short check after 5, 10, 20 and 40 questions, and so on |
 
 Without the hosted build flag, the code still builds the ordinary LearnHarness app.
 
