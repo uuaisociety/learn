@@ -7,6 +7,7 @@ import { hostedStorageResponse } from "../hosted/errors.ts";
 import { takeInstruction } from "../hosted/safety.ts";
 import { attachUpload } from "../hosted/uploads.ts";
 import { classify } from "../hosted/provider.ts";
+import { recordTurn } from "../hosted/debug.ts";
 import { hostedCourseContributions } from "../hosted/courses.ts";
 import type { Usage } from "@earendil-works/pi-ai";
 import {
@@ -1020,6 +1021,7 @@ export async function handleChatInput(
 		// JSONL event stream with the record's turns; no-op unless
 		// LH_PROVIDER_EVENTS=1.
 		providerEventNote(chatId, "turn", `run start (base: ${agentMessages.length} messages)`);
+		if (process.env.UUAIS_HOSTED === "1") recordTurn(chatId, input.type, constructed);
 		let stampedThisTurn: readonly LhMessage[] = [];
 		if (process.env.UUAIS_HOSTED === "1" && input.type === "text") classify(chatId, appends.at(-1)!.id, input.text, initialRecord.messages);
 		const handle = runPiTurn({

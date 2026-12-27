@@ -10,13 +10,14 @@ import "@/components/hosted/motion.css";
 // UUAIS hosted skin: inert unless <html> carries the hosted-only `uuais` class.
 import "./uuais.css";
 import "./materials.css";
+import "./debug.css";
 import { AppShell, SidebarProvider } from "@/components/sidebar";
 import { ActivityProvider } from "@/components/activity-dock";
 import { ServerEventsProvider } from "@/components/server-events";
 import { AppearanceProvider } from "@/components/settings/appearance";
 import UpdateBanner from "@/components/update-banner";
 import { PluginsProvider } from "@/components/plugins";
-import { draftScope, readThemeBoot } from "@/src/server";
+import { debugMode, draftScope, readThemeBoot } from "@/src/server";
 import { BootScreen } from "@/components/hosted/boot/boot-screen";
 import { UuaisScheme } from "@/components/hosted/uuais-scheme";
 import { UUAIS_SCHEME_COOKIE, uuaisThemeIdFor } from "@/src/core/uuais-themes";
@@ -50,7 +51,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 			style={vars as React.CSSProperties}
 			suppressHydrationWarning
 		>
-			<body data-draft-scope={hosted ? draftScope() : undefined} className="min-h-dvh antialiased">
+			<body data-draft-scope={hosted ? draftScope() : undefined} data-debug={hosted && debugMode() ? "true" : undefined} className="min-h-dvh antialiased">
 			{/* UUAIS loading screen (hosted only): painted before hydration. */}
 			{process.env.UUAIS_HOSTED === "1" && <BootScreen />}
 			{/* The notification channel rides OUTSIDE everything: sidebar, dock,

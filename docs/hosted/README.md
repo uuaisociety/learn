@@ -53,6 +53,15 @@ Use the custom entry point for every hosted request. Running Next directly bypas
 
 The app signs policy, safety and event requests with its own key. [Lifecycle events](../../src/hosted/policy.ts) sent to `POST /internal/events` contain a type, student ID, ISO timestamp and optional chat ID. The gateway hashes the identifiers before storage.
 
+## Debug mode
+
+Debug mode records an account's own model calls and lets it inspect, repeat, edit and rewind them at `/debug`. The gateway grants it at sign-in by adding `"debug": true` to the signed identity. Everyone else gets no link or recording, a 403 for the page and a 404 for the API. There is no way to see another account's calls, as they are sealed with that account's data key.
+
+- **Recorded:** the request and reply of every model call, headers, timing, tokens, cost, fallbacks and tool runs. Keys, tokens and cookies are replaced before anything is written. The safety check runs in the gateway, so only its result and duration are kept.
+- **Storage:** records use the `debug-*` kinds under one key per session, or key `0` for calls outside a session. Repeated messages are stored once. Recordings expire after 30 days, and the oldest go first above 200 MB. Deleting a session deletes its recordings.
+- **Editing:** every change first saves the version before it. Rewinding also restores the lesson plan from the last plan left in the transcript. The knowledge map stays as it is. The gateway takes the session out of the model comparison first, and nothing changes if that fails.
+- **System prompt:** a replaced prompt takes the place of the whole prompt in later tutor calls, course text included.
+
 ## Storage and retention
 
 Each student has a SQLite database at `users/<uid>.db`. [The store](../../src/hosted/db.ts) uses WAL, foreign keys and secure deletion. It encrypts JSON records with AES-256-GCM. Identifiers, record kinds, timestamps, lengths and pin status remain visible. A [sealed value](../../src/hosted/crypto.ts) contains version byte 1, a 12-byte nonce, ciphertext and a 16-byte tag.
@@ -90,6 +99,20 @@ The [upload quota](../../src/hosted/quota.ts) counts derived Markdown and stored
 | `GET /api/hosted/courses/state` | Returns enrolments, marks, language and source information. |
 | `POST /api/hosted/courses/:operation` | Up to 4 KiB of JSON for `search`, `course`, `school`, `enrol`, `unenrol`, `mark` or `linkSession`. Legacy `settings` accepts `en` or `sv` but the hosted language stays English. |
 | `GET /api/hosted/export` | Streams an unencrypted ZIP with sessions, graph, settings, courses, derived uploads, themes and desktop restore files. |
+
+### Debug mode requests
+
+These answer 404 without [debug mode](#debug-mode). All paths start with `/api/hosted/debug`.
+
+| Request | Behavior |
+| --- | --- |
+| `GET /calls?chat=:id` | Recorded calls and turns, newest first. Without `chat`, the latest 200 calls across sessions. |
+| `GET /calls/:id` | One call with its messages, tools, reply and raw stream. A part that is no longer stored is null. |
+| `POST /calls/:id/replay` | Sends the recorded request again with `{"model", "effort", "prompt"?}`. Returns 202 with the new call's ID. Tools don't run and the session doesn't change. |
+| `GET /models` | Models the gateway accepts for a repeat. |
+| `GET /sessions/:id/export` | Every recorded call and turn of a session as JSON. |
+| `GET /sessions/:id/transcript` | Stored messages without picture data, saved versions, the replaced system prompt and a `revision`. |
+| `PUT /sessions/:id/transcript` | One change: `{"revision", "messages": [{"id", "message"?}]}` keeps the listed messages in order and removes the rest, `{"revision", "version"}` goes back to a saved version, and `{"revision", "prompt"}` sets the system prompt or clears it with null. Returns 409 during a turn or for an old revision. |
 
 ### Internal requests
 

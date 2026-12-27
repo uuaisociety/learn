@@ -77,4 +77,5 @@ export { customProviderGet, customProviderMutation } from "./custom-provider-htt
 export { hostedStorageResponse } from "../hosted/errors.ts";
 export { coursesState } from "../hosted/courses.ts";
 export { draftScope } from "../hosted/draft-scope.ts";
+export { debugMode } from "../hosted/debug.ts";
 export { buildTutorialScript } from "../hosted/tutorial-script.ts";

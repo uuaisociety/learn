@@ -15,6 +15,7 @@ import { chatStore } from "../store/chats.ts";
 import { coursesRequest, materialsRequest, readCourses } from "./courses.ts";
 import { exportShelf } from "./materials.ts";
 import { admitted } from "./admission.ts";
+import { debugRequest } from "./debug-api.ts";
 import { access, ids, read, snapshot, write } from "./db.ts";
 import { quotaResponse, StorageQuotaExceeded, storageFailure } from "./errors.ts";
 import { stream } from "./maintenance.ts";
@@ -145,6 +146,8 @@ export async function student(request: Request, path: string) {
 		return stream(exportZip(), "application/zip", "learnharness.zip");
 	}
 	if (path === "/api/hosted/feedback") return feedbackRequest(request);
+	const debug = /^\/api\/hosted\/debug((?:\/[A-Za-z0-9_-]+){1,3})$/.exec(path);
+	if (debug) return debugRequest(request, debug[1]!.split("/").slice(1));
 	const courses = /^\/api\/hosted\/courses\/([A-Za-z]+)$/.exec(path);
 	if (courses) return coursesRequest(request, courses[1]!);
 	const materials = /^\/api\/hosted\/materials\/([a-f0-9-]{36})((?:\/[a-z0-9]+){0,4})$/.exec(path);

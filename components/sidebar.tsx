@@ -24,6 +24,7 @@ import { DeskReturn } from "./hosted/desk-return";
 import { PhoneBar } from "./hosted/phone-bar";
 import { groupSessions, MaterialRows, RowMeta, searchKeys, StudyNav } from "./hosted/session-list";
 import { DeskSessions } from "./hosted/desk-session";
+import { DebugLink } from "./hosted/debug-link";
 import { ModelPicker } from "./hosted/model-picker";
 import { FeedbackButton, UsageButton } from "@/components/hosted/sidebar-tools";
 import { buildSessionTree, flattenSessionTree, folderDeletionScope, placementOf, type FolderDeletionScope, type SessionTreeNode } from "@/src/core";
@@ -1126,7 +1127,7 @@ function SessionsSidebar({ onSnapshot }: { onSnapshot?: (list: ChatListItem[] | 
 							<CircleHelpIcon className="size-3" aria-hidden />
 							Tour
 						</Link>}
-						{process.env.LH_HOSTED === "1" && <><ModelPicker /><FeedbackButton /></>}
+						{process.env.LH_HOSTED === "1" && <><ModelPicker /><DebugLink /><FeedbackButton /></>}
 						<div className="flex items-center gap-1">
 						<Hint label="Settings" action="open-settings" side="right">
 							<button

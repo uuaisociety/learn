@@ -3,6 +3,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { backup } from "node:sqlite";
 import pkg from "../../package.json" with { type: "json" };
+import { DEBUG_DAYS } from "../../lib/hosted-debug.ts";
 import { closeDatabases, connect, dbPath, directory, openSnapshot, shred, transaction, users } from "./db.ts";
 import { metric, policy } from "./policy.ts";
 import { revoke } from "./tenant.ts";
@@ -45,6 +46,7 @@ export function expire(now = Date.now()) {
 			// Deleting a shelf's key deletes its records. No student key is needed.
 			const shelves = db.prepare(`DELETE FROM deks WHERE kind='shelf' AND id IN (
 				SELECT key_id FROM records WHERE kind='shelf' AND last_activity_at<=?)`).run(now - MATERIALS_DAYS * DAY).changes;
+			db.prepare("DELETE FROM records WHERE key_kind='debug' AND kind<>'debug-prompt' AND last_activity_at<=?").run(now - DEBUG_DAYS * DAY);
 			count += removed.length;
 			if (removed.length || shelves) closeDatabases(uid);
 			for (const id of removed) metric("session_expired", uid, id);

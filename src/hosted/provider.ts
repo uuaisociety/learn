@@ -6,11 +6,12 @@ import type { LhMessage } from "../core/native-messages.ts";
 import type { PiEngine } from "../agent/models.ts";
 import type { InferenceReporter } from "./observability.ts";
 import { signApp } from "./auth.ts";
+import { debugMode, readPrompt, recordCall, recordSafety, withPrompt } from "./debug.ts";
 import { read } from "./db.ts";
 // Names from a leaf module: the tools themselves import the model engine.
 import { courseToolLabels, materialToolLabels } from "../../lib/hosted-tool-labels.ts";
 import { callGateway, gateway, policy, type Role } from "./policy.ts";
-import { parkCurrent, tenant, unlocked } from "./tenant.ts";
+import { parkCurrent, runDetached, tenant, unlocked } from "./tenant.ts";
 
 let published: ReturnType<typeof policy>;
 export function syncHostedProvider(models: MutableModels) {
@@ -49,7 +50,8 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 			// Until the session has a plan, the gateway has its planner write the reply.
 			const planning = role === "tutor" && !!chatId && context.messages.some(message => "toolsAdded" in message && message.toolsAdded?.some(tool => tool.name === "plan_init")) &&
 				!read<ChatRecord>("chat", chatId)?.tree;
-			const auth = signApp({ uid, chatId, role, ...(planning && { step: "plan" }) }, 300);
+			const debug = debugMode();
+			const auth = signApp({ uid, chatId, role, ...(planning && { step: "plan" }), ...(debug && { debug }) }, 300);
 			const report = (globalThis as typeof globalThis & { __uuaisInference?: InferenceReporter }).__uuaisInference;
 			const start = Date.now();
 			let status = 0;
@@ -59,10 +61,15 @@ export function hostedEngine(models: MutableModels, role: Role): PiEngine {
 				fetch: async (url, init) => {
 					const target = url instanceof Request ? url.url : String(url);
 					if (target !== gateway() + "/ai/v1/chat/completions") throw new Error("Unexpected inference destination");
-					const response = await fetch(url, { ...init, redirect: "error", cache: "no-store" });
+					const prompt = debug && role === "tutor" && chatId ? readPrompt(chatId) : null;
+					const request = prompt !== null && typeof init?.body === "string" ? { ...init, body: withPrompt(init.body, prompt) } : { ...init };
+					const recorder = debug ? recordCall({ role, chatId: chatId ?? undefined, ...(planning && { step: "plan" }), ...(prompt !== null && { promptReplaced: true }) }, request) : undefined;
+					let response: Response;
+					try { response = await fetch(url, { ...request, redirect: "error", cache: "no-store" }); }
+					catch (error) { recorder?.fail(error); throw error; }
 					status = response.status;
 					if (response.status === 423) parkCurrent();
-					return response;
+					return recorder?.follow(response) ?? response;
 				},
 			});
 			if (report) void stream.result().then(({ usage }) =>
@@ -86,11 +93,17 @@ export function classify(chatId: string, messageId: string, text: string, histor
 			: message.content.map(part => part.type === "text" ? part.text : "").join("\n").trim();
 		if (value) recent.unshift(value);
 	}
-	void callGateway("/internal/safety", { uid: unlocked().uid, chatId, text, recent })
+	const at = Date.now();
+	const { uid } = unlocked();
+	const check = () => callGateway("/internal/safety", { uid, chatId, text, recent })
 		.then(async res => {
-			if (apply) apply(await res.json());
-			else await res.body?.cancel();
-		}).catch(() => {});
+			if (!apply && !debugMode()) return void await res.body?.cancel();
+			const result = await res.json();
+			apply?.(result);
+			recordSafety(chatId, at, result);
+		}).catch(() => recordSafety(chatId, at, null));
+	// Recording needs the key, which a short turn can release before the answer is here.
+	void (debugMode() ? runDetached(check, false, chatId) : check()).catch(() => {});
 }
 
 // The final Agent registry is the dispatch boundary. New upstream tools

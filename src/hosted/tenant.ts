@@ -8,6 +8,8 @@ interface Tenant {
 	expiresAt: number;
 	release: () => void;
 	chatId?: string;
+	/** This sign-in has debug mode (src/hosted/debug.ts). Work it starts inherits it. */
+	debug?: boolean;
 	retry?: { name: string; run: () => Promise<unknown> };
 	revoked?: boolean;
 	storageError?: ReturnType<typeof failureInfo>;
@@ -48,9 +50,9 @@ export function unlocked() {
 
 // Own the supplied key. Revocation clears the reference as well as the bytes:
 // a delayed callback must never encrypt with an all-zero key.
-export function lease(uid: string, dataKey: Buffer, maxMs: number, chatId?: string) {
+export function lease(uid: string, dataKey: Buffer, maxMs: number, chatId?: string, debug = false) {
 	if (!validUid(uid) || dataKey.length !== 32) throw new Locked();
-	const scope: Tenant = { uid, dataKey, chatId, expiresAt: Date.now() + maxMs, release };
+	const scope: Tenant = { uid, dataKey, chatId, debug, expiresAt: Date.now() + maxMs, release };
 	const active = state.leases.get(uid) ?? new Set<Tenant>();
 	active.add(scope);
 	state.leases.set(uid, active);
@@ -87,7 +89,7 @@ export function workersIdle() {
 
 export async function withKey<T>(fn: () => Promise<T>, turn = false, chatId = tenant.getStore()?.chatId) {
 	const { uid, dataKey } = unlocked();
-	const key = lease(uid, Buffer.from(dataKey), (turn ? 30 : 10) * 60_000, chatId);
+	const key = lease(uid, Buffer.from(dataKey), (turn ? 30 : 10) * 60_000, chatId, tenant.getStore()?.debug);
 	state.workers++;
 	try { return await key.run(fn); }
 	finally {

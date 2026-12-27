@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { UUAIS_ICON } from "../../lib/uuais-mark.ts";
-import { dataKey, identity, internalAuthorized } from "./auth.ts";
+import { dataKey, debugGranted, identity, internalAuthorized } from "./auth.ts";
 import { AuthenticationError } from "./crypto.ts";
 import { draftScope } from "./draft-scope.ts";
 import { access } from "./db.ts";
@@ -95,11 +95,13 @@ export function guarded(handle: NextHandler, checkMaintenance?: () => void) {
 				return await handle(req, res);
 			}
 			const own = rawPath.startsWith("/api/hosted/");
-			const page = safeRead && /^\/(?:settings|courses|tutorial|map|chat\/[a-zA-Z0-9_-]+)?$/.test(rawPath);
+			const debug = debugGranted(headers.get("x-uuais-identity"));
+			const page = safeRead && (/^\/(?:settings|courses|tutorial|map|chat\/[a-zA-Z0-9_-]+)?$/.test(rawPath) ||
+				(debug && /^\/debug(?:\/[a-zA-Z0-9_-]+)?$/.test(rawPath)));
 			if (!own && !page && !allowedApi(rawPath, method)) return await refuse(403, "forbidden");
 			const key = dataKey(scrubKey(req));
 			if (!key) return await refuse(423, "locked");
-			const scope = lease(uid, key, 10 * 60_000);
+			const scope = lease(uid, key, 10 * 60_000, undefined, debug);
 			res.once("close", scope.release);
 			res.once("finish", scope.release);
 			await ensurePolicy();
