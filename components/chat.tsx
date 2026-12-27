@@ -3,6 +3,7 @@
 import { SafetyNotice } from "./hosted/safety-notice";
 import type { HostedNotice } from "@/lib/hosted-notice";
 import { registerDraft } from "./hosted/session-access";
+import { sameForm, useKeptAnswer, useWhenBack } from "./hosted/kept-answer";
 
 import { createContext, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
@@ -341,7 +342,7 @@ export function Chat({
 	// (core/view.ts projectView); sends are ONE explicit input event each
 	// ({chatId, input} — the stash indirection died with the SDK), and the
 	// turn stream is the VERBATIM AgentEvent passthrough the server emits.
-	const { canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, error, stop, clearError, resumeStream, setReattachSettled } =
+	const { canonicalMessages, reconciliation, reconcile, pluginQuestionAvailability, pluginQuestionDraft, pluginProblemAvailability, pluginProblemDraft, dismissPluginQuestion, readRecord, readStats, messages, replayDemoIds, activeMarkdownPartId, nativeMessages, hasConfirmedConversation, contextTokens, send, continueIfOwed, steer, steerQueue, submitAnswer, dismissQuestion, dismissProblem, questionDraft, questionImageDraft, saveQuestionDraft, status, evaluating, unsent, readUnsent, dropUnsent, resend, error, stop, clearError, resumeStream, setReattachSettled } =
 		useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, selectedModel });
 
 	const controller = useOptionalInteractionLayers();
@@ -775,6 +776,10 @@ export function Chat({
 	useLayoutEffect(() => {
 		if (HOSTED) return registerDraft(() => textRef.current || draftRef.current || "", applyText);
 	}, [chatId, applyText]);
+	const practiceTextRef = useRef("");
+	// What the practice box starts with after the unlock page. Used once.
+	const restoredPractice = useRef("");
+	const notePracticeText = useCallback((text: string) => { practiceTextRef.current = text; if (text) restoredPractice.current = ""; }, []);
 	const openingDraftRef = useRef<string | null>(null);
 	// Stay above the morphing dock, and adopt a handed-off draft only after
 	// mounting. Neither the server render nor hydration reads browser state.
@@ -1306,6 +1311,10 @@ export function Chat({
 	// server's registry mutex is the structural gate; this is the
 	// affordance).
 	const [compacting, setCompacting] = useState(initiallyCompacting);
+	const answerRevision = useKeptAnswer({ messages: nativeMessages, ready: !busy && !compacting, readUnsent, questionDraft, saveQuestionDraft, reading: readingThinkingRef, practice: practiceTextRef, send,
+		onPractice: text => { restoredPractice.current = text; },
+		onReading: value => { readingThinkingRef.current = value; setReadingThinkingSeed(previous => ({ questionId: pendingQuestionId, value, revision: previous.revision + 1 })); } });
+	useWhenBack(HOSTED && unsent, resend);
 	submissionLive.current.ready = !compacting && reconciliation === "ready";
 	// A failed model response (issue #110): Retry keeps the saved input
 	// and completed work, without another learner message. Offered from
@@ -2160,8 +2169,8 @@ export function Chat({
 	if (openingError) transcriptTail.push({ key: "opening-error", kind: "block", node: <p role="alert" className="text-sm text-destructive">{openingError}</p> });
 	if (error) transcriptTail.push({ key: "error", kind: "block", node: (
 		<div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm">
-			<span>{!HOSTED && "Something went wrong: "}{error.message}</span>
-			{retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
+			<span>{!HOSTED && "Something went wrong: "}{HOSTED && unsent ? "No connection right now. Your answer is kept and will be sent when the connection is back." : error.message}</span>
+			{!unsent && retryable && error.retryable !== false && <Button variant="outline" size="xs" data-testid="retry-failed-turn" onClick={retryFailedTurn}>Retry</Button>}
 		</div>
 	) });
 	// UUAIS "Recall while you wait" (hosted only): a zero-height anchor LAST in
@@ -2384,7 +2393,14 @@ export function Chat({
 					reconciliation={reconciliation}
 					onRetrySync={() => { void reconcile(); }}
 					initialQuestionDraft={pending ? questionDraft(pending.key)?.form : undefined}
-					onSaveQuestionDraft={(form) => { if (pending) saveQuestionDraft(pending.key, { form }); }}
+					onSaveQuestionDraft={(form) => {
+						if (!pending) return;
+						if (HOSTED && !sameForm(questionDraft(pending.key)?.form, form)) dropUnsent();
+						saveQuestionDraft(pending.key, { form });
+					}}
+					answerRevision={answerRevision}
+					practiceText={restoredPractice}
+					onPracticeText={notePracticeText}
 					workingRef={workingRef}
 					practice={activeProblem}
 					pluginPractice={activeProblem?.pluginProblem && activeProblemOccurrence ? {
@@ -2402,7 +2418,7 @@ export function Chat({
 					requiresReveal={requiresReveal}
 					readingThinking={readingThinkingSeed.value}
 					readingThinkingRevision={readingThinkingSeed.revision}
-					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
+					onReadingThinking={(value) => { if (HOSTED && value !== readingThinkingRef.current) dropUnsent(); applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
 					phase={phases.at(-1) ?? "probe"}
 					turns={turns}
 					contextTokens={contextTokens}
@@ -2721,6 +2737,7 @@ export function DockOverlay({
 	pluginQuestion, pluginDraft, pluginAvailable, pluginReady, onPluginMicAvailable, onPluginSend, onPluginDismiss, unreadablePlugin, reconciliation, onRetrySync,
 	initialQuestionDraft,
 	onSaveQuestionDraft,
+	answerRevision = 0, practiceText, onPracticeText,
 	workingRef,
 	practice, pluginPractice,
 	compactionRunning,
@@ -2778,6 +2795,10 @@ export function DockOverlay({
 	onRetrySync(): void;
 	initialQuestionDraft?: QuestionFormDraft;
 	onSaveQuestionDraft: (draft: QuestionFormDraft) => void;
+	/** Hosted: the answer boxes start again from what was kept. */
+	answerRevision?: number;
+	practiceText?: React.RefObject<string>;
+	onPracticeText?: (text: string) => void;
 	/** The dock's current unsubmitted working, for the side thread. */
 	workingRef?: { current: string };
 	/** Compaction running for this chat (round 14) — the docks' submit
@@ -3333,7 +3354,7 @@ export function DockOverlay({
 						    bottom margin) in the natural content measurement. */}
 						<div
 							ref={contentRef}
-							key={mode}
+							key={answerRevision ? `${mode}:${answerRevision}` : mode}
 							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
 						>
 							{checkFirst ? <LessonCheck answered={answered} /> : pluginQuestion && pluginDraft ? (
@@ -3381,6 +3402,8 @@ export function DockOverlay({
 										void suppressFoldDuringReveal();
 									}}
 									onSubmit={onSubmitThinking}
+									initialThinking={practiceText?.current}
+									onThinking={onPracticeText}
 									onPrepareSubmission={onPrepareThinking}
 									hasPendingInput={pendingThinkingInput}
 									preparing={preparing}

@@ -131,6 +131,9 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 	const pluginQuestionDraft = useCallback((snapshot: Parameters<SessionModel["pluginQuestionDraft"]>[0]) => model.pluginQuestionDraft(snapshot), [model]);
 	const dismissPluginQuestion = useCallback((occurrence: Parameters<SessionModel["dismissPluginQuestion"]>[0], questionId?: string) => model.dismissPluginQuestion(occurrence, questionId), [model]);
 	const adoptRecord = useCallback((record: LhMessage[]) => model.adoptRecord(record), [model]);
+	const readUnsent = useCallback(() => model.unsent, [model]);
+	const dropUnsent = useCallback(() => model.dropUnsent(), [model]);
+	const resend = useCallback(() => void model.resend(), [model]);
 	const stop = useCallback(() => model.stop(), [model]);
 	const clearError = useCallback(() => model.clearError(), [model]);
 	const resumeStream = useCallback(() => void model.resumeStream(), [model]);
@@ -154,6 +157,10 @@ export function useChatSession({ chatId, initialMessages, initialError, initiall
 		contextTokens: state.contextTokens,
 		status: state.status,
 		evaluating: state.evaluating,
+		unsent: state.unsent,
+		readUnsent,
+		dropUnsent,
+		resend,
 		error: state.error,
 		steerQueue: state.steerQueue,
 		send,

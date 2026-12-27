@@ -599,6 +599,13 @@ function QuestionDockForm({
 		});
 		return req;
 	};
+	// Hosted: the page may have to leave for the unlock page at any moment, so
+	// the draft is kept current and not only taken when the answer is sent.
+	const opened = useRef(false);
+	useEffect(() => {
+		if (hosted && opened.current) captureRequest();
+		opened.current = true; // an untouched box has nothing to save
+	}, [hosted, sel, other, text, thinking, confIdx, confidenceSet]);
 	const doSubmit = () => {
 		if (!canSubmit) return;
 		onSubmit(buildAnswer(qd, captureRequest(), toolName));
