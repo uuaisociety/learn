@@ -41,6 +41,7 @@ import { PathText } from "@/components/file-path-chip";
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning";
 import { ToolPartRenderer, transcriptToolPresentation } from "@/components/plugin-renderers";
 import { AnsweredCard } from "@/components/answered-card";
+import type { Debate } from "@/components/hosted/question-formats";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { describeSubagentSteer, SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
@@ -151,7 +152,11 @@ import {
 	activeProblemOf,
 	pendingQuestionOf,
 	malformedQuestionsOf,
+	debateRounds,
 	dismissedAnswer,
+	type AnswerRequest,
+	QUESTION_TOOLS,
+	type PosedQuestion,
 	endsInFailedTurn,
 	findPendingToolCall,
 	phaseAt3,
@@ -649,6 +654,28 @@ export function Chat({
 	const busy = localStream || turnInFlight || reconciliation !== "ready";
 	const busyRef = useRef(busy);
 	busyRef.current = busy;
+	// Hosted: the rounds of one debate share a card, and its answer stays hidden while it is open.
+	const debates = useMemo(() => {
+		const cards = new Map<LhViewPart, Debate & { continued: boolean }>();
+		if (!HOSTED) return cards;
+		const posed: PosedQuestion[] = [], parts: LhViewPart[] = [], followed: boolean[] = [];
+		for (const part of messages.flatMap(message => message.role === "assistant" ? message.parts : [])) {
+			const tool = part.type.slice(5);
+			if (part.type === "text" && part.text?.trim() && parts.length) followed[parts.length - 1] = true;
+			if (!part.type.startsWith("tool-") || part.pluginQuestion || !(QUESTION_TOOLS as readonly string[]).includes(tool) ||
+				(part.state !== "output-available" && part.state !== "input-available")) continue;
+			posed.push({ tool, input: part.input, answer: part.state === "output-available" ? part.output as QuestionAnswerData : undefined });
+			parts.push(part);
+		}
+		for (const [index, part] of parts.entries()) {
+			const rounds = debateRounds(posed, index);
+			if (!rounds.length) continue;
+			const continued = index + 1 < posed.length && debateRounds(posed, index + 1).length > 1;
+			cards.set(part, { rounds, continued, closed: !continued && (index + 1 < posed.length || (!!followed[index] && !busy)) });
+		}
+		return cards;
+	}, [messages, busy]);
+	const pendingDebate = pending ? [...debates].find(([part]) => part.toolCallId === pending.toolCallId && part.state === "input-available")?.[1].rounds : undefined;
 	// The attach handoff (stream-reattach wave): the moment a resumed
 	// stream takes over the rendering — the SDK left "ready", so
 	// submitted/streaming means chunks are flowing — localStream covers
@@ -695,7 +722,7 @@ export function Chat({
 	// A pending question can never precede its phase's seam in the transcript (the teacher's turn
 	// ends at the question call), so the session's current phase IS the
 	// question's phase.
-	const requiresReveal = pendingPlugin ? pendingPlugin.variant === "teach" && pendingPlugin.input.type === "check" : pending !== null && questionNeedsReveal(pending.tool, pending.input, phaseAt3(messages));
+	const requiresReveal = pendingPlugin ? pendingPlugin.variant === "teach" && pendingPlugin.input.type === "check" : pending !== null && (pendingDebate?.length ?? 0) < 2 && questionNeedsReveal(pending.tool, pending.input, phaseAt3(messages));
 
 	/* The READING-THINKING channel (owner 2026-10-03): a draft field for
 	 * thinking while reading the teaching prose, mounted while a check waits
@@ -803,8 +830,9 @@ export function Chat({
 		const target = builtinTarget(question), original = pending;
 		if (!target || !original || busyRef.current || compacting) return;
 		let clipboard: ReturnType<CaptureClipboardSubmission> | undefined;
+		let captured: AnswerRequest | undefined;
 		void runSubmission(target, signal => {
-			const raw = capture();
+			const raw = captured = capture();
 			const reading = readingThinkingRef.current;
 			clipboard = captureImages?.();
 			saveQuestionDraft(original.key, { readingThinking: reading });
@@ -814,7 +842,7 @@ export function Chat({
 			return isCurrent() && !busyRef.current && now?.messageId === original.messageId && now.contentIndex === original.contentIndex && now.toolCallId === original.toolCallId && now.tool === original.tool;
 		}, async (prepared, attempt) => {
 			if (prepared.type !== "answer") return false;
-			const raw = validatePluginBuiltinSubmissionAnswer(question, prepared.answer);
+			const raw = { ...validatePluginBuiltinSubmissionAnswer(question, prepared.answer), gaps: captured?.gaps, step: captured?.step };
 			const answer = buildAnswer(question, { ...raw, ...(prepared.thinking.text ? { thinking: prepared.thinking.text } : {}), ...(requiresReveal && prepared.readingThinking.text ? { readingThinking: prepared.readingThinking.text } : {}) }, original.tool);
 			const images = submissionImages(prepared, target.channels);
 			// Save newer native edits without changing the prepared payload.
@@ -1972,7 +2000,9 @@ export function Chat({
 				// Native records omit a blank channel; plugin records distinguish
 				// a defined empty channel from an absent one.
 				const reading = answer.dismissed ? null : readingThinkingEntry(key, answer.readingThinking || undefined, answer.images?.readingThinking);
-				return entry(<AnsweredCard feedbackId={feedback?.answers.get(answer)} answer={answer} input={part.input} toolCallId={part.toolCallId} toolName={part.type.slice(5)} />, "block", "question", reading);
+				const debate = debates.get(part);
+				if (debate?.continued) return reading ? [reading] : [];
+				return entry(<AnsweredCard debate={debate} feedbackId={feedback?.answers.get(answer)} answer={answer} input={part.input} toolCallId={part.toolCallId} toolName={part.type.slice(5)} />, "block", "question", reading);
 			}
 			default: {
 				const tool = part.type.startsWith("tool-") ? transcriptToolPresentation(part) : undefined;
@@ -2370,6 +2400,7 @@ export function Chat({
 					viewReader={inputViewReader}
 					viewTargets={surfaceTarget ? { text: textTarget()!, answer: builtinTarget, thinking: thinkingTarget(), pluginQuestion: pluginQuestionTarget(), pluginProblem: pluginProblemTarget() } : undefined}
 					pending={pending}
+					debate={pendingDebate}
 					onPrepareBuiltin={prepareBuiltin}
 					answerImageDraft={pending ? questionImageDraft(pending.key) : undefined}
 					practiceDraftKey={activeProblemOccurrence ? nativeSubmissionDraftKey(nativeMessages, activeProblemOccurrence) : undefined}
@@ -2732,7 +2763,7 @@ function TranscriptElementReporter({ onElement }: { onElement: (element: HTMLEle
 export function DockOverlay({
 	viewReader, viewTargets, unavailableOccurrence, statsPortalHostRef,
 	pending,
-	onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
+	debate, onPrepareBuiltin, onBuiltinPendingInput, onPrepareThinking, pendingThinkingInput, onPreparePluginQuestion, preparing, preparationStatus,
 	answerImageDraft, practiceDraftKey,
 	pluginQuestion, pluginDraft, pluginAvailable, pluginReady, onPluginMicAvailable, onPluginSend, onPluginDismiss, unreadablePlugin, reconciliation, onRetrySync,
 	initialQuestionDraft,
@@ -2774,6 +2805,7 @@ export function DockOverlay({
 	/** The local session body, outside the transcript's clipping container. */
 	statsPortalHostRef?: React.RefObject<HTMLElement | null>;
 	pending: ReturnType<typeof pendingQuestionOf>;
+	debate?: readonly PosedQuestion[];
 	onPrepareBuiltin: PrepareBuiltinSubmission;
 	answerImageDraft?: ClipboardImageDraft;
 	practiceDraftKey?: string;
@@ -2942,7 +2974,8 @@ export function DockOverlay({
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
-	const checkDue = useLessonCheck(answered);
+	// Not between two rounds of a debate.
+	const checkDue = useLessonCheck(answered) && (debate?.length ?? 0) < 2;
 	const checkFirst = checkDue && ownsDock;
 	const mode = checkFirst ? "lesson-check" : pluginQuestion ? `plugin-question:${pendingId}` : unreadablePlugin ? "unreadable-plugin-question" : pending
 		? `question:${pending.key}`
@@ -3388,6 +3421,7 @@ export function DockOverlay({
 									compactionRunning={compactionRunning}
 									layoutRequest={layoutRequest}
 									onLayout={setQuestionLayout}
+									debate={debate}
 								/>
 							) : pluginPractice ? (
 								<PluginProblemDockContent {...pluginPractice} viewReader={customViewReader} widthPreference={widthPreference} registration={problemRegistration} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />

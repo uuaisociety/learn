@@ -49,6 +49,7 @@ import {
 	THINKING_LABEL,
 } from "./contracts/chat.ts";
 import { compactAnswerForModel, type QuestionAnswerData } from "./question-core.ts";
+import type { PosedQuestion } from "./question-formats.ts";
 import { activeCompactionOf, keptIndexFor } from "./compaction.ts";
 import { parseQuestionInput } from "./tool-parts.ts";
 import { expandCitationsForModel } from "./citations.ts";
@@ -973,6 +974,23 @@ export function questionCallsOf(messages: readonly LhMessage[]): QuestionCall[] 
 	return [];
 }
 
+/** Every question that reached the student, in order, with the reply when there is one. */
+export function posedQuestionsOf(messages: readonly LhMessage[], except?: string): PosedQuestion[] {
+	const posed: PosedQuestion[] = [];
+	for (const [index, message] of messages.entries()) {
+		if (message.role !== "assistant" || message.stopReason === "error" || message.stopReason === "aborted") continue;
+		for (const block of message.content) {
+			if (block.type !== "toolCall" || block.id === except || !(QUESTION_TOOLS as readonly string[]).includes(block.name)) continue;
+			// The first result after the call is its own, also when a provider reuses ids.
+			const result = messages.slice(index + 1).find(later => later.role === "toolResult" && later.toolCallId === block.id);
+			if (result?.role === "toolResult" && result.isError) continue;
+			posed.push({ tool: block.name, input: block.arguments,
+				answer: result?.role === "toolResult" ? result.details as unknown as QuestionAnswerData ?? undefined : undefined });
+		}
+	}
+	return posed;
+}
+
 /** Background wakes must still wait for an explicit learner action when a
  * question is unusable. Releasing the composer is not permission to retry. */
 export function hasUnresolvedQuestion(messages: readonly LhMessage[]): boolean {
@@ -1046,7 +1064,8 @@ export function answeredCallIds(messages: readonly LhMessage[]): Set<string> {
 function isDismissedResult(m: LhMessage): boolean {
 	if ((m as { role?: string }).role !== "toolResult") return false;
 	const details = (m as { details?: unknown }).details as { dismissed?: unknown } | undefined;
-	return details?.dismissed === true || readPluginQuestionCancellation((m as ToolResultMessage).details) !== null;
+	// Asking for another type of question wants a reply, unlike a skip.
+	return (details?.dismissed === true && !(details as { askAs?: unknown }).askAs) || readPluginQuestionCancellation((m as ToolResultMessage).details) !== null;
 }
 
 /** The dismissal pause (owner design 2026-10-03, "A2"): the record ends
@@ -1092,7 +1111,7 @@ export function nativeInputCause(message: AgentMessage, history: readonly AgentM
 		if (message.isError && (message.details as { questionRecovery?: unknown } | null)?.questionRecovery === true) {
 			return questionCallsOf(history as readonly LhMessage[]).some(call => call.status === "malformed" && call.toolCallId === message.toolCallId && call.tool === message.toolName) ? "learner" : "unrecognizable";
 		}
-		if (!(QUESTION_TOOLS as readonly string[]).includes(message.toolName) || message.isError || message.details == null || (message.details as { dismissed?: boolean }).dismissed) return "neutral";
+		if (!(QUESTION_TOOLS as readonly string[]).includes(message.toolName) || message.isError || message.details == null || ((message.details as { dismissed?: boolean }).dismissed && !(message.details as { askAs?: string }).askAs)) return "neutral";
 		const details = message.details as Partial<QuestionAnswerData>;
 		if (!["quiz", "ask", "explain"].includes(details.kind ?? "") || typeof details.questionText !== "string" || typeof details.dontKnow !== "boolean" || !Array.isArray(details.answers) || typeof details.answeredAt !== "string") return "unrecognizable";
 		const calls = history.flatMap((m) => m.role === "assistant" ? m.content.filter((b) => b.type === "toolCall" && b.id === message.toolCallId) : []);

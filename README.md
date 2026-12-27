@@ -29,6 +29,7 @@ It is a hosted version of **[LearnHarness](https://github.com/amosblomqvist/lear
 | Storage | Plain files you can open | One encrypted database per student, locked with a key the student holds |
 | Courses | Optional plugin | Built in: search, syllabus versions, outcome marks and course materials |
 | Home | Session list | A study desk: where you left off, quick recall questions, next steps |
+| Questions | One type at a time | The tutor mixes multiple choice, writing, blanks, debates, code and spotting mistakes |
 | Tools | Files, code, plugins, dictation, web research | Teaching tools and uploads only |
 | Feedback | – | Thumbs on answers, and a short check after 5, 10, 20 and 40 questions, and so on |
 

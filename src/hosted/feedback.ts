@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-	answeredQuestions, feedbackReasons, lessonCheckDue, MAX_LESSON_NOTE, quizMetric, type FeedbackState, type ItemRating,
+	answeredQuestions, feedbackReasons, isRateable, lessonCheckDue, MAX_LESSON_NOTE, type FeedbackState, type ItemRating,
 } from "../../lib/hosted-feedback.ts";
 import type { ChatRecord } from "../core/contracts/chat.ts";
 import type { LhMessage } from "../core/native-messages.ts";
@@ -39,7 +39,7 @@ function canonicalItem(messages: LhMessage[], { target, item }: ItemRating) {
 	let matches = 0;
 	for (const message of messages) {
 		if (message.role !== "toolResult" || message.isError || !message.details ||
-			!quizMetric(message.toolName, message.details as unknown as QuestionAnswerData)) continue;
+			!isRateable(message.toolName, message.details as unknown as QuestionAnswerData)) continue;
 		if (message.id === item) return item;
 		if (message.toolCallId === item) {
 			matches++;
@@ -106,7 +106,8 @@ export function lessonExcerpt(messages: readonly LhMessage[], index: number): Le
 		const chosen = new Set(details.answers.map(a => a.label));
 		question = [details.questionText, ...(details.options ?? []).map(o => "- " + o.label)].join("\n");
 		const thinking = details.thinking ?? details.note;
-		answer = [details.dontKnow ? "Don't know" : [...chosen].join(", "), details.dontKnow ? "" : details.correct ? "(correct)" : "(not correct)",
+		answer = [details.dontKnow ? "Don't know" : details.kind === "explain" ? details.text ?? "Ended the debate" : [...chosen].join(", "),
+			details.dontKnow || details.correct === undefined ? "" : details.correct ? "(correct)" : "(not correct)",
 			thinking && "\nThinking: " + thinking].filter(Boolean).join(" ");
 	} else if (answered.role === "custom") {
 		const { problemCallId, text } = answered.details as { problemCallId: string; text: string };

@@ -34,6 +34,7 @@ import { readPluginProblemSnapshot, readPluginProblemSubmission, pluginProblemBy
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import type { QuestionAnswerData, QuestionKind } from "./question-core.ts";
 import { answeredOptionLetters, answerForPresentation } from "./answer-presentation.ts";
+import { parseExplainInput } from "./tool-parts.ts";
 
 /** The practice join context (owner-approved, 2026-10-06 export round):
  *  practice tool RESULTS are acks — the statement, outcome, and verdict
@@ -263,11 +264,15 @@ function toolResultBody(result: ToolResultMessage, ctx?: MarkdownContext): { hea
 			? answerForPresentation({ ...out, kind, options: savedOptions(out) }, input) : undefined;
 		const body = questionBody(presented?.questionText ?? out?.questionText, learnerRecord);
 		if (learnerRecord && isChoice) body.push(...optionBody(out, "quiz", input, presented));
-		if (out?.dismissed === true) body.push("The learner skipped this check.");
+		const steps = isChoice ? undefined : parseExplainInput(input)?.steps;
+		if (learnerRecord && steps) body.push(steps.map((step, i) => `${i + 1}. ${step}`).join("\n"));
+		if (out?.askAs) body.push("The learner asked for this question in another form.");
+		else if (out?.dismissed === true) body.push("The learner skipped this check.");
 		else if (out?.dontKnow === true) body.push("The learner did not know.");
+		else if (out?.step !== undefined) body.push(out.correct ? "The learner was right about where the mistake is." : "The learner was wrong about where the mistake is.");
 		else if (out?.correct === true) body.push("The learner answered correctly.");
 		else if (out?.correct === false) body.push("The learner answered incorrectly.");
-		else if (typeof out?.text === "string" && out.text.trim()) {
+		if ((out?.correct === undefined || !isChoice) && !out?.dismissed && !out?.dontKnow && typeof out?.text === "string" && out.text.trim()) {
 			const text = `The learner answered in his own words: ${out.text.trim()}`;
 			body.push(learnerRecord ? { quotedText: text } : text);
 		}

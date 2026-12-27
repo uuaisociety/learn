@@ -104,6 +104,8 @@ export function KeyboardShortcuts() {
 			// Provider capture already suppressed native Tab without stopping
 			// target propagation. Keep the legacy unprovided fixture fallback.
 			if (e.key === "Tab") {
+				// Hosted: a written question is a small form with its own Tab order.
+				if ((e.target as Element | null)?.closest?.("[data-native-tab]")) return;
 				if (!controller) e.preventDefault();
 				if (panel) {
 					// Never cycle the main page's fields from a companion.

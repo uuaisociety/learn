@@ -37,6 +37,7 @@ import {
 } from "streamdown";
 import { AtlasReference, rehypeAtlasReferences, unwrapAtlasLinks } from "@/components/hosted/atlas-references";
 import { MaterialReference, rehypeMaterialLinks } from "@/components/hosted/material-links";
+import { QuestionGap, rehypeQuestionGaps } from "@/components/hosted/question-gaps";
 import { mdComponents } from "@/components/md-blocks";
 import { repairMathForDisplay, transformMathDelimiters } from "@/src/core";
 import { rehypeGluePunctuation } from "@/components/md-nobreak";
@@ -399,8 +400,8 @@ export const streamdownRehypePlugins = [
 ] as NonNullable<StreamdownProps["rehypePlugins"]>;
 
 const hosted = process.env.LH_HOSTED === "1";
-const responseComponents = hosted ? { ...mdComponents, "atlas-ref": AtlasReference, "material-ref": MaterialReference } : mdComponents;
-const responseRehype = hosted ? [...streamdownRehypePlugins, rehypeAtlasReferences, rehypeMaterialLinks] : streamdownRehypePlugins;
+const responseComponents = hosted ? { ...mdComponents, "atlas-ref": AtlasReference, "material-ref": MaterialReference, "question-gap": QuestionGap } : mdComponents;
+const responseRehype = hosted ? [...streamdownRehypePlugins, rehypeAtlasReferences, rehypeMaterialLinks, rehypeQuestionGaps] : streamdownRehypePlugins;
 
 export const MessageResponse = memo(
   ({ className, children, streaming = false, mode, parseIncompleteMarkdown, ...props }: MessageResponseProps) => {

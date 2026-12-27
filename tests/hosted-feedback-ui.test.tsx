@@ -59,7 +59,7 @@ test("saved turns exclude side usage, and repeated call ids retain distinct answ
 	assert.equal(seen.answered, 2);
 });
 
-test("only answered, graded quizzes and probes have a Good question? footer", () => {
+test("only answered quizzes, probes and typed written questions have a Good question? footer", () => {
 	for (const [tool, kind, expected] of [["quiz", "quiz", true], ["probe", "quiz", true],
 		["recall", "explain", false], ["explain", "explain", false], ["ask_user_question", "ask", false]] as const) {
 		const markup = renderToStaticMarkup(<FeedbackProvider chatId="test">
@@ -72,6 +72,13 @@ test("only answered, graded quizzes and probes have a Good question? footer", ()
 			<AnsweredCard answer={{ ...answer, ...change }} toolName="quiz" feedbackId="result" />
 		</FeedbackProvider>);
 		assert.doesNotMatch(markup, /Good question\?/);
+	}
+	for (const [format, expected] of [["code", true], ["debate", false]] as const) { // an open debate waits
+		const markup = renderToStaticMarkup(<FeedbackProvider chatId="test">
+			<AnsweredCard answer={{ ...answer, kind: "explain", correct: undefined, format }} toolName="explain" feedbackId="result"
+				input={{ type: "check", nodeId: "n", question: "Q", details: "", correctAnswer: "K", format }} />
+		</FeedbackProvider>);
+		assert.equal(markup.includes("Good question?"), expected);
 	}
 });
 

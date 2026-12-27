@@ -421,7 +421,7 @@ export function createInteractionLayers() {
 			// The course page has ordinary form controls, not a dock field cycle.
 			if (process.env.LH_HOSTED === "1" && event.target instanceof Element) {
 				const modal = activeModal();
-				if (modal ? modal.rootRef.current?.hasAttribute("data-tabs") : event.target.closest("[data-hosted-course]")) return;
+				if (modal ? modal.rootRef.current?.hasAttribute("data-tabs") : event.target.closest("[data-hosted-course], [data-native-tab]")) return;
 			}
 			try {
 				// One gate before any host Tab action, including capture and

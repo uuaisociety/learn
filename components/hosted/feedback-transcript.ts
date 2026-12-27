@@ -38,7 +38,7 @@ export function feedbackTranscript(messages: readonly LhMessage[], view: readonl
 			nextTurn = true;
 			// projectView attaches the exact result.details object to its pose.
 			// It stays unambiguous even if a provider reuses a tool call id.
-			if (message.toolName === "quiz" || message.toolName === "probe") answers.set(message.details, message.id);
+			if (message.toolName !== "ask_user_question") answers.set(message.details, message.id);
 		}
 	}
 	return { ends: new Set(lastText.values()), answers, answered: answeredQuestions(messages).length };

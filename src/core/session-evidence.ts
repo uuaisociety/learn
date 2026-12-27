@@ -235,7 +235,7 @@ function questionEvidence(call: CallOccurrence): { pose: SessionEvidenceEvent; a
 	const fields = {
 		text: text(saved.text), choices: renderedOptions(saved.answers, order), otherText: text(saved.other),
 		thinking: text(saved.thinking ?? saved.note), readingThinking: text(saved.readingThinking),
-		dontKnow: bool(saved.dontKnow), correct: expected === "quiz" && saved.dontKnow !== true ? bool(saved.correct) : undefined,
+		dontKnow: bool(saved.dontKnow), correct: (expected === "quiz" || saved.format) && saved.dontKnow !== true ? bool(saved.correct) : undefined,
 		dismissed: bool(saved.dismissed), confidence: expected === "quiz" && saved.dontKnow !== true ? int(saved.confidence) : undefined,
 	};
 	// A saved acknowledgement/null or question-only envelope does not expose
