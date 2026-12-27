@@ -34,7 +34,7 @@ const { erase, expire, MATERIALS_DAYS } = await import("../src/hosted/maintenanc
 const { toolAllowed } = await import("../src/hosted/provider.ts");
 const { newUserMessage } = await import("../src/core/native-messages.ts");
 const { chatStore } = await import("../src/store/chats.ts");
-const users = { alice: lease("alice", randomBytes(32), 300_000), bob: lease("bob", randomBytes(32), 300_000), carol: lease("carol", randomBytes(32), 300_000), dana: lease("dana", randomBytes(32), 300_000), erin: lease("erin", randomBytes(32), 300_000) };
+const users = { alice: lease("alice", randomBytes(32), 300_000), bob: lease("bob", randomBytes(32), 300_000), carol: lease("carol", randomBytes(32), 300_000), dana: lease("dana", randomBytes(32), 300_000), erin: lease("erin", randomBytes(32), 300_000), frank: lease("frank", randomBytes(32), 300_000) };
 const original = globalThis.fetch;
 before(() => atlas());
 after(() => {
@@ -362,11 +362,58 @@ test("the assistant opens files, answers, survives a reload, and can be retried"
 	let rounds = 0;
 	respond = body => { rounds++; return JSON.stringify(body.messages).includes("opened enough") ? "Enough." : { tool: "materials_list", args: {} }; };
 	assert.equal((await events_(await shelf(id, "/ask", "POST", { text: "Loop" }))).at(-1).message.text, "Enough.");
-	assert.equal(rounds, 8);
+	assert.equal(rounds, 15);
 	state = await (await shelf(id)).json();
 	assert.equal(state.messages.length, 6);
 	for (const body of [{}, { text: " " }, { text: "x".repeat(8001) }]) assert.equal((await shelf(id, "/ask", "POST", body)).status, 400);
 	assert.equal((await shelf(id, "/ask", "POST", { watch: true })).status, 404);
+}));
+
+test("a later answer knows what earlier ones opened", () => users.frank.run(async () => {
+	const { id } = await open();
+	const exam = await added(id, "Exam 2026.txt", "Grade limits 18/24/30"), notes = await added(id, "Lecture 1.txt", "Convex sets");
+	const sent: any[][] = [];
+	const ask = async (text: string, ...replies: Reply[]) => {
+		respond = body => { sent.push(body.messages); return replies.shift()!; };
+		return (await events_(await shelf(id, "/ask", "POST", { text }))).at(-1).message;
+	};
+	const read = (file: string) => ({ tool: "materials_read", args: { file, from: 1 } });
+	const first = await ask("How is it graded?", read(exam.id), { tool: "materials_search", args: { query: "convex" } }, "18, 24 and 30.");
+	assert.deepEqual(first.opened, [{ name: "materials_read", arguments: { file: exam.id, from: 1 } }, { name: "materials_search", arguments: { query: "convex" } }]);
+	assert.equal((await ask("Sure?", "Yes.")).opened, undefined);
+	const later = sent.at(-1)!;
+	assert.deepEqual(later.map(message => message.role), ["system", "user", "assistant", "tool", "tool", "assistant", "user"]);
+	assert.match(JSON.stringify(later[3]), /Grade limits 18\/24\/30/);
+	assert.deepEqual(later[2].tool_calls.map((call: any) => call.id), [later[3].tool_call_id, later[4].tool_call_id]);
+	// Further back, that it was opened stays, and the text goes.
+	await ask("And now?", "Yes.");
+	await ask("Still?", "Yes.");
+	const old = JSON.stringify(sent.at(-1)!);
+	assert.match(old, new RegExp(`You opened ${exam.id}, pages 1–1, here`));
+	assert.doesNotMatch(old, /Grade limits/);
+	// A file deleted since is neither shown nor forgotten.
+	await ask("The lecture?", read(notes.id), "Convex sets.");
+	await shelf(id, "/files/" + notes.id, "DELETE");
+	await ask("Sure?", "Yes.");
+	assert.match(JSON.stringify(sent.at(-1)!), /You opened this here\. The student has deleted the file since/);
+	assert.doesNotMatch(JSON.stringify(sent.at(-1)!), /name=.{0,4}Lecture 1/);
+}));
+
+test("one answer holds on to every file it opened, and says when there is no room for more", () => users.frank.run(async () => {
+	const { id } = await open();
+	const long = await added(id, "Long.md", "ord ".repeat(12_000), "text/markdown");
+	let last: any[] = [];
+	respond = body => {
+		last = body.messages;
+		return JSON.stringify(last.at(-1)).includes("This was not opened") ? "Some are left." : { tool: "materials_read", args: { file: long.id, from: 1, to: 5 } };
+	};
+	const message = (await events_(await shelf(id, "/ask", "POST", { text: "Read everything" }))).at(-1).message;
+	assert.equal(message.text, "Some are left.");
+	const results = last.slice(last.findLastIndex(entry => entry.role === "user")).filter(entry => entry.role === "tool").map(entry => JSON.stringify(entry.content));
+	assert.ok(results.length > 10);
+	assert.ok(results.slice(0, -1).every(text => text.length > 15_000), "nothing opened for this answer is dropped");
+	assert.ok(results.join("").length < 260_000);
+	assert.equal(message.opened.length, results.length - 1);
 }));
 
 test("the tutor asks for an old exam once per course, and never when there are files", () => users.bob.run(async () => {

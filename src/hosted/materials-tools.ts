@@ -15,6 +15,9 @@ const PAGES = 5;
 /** About 6,000 tokens of one call, and 15,000 of all calls the model still sees. */
 const CHARS = 18_000;
 const TOTAL_CHARS = 45_000;
+/** What one answer in the materials chat or side chat may open: about 80,000 tokens. */
+export const ANSWER_CHARS = 240_000;
+const ANSWER_ROUNDS = 12;
 const PICTURE_BYTES = 8 * 1024 * 1024;
 
 const RULES = `## Course materials
@@ -99,6 +102,7 @@ export function materialTools(shelf: string): AgentTool<any>[] {
 				left -= page.text.length;
 				to = page.number;
 			}
+			if (pictures.length) parts.push("The pictures that come with this show these pages of the file. The student did not attach them.");
 			const more = to < pages.length ? `\n\nThe file goes on to page ${pages.length}.` : "";
 			return result([DATA, ...parts].join("\n\n") + more, { file: info.id, name: info.name, from: params.from, to, pictures, shelf } satisfies OpenedMaterial);
 		},
@@ -120,9 +124,10 @@ function removed(details: unknown) {
  * The model's view of a transcript with opened files. The record keeps the text
  * of a page once and never its picture. Files opened more than two learner
  * messages ago, or beyond the total limit, become one line, so an exam is not
- * paid for again with every later message.
+ * paid for again with every later message. With `keepLast`, everything opened
+ * since the last learner message stays: the caller limits it.
  */
-export function materialMessages(messages: readonly AgentMessage[]): Message[] {
+export function materialMessages(messages: readonly AgentMessage[], keepLast = false): Message[] {
 	const isMaterial = (message: AgentMessage) => message.role === "toolResult" && !message.isError && isMaterialTool(message.toolName);
 	if (!messages.some(isMaterial)) return toLlmMessages(messages);
 	const next = [...messages];
@@ -137,54 +142,81 @@ export function materialMessages(messages: readonly AgentMessage[]): Message[] {
 			continue;
 		}
 		const length = message.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
-		if (turns > 2 || length > chars) {
+		const keep = keepLast && turns === 0;
+		if (turns > 2 || (length > chars && !keep)) {
 			const what = opened?.file ? `You opened ${opened.file}, pages ${opened.from}–${opened.to}, here.` : "You looked through the course files here.";
 			next[i] = { ...message, content: [{ type: "text", text: `[${what} The text is no longer shown. Open it again if you need it.]` }] };
 			continue;
 		}
-		chars -= length;
+		if (!keep) chars -= length;
 		const images: ImageContent[] = [];
+		let hidden = false;
 		for (const id of opened?.pictures ?? []) {
 			let picture: ReturnType<typeof pagePicture> = null;
 			// This conversion must never throw. The page's text still stands.
 			try { picture = pagePicture(id); } catch { /* removed or locked since */ }
-			if (!picture || picture.data.length > bytes) continue;
+			if (!picture || picture.data.length > bytes) { hidden = true; continue; }
 			bytes -= picture.data.length;
 			images.push({ type: "image", data: picture.data, mimeType: picture.mimeType });
 		}
-		if (images.length) next[i] = { ...message, content: [...message.content, ...images] };
+		if (images.length || hidden) next[i] = { ...message, content: [...message.content, ...images,
+			...(hidden ? [{ type: "text" as const, text: "[Not every picture is shown here. Open that page on its own to see it.]" }] : [])] };
 	}
 	return toLlmMessages(next);
 }
 
+const ENOUGH = "This was not opened: you have opened enough for one answer. Answer now with what you have open, and say which files or pages are left. The student can ask you to go on with those.";
 const textOf = (message: AssistantMessage) => message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("");
 
-export interface MaterialAnswer { text: string; outcome: "done" | "aborted" | "error"; errorMessage?: string; usage?: Usage }
+/** A call that opened something, kept with the answer. */
+export type OpenedCall = { name: string; arguments: Record<string, any> };
+export interface MaterialAnswer { text: string; opened: OpenedCall[]; outcome: "done" | "aborted" | "error"; errorMessage?: string; usage?: Usage }
+
+/**
+ * What an earlier answer opened, as the model saw it. Only the calls are kept
+ * with an answer, so the text comes from the files as they are now. Without
+ * this the model finds no sign that it opened anything, and takes back what it said.
+ */
+export async function replay(shelf: string, calls: readonly OpenedCall[], from: AssistantMessage): Promise<Message[]> {
+	if (!calls.length) return [];
+	const tools = materialTools(shelf), id = (i: number) => `${from.timestamp}-${i}`;
+	const results = await Promise.all(calls.map(async (call, i) => {
+		const base = { role: "toolResult" as const, toolCallId: id(i), toolName: call.name, timestamp: from.timestamp };
+		try { return { ...base, ...await tools.find(tool => tool.name === call.name)!.execute(id(i), call.arguments), isError: false }; }
+		catch { return { ...base, content: [{ type: "text" as const, text: "[You opened this here. The student has deleted the file since.]" }], isError: true }; }
+	}));
+	const asked: AssistantMessage = { ...from, stopReason: "toolUse", content: calls.map((call, i) => ({ type: "toolCall" as const, id: id(i), ...call })) };
+	return [asked, ...results];
+}
 
 /** One answer that may open files first. A few rounds, then the tools ask for the answer. */
 export async function answerWithMaterials({ engine, instructions, messages, shelf, signal, onText, onOpen }: {
 	engine: PiEngine; instructions: string; messages: Message[]; shelf: string; signal?: AbortSignal;
 	onText?: (text: string) => void; onOpen?: (activity: string) => void;
 }): Promise<MaterialAnswer> {
-	const rounds = 5;
-	let round = 0, text = "";
+	const opened: OpenedCall[] = [];
+	let round = 0, chars = 0, text = "";
 	let final: AssistantMessage | undefined;
 	let usage: Usage | undefined;
 	const tools = materialTools(shelf).map((tool): AgentTool<any> => ({
 		...tool,
 		execute: async (...args) => {
-			if (round > rounds) throw new Error("You have opened enough. Answer now with what you have, and say what you did not check.");
+			if (round > ANSWER_ROUNDS) throw new Error(ENOUGH);
 			const output = await tool.execute(...args);
-			const opened = output.details as Partial<OpenedMaterial>;
-			onOpen?.(opened.name ? `Reading ${opened.name}` : "Looking through your files");
+			const length = output.content.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
+			if (chars + length > ANSWER_CHARS) throw new Error(ENOUGH);
+			chars += length;
+			opened.push({ name: tool.name, arguments: args[1] as Record<string, any> });
+			const { name } = output.details as Partial<OpenedMaterial>;
+			onOpen?.(name ? `Reading ${name}` : "Looking through your files");
 			return output;
 		},
 	}));
 	const agent = createAppAgent({
 		initialState: { systemPrompt: instructions, model: engine.model, thinkingLevel: engine.level, messages, tools },
 		streamFn: engine.streamFn,
-		convertToLlm: materialMessages,
-		finishTurn: () => ++round > rounds + 2 ? { action: "end" } : undefined,
+		convertToLlm: messages => materialMessages(messages, true),
+		finishTurn: () => ++round > ANSWER_ROUNDS + 2 ? { action: "end" } : undefined,
 	});
 	agent.subscribe(event => {
 		if ((event.type !== "message_update" && event.type !== "message_end") || event.message.role !== "assistant") return;
@@ -200,10 +232,10 @@ export async function answerWithMaterials({ engine, instructions, messages, shel
 	signal?.addEventListener("abort", abort, { once: true });
 	try { signal?.throwIfAborted(); await agent.continue(); }
 	catch (error) {
-		if (!signal?.aborted) return { text, usage, outcome: "error", errorMessage: error instanceof Error ? error.message : "" };
+		if (!signal?.aborted) return { text, opened, usage, outcome: "error", errorMessage: error instanceof Error ? error.message : "" };
 	} finally { signal?.removeEventListener("abort", abort); }
-	if (signal?.aborted || final?.stopReason === "aborted") return { text, usage, outcome: "aborted" };
+	if (signal?.aborted || final?.stopReason === "aborted") return { text, opened, usage, outcome: "aborted" };
 	if (final?.stopReason !== "stop" || !textOf(final).trim())
-		return { text, usage, outcome: "error", errorMessage: final?.errorMessage ?? "uuais_upstream_unreachable" };
-	return { text: textOf(final), usage, outcome: "done" };
+		return { text, opened, usage, outcome: "error", errorMessage: final?.errorMessage ?? "uuais_upstream_unreachable" };
+	return { text: textOf(final), opened, usage, outcome: "done" };
 }
