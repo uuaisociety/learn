@@ -55,7 +55,7 @@ The app signs policy, safety and event requests with its own key. [Lifecycle eve
 
 ## Debug mode
 
-Debug mode records an account's own model calls and lets it inspect, repeat, edit and rewind them at `/debug`. The gateway grants it at sign-in by adding `"debug": true` to the signed identity. Everyone else gets no link, page, API or recording. There is no way to see another account's calls, as they are sealed with that account's data key.
+Debug mode records an account's own model calls and lets it inspect, repeat, edit and rewind them at `/debug`. The gateway grants it at sign-in by adding `"debug": true` to the signed identity. Everyone else gets no link or recording, a 403 for the page and a 404 for the API. There is no way to see another account's calls, as they are sealed with that account's data key.
 
 - **Recorded:** the request and reply of every model call, headers, timing, tokens, cost, fallbacks and tool runs. Keys, tokens and cookies are replaced before anything is written. The safety check runs in the gateway, so only its result and duration are kept.
 - **Storage:** records use the `debug-*` kinds under one key per session, or key `0` for calls outside a session. Repeated messages are stored once. Recordings expire after 30 days, and the oldest go first above 200 MB. Deleting a session deletes its recordings.

@@ -41,7 +41,7 @@ export function savePart(db: DatabaseSync, value: unknown, chatId?: string) {
 export const readPart = <T>(id: string | undefined): T | null => id ? read<T>("debug-part", id) : null;
 
 /** Oldest first, so the most recent calls and versions always stay. */
-function trim(db: DatabaseSync) {
+export function trim(db: DatabaseSync) {
 	const size = () => Number(db.prepare("SELECT coalesce(sum(length(content)),0) AS n FROM records WHERE key_kind='debug'").get()!.n);
 	let left = size() - storageLimit.bytes;
 	if (left <= 0) return;

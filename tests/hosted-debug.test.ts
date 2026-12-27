@@ -19,7 +19,7 @@ Object.assign(globalThis, { __uuaisPolicy: {
 	models: { vision: { id: "test/vision" }, side: { id: "test/side" }, tutor: { id: "test/tutor", effort: "low" }, background: { id: "test/task" }, safety: { mode: "shadow" } },
 	allowlist: ["test/vision", "test/side", "test/tutor", "test/task"],
 } });
-const { lease, tenant } = await import("../src/hosted/tenant.ts");
+const { lease, tenant, tenantState } = await import("../src/hosted/tenant.ts");
 const { access, closeDatabases, ids, read } = await import("../src/hosted/db.ts");
 const { guarded } = await import("../src/hosted/entry.ts");
 const { debugGranted } = await import("../src/hosted/auth.ts");
@@ -259,6 +259,12 @@ test("editing changes only what was asked, and refuses what the app or a provide
 	assert.match(await refused({ revision: "old", messages: keep("u1") }, 409), /Reload/);
 	assert.match(await refused({ messages: all({ a3: { content: "text" } }) }), /shape/);
 	assert.match(await refused({ messages: all({ u1: { content: [{ type: "image", data: "bmV3", mimeType: "image/png" }] } }) }), /picture/);
+	const r1 = shown.find(message => message.id === "r1")!;
+	assert.match(await refused({ messages: all({ r1: { ...r1, details: { ok: true, tree: {} } } }) }), /plan or a card/);
+	const running = tenantState("sideRuns", () => new Map());
+	running.set(id + "\u0000t-a1", { answerId: "x", text: "", updatedAt: "" });
+	assert.match(await refused({ messages: keep("u1") }, 409), /writing/);
+	running.clear();
 	refuse = true;
 	assert.match(await refused({ messages: keep("u1") }, 502), /nothing was changed/);
 	refuse = false;

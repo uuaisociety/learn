@@ -86,7 +86,7 @@ export function TranscriptEditor({ chatId, latest }: { chatId: string; /** The n
 				}} /> : <>
 					<p className="dbg-words">{(messageText(message) || JSON.stringify(message.details ?? "")).slice(0, 1200)}</p>
 					<div className="dbg-acts">
-						{!off && <Button variant="outline" size="sm" disabled={editing !== null} aria-label={`Edit message ${index + 1}`} onClick={() => setEditing(original.id)}>Edit</Button>}
+						{!off && original.role !== "custom" && <Button variant="outline" size="sm" disabled={editing !== null} aria-label={`Edit message ${index + 1}`} onClick={() => setEditing(original.id)}>Edit</Button>}
 						{index <= cutAt && <Button variant="ghost" size="sm" disabled={editing !== null} aria-label={`${off ? "Keep" : "Remove"} message ${index + 1}`} onClick={() => toggle(original.id)}>{off ? "Keep" : "Remove"}</Button>}
 					</div>
 				</>}

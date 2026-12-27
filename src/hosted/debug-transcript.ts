@@ -6,11 +6,12 @@ import type { PlanTree } from "../core/contracts/plan.ts";
 import { emit } from "../core/events.ts";
 import { toLlmMessages, type LhMessage } from "../core/native-messages.ts";
 import { compactionInFlight } from "../server/compaction.ts";
+import { sideChats } from "../server/side-chat.ts";
 import { isTurnRunning } from "../server/turn-liveness.ts";
 import { clearTurnFailureNotice } from "../server/turn-runs.ts";
 import { chatStore } from "../store/chats.ts";
 import { access, ids, read, write } from "./db.ts";
-import { readPart, readPrompt, savePart, savePrompt } from "./debug.ts";
+import { readPart, readPrompt, savePart, savePrompt, trim } from "./debug.ts";
 import { callGateway } from "./policy.ts";
 import { currentUid } from "./tenant.ts";
 
@@ -23,9 +24,9 @@ export class EditError extends Error {
 	constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-const revisionOf = (messages: readonly LhMessage[], prompt: string | null) =>
-	createHash("sha256").update(JSON.stringify([messages, prompt])).digest("base64url").slice(0, 22);
-const busy = (chatId: string) => isTurnRunning(chatId) || compactionInFlight(chatId);
+const revisionOf = ({ messages, sideChats }: ChatRecord, prompt: string | null) =>
+	createHash("sha256").update(JSON.stringify([messages, sideChats ?? [], prompt])).digest("base64url").slice(0, 22);
+const busy = (chatId: string) => isTurnRunning(chatId) || compactionInFlight(chatId) || Object.keys(sideChats.list(chatId)?.answering ?? {}).length > 0;
 
 // ── Pictures ────────────────────────────────────────────────────────────────────
 // Kept out of the page and of the text being edited: each is named by its place in the original message.
@@ -80,7 +81,10 @@ function edited(original: LhMessage, change: Record<string, unknown>): LhMessage
 	if (out.role === "toolResult") {
 		if (typeof next.isError === "boolean") out.isError = next.isError;
 		if (next.details !== undefined) out.details = next.details as typeof out.details;
-	} else if (out.role === "custom" && next.details !== undefined) out.details = next.details as typeof out.details;
+	}
+	// The page draws plans and cards straight from these, and would fail on a shape it doesn't know.
+	if ((out.role === "custom" || (out.role === "toolResult" && out.toolName === "plan_init")) && JSON.stringify(next.details) !== JSON.stringify((original as { details?: unknown }).details))
+		throw new EditError("The data behind a plan or a card can’t be edited. Change its text, remove it, or rewind to before it.");
 	return out;
 }
 
@@ -112,6 +116,7 @@ function saveVersion(record: ChatRecord, label: string) {
 	access(db => {
 		const version: Version = { id: randomUUID(), at: Date.now(), label, messages: messages.map(message => savePart(db, message, chatId)), tree, sideChats, prompt: readPrompt(chatId) };
 		write("debug-version", version.id, version, { chatId }, db);
+		trim(db);
 	});
 }
 
@@ -134,7 +139,7 @@ export async function changeTranscript(chatId: string, change: z.infer<typeof ch
 		const record = chatStore.getChat(chatId);
 		if (!record) throw new EditError("Not found", 404);
 		if (busy(chatId)) throw new EditError("The tutor is writing in this session. Try again when it has finished.", 409);
-		if (revisionOf(record.messages, readPrompt(chatId)) !== change.revision) throw new EditError("The session changed since you opened it. Reload it to continue.", 409);
+		if (revisionOf(record, readPrompt(chatId)) !== change.revision) throw new EditError("The session changed since you opened it. Reload it to continue.", 409);
 		return record;
 	};
 	const apply = (record: ChatRecord) => {
@@ -191,7 +196,7 @@ export function readTranscript(chatId: string): Transcript | null {
 	if (!record) return null;
 	const prompt = readPrompt(chatId);
 	return {
-		revision: revisionOf(record.messages, prompt), title: record.title, running: busy(chatId), prompt, messages: record.messages.map(hidePictures),
+		revision: revisionOf(record, prompt), title: record.title, running: busy(chatId), prompt, messages: record.messages.map(hidePictures),
 		versions: ids("debug-version", chatId).map(id => read<Version>("debug-version", id)!).sort((a, b) => b.at - a.at)
 			.map(({ id, at, label, messages }) => ({ id, at, label, messages: messages.length })),
 	};
