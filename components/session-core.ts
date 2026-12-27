@@ -53,6 +53,11 @@ import { ClipboardImageDraft } from "./clipboard-images";
 import { bindStoredReadContents } from "./stored-read-images";
 import { hasUnchangedTranscriptPrefix, isPlayableDemoSteer, keepAssistantTranscriptMounts } from "./transcript-entry-identity";
 
+/** What the learner sent, until the server has it. `lost`: the connection failed. */
+export interface UnsentInput { input: Extract<ChatInput, { type: "answer" | "thinking" }>; questionKey?: string; tries: number; lost?: true }
+const MAX_SENDS = 4;
+/** The server, or something on the way to it, was not there. */
+const unreachable = (status: number) => status === 502 || status === 504 || (status >= 520 && status <= 530);
 type NativeQuestionDraft = QuestionDraft & { clipboard?: ClipboardImageDraft };
 
 export interface PluginProblemAvailability { problemId: string; status: "available" | "unavailable" }
@@ -265,6 +270,8 @@ export interface SessionState {
 	status: SessionStatus;
 	/** Local submission with optional grading/processing, awaiting its POST response. */
 	evaluating: boolean;
+	/** An answer the connection failed on. It can be sent again as it is. */
+	unsent: boolean;
 	reconciliation: "ready" | "syncing" | "failed";
 	pluginQuestionAvailability?: PluginQuestionAvailability;
 	error: { message: string; retryable?: boolean } | null;
@@ -323,6 +330,7 @@ export class SessionModel {
 	private base: LhMessage[];
 	private tail: LhMessage[] = [];
 	private questionDrafts = new Map<string, NativeQuestionDraft>();
+	private unsentInput: UnsentInput | null = null;
 	private pluginQuestionDrafts = new Map<string, PluginQuestionDraft>();
 	private pluginProblemDrafts = new Map<string, PluginProblemDraft>();
 	private pluginProblemAvailability?: PluginProblemAvailability;
@@ -436,6 +444,7 @@ export class SessionModel {
 			contextTokens: measuredContextTokens(messages, this.incompleteUsageIds, selectedModel?.startsWith(`${ANTIGRAVITY_PROVIDER}:`)),
 			status: this.statusValue,
 			evaluating: this.statusValue === "submitted" && this.evaluationOwner !== null && this.evaluationOwner === this.consumeAbort,
+			unsent: this.statusValue === "error" && this.unsentInput?.input.type === "answer" && !!this.unsentInput.lost && this.unsentInput.tries < MAX_SENDS,
 			reconciliation: this.reconciliationValue,
 			pluginQuestionAvailability: this.pluginQuestionAvailability,
 			pluginProblemAvailability: this.pluginProblemAvailability,
@@ -997,6 +1006,9 @@ export class SessionModel {
 			}
 		}
 		if (input.type !== "continue") this.automaticContinuationBlocked = false;
+		const unsent: UnsentInput | null = input.type === "answer" || input.type === "thinking"
+			? { input, ...(expectedKey !== undefined && { questionKey: expectedKey }), tries: this.unsentInput?.input === input ? this.unsentInput.tries + 1 : 1 } : null;
+		this.unsentInput = unsent;
 		// The optimistic appends — exactly the messages the server's
 		// write-ahead will persist (inputAppends), with LOCAL ids so
 		// adoption can tell them from the record's absorbed copies.
@@ -1042,11 +1054,16 @@ export class SessionModel {
 			let res: Response;
 			try {
 				res = await this.postInputEvent(input, undefined, imageBearing ? pending => this.imagePostPending(controller, pending) : undefined);
+			} catch (error) {
+				if (unsent) unsent.lost = true;
+				throw error;
 			} finally {
 				// The response follows optional processing and save. A detached or
 				// superseded request must never clear its successor's label.
 				if (this.evaluationOwner === controller) this.mutate(() => { this.evaluationOwner = null; });
 			}
+			if (unsent && unreachable(res.status)) unsent.lost = true;
+			else if (this.unsentInput === unsent) this.unsentInput = null;
 			if (res.status === 409) {
 				settleDelivery();
 				throw new Error("A turn is already running — try again in a moment.");
@@ -1170,6 +1187,22 @@ export class SessionModel {
 		return false;
 	}
 
+	/** What was sent and has not arrived, for the page to keep when it has to leave. */
+	get unsent(): UnsentInput | null { return this.unsentInput; }
+
+	/** The learner went on editing, so the old version must not be sent for them. */
+	dropUnsent(): void {
+		if (!this.unsentInput?.lost) return;
+		this.unsentInput = null;
+		this.onChange?.();
+	}
+
+	/** Sends a lost answer again. send() first asks the record whether it arrived after all. */
+	async resend(): Promise<boolean> {
+		const unsent = this.unsentInput;
+		return !!unsent?.lost && unsent.input.type === "answer" && this.statusValue === "error" ? this.send(unsent.input, undefined, unsent.questionKey) : false;
+	}
+
 	/** The answer path (the dock): the answer IS the question call's tool
 	 *  result (fork 1), riding as its input event. */
 	submitAnswer(tool: string, toolCallId: string, output: QuestionAnswerData, questionKey?: string): Promise<void> {
@@ -1187,6 +1220,7 @@ export class SessionModel {
 		if (!this.readyRef || pluginQuestionCallsOf(this.base).some(call => call.status === "answerable" || call.status === "unreadable")) return;
 		const subject = pendingQuestionOf(this.nativeHistory());
 		if (questionKey !== undefined && (subject?.key !== questionKey || subject.toolCallId !== toolCallId)) return;
+		this.unsentInput = null;
 		const tool = pendingCallTool(this.nativeHistory(), toolCallId) ?? "quiz";
 		this.invalidateCanonicalReads();
 		this.mutate(() => {

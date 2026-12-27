@@ -47,12 +47,12 @@ export function installAccessGuard() {
 	};
 }
 
-export function registerDraft(read: () => string, restore: (value: string) => void) {
+export function registerDraft(read: () => string, restore: (value: string) => void, slot = "") {
 	// Bind to the signed-in account as well as the page. A different student
 	// signing in on the same tab must never inherit the previous draft.
 	const scope = document.body.dataset.draftScope;
 	if (!scope) return;
-	const key = "uuais:draft:" + scope + ":" + location.pathname + location.search;
+	const key = "uuais:draft:" + scope + ":" + location.pathname + location.search + slot;
 	try {
 		const value = sessionStorage.getItem(key);
 		if (value) {

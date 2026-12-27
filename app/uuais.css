@@ -491,7 +491,8 @@ html.uuais {
 	& [data-compact-thinking] > .uppercase, & [data-compact-thinking] > div:last-child > span[aria-hidden] { display: none; }
 	& [data-compact-thinking] [role=textbox] { flex: 1; min-height: 40px; font-size: 14px; }
 	& [data-compact-thinking] > div:last-child { flex: none; }
-	& :is(.study-return, .study-recap, [data-session-surface] header, [data-testid="question-dock"]) :focus-visible { outline: 2px solid var(--foreground); outline-offset: -2px; }
+	/* Not the text boxes: their frame already turns dark on focus. */
+	& :is(.study-return, .study-recap, [data-session-surface] header, [data-testid="question-dock"]) :focus-visible:not(textarea, [contenteditable]) { outline: 2px solid var(--foreground); outline-offset: -2px; }
 }
 @media (max-width: 59.99rem) {
 	html.uuais {
