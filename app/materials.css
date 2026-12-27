@@ -39,7 +39,7 @@ html.uuais :is(.uuais-materials, .mat-dialog, .mat-view, .mat-card) {
 	& svg:not(.mat-sheets) { width: 16px; height: 16px; flex: none; }
 	& .mat-note, & .mat-keep, & .mat-small { color: var(--muted-foreground); font-size: 13.5px; }
 	& .mat-bad { color: var(--destructive); }
-	& .mat-warn { color: var(--warning); font-size: 14px; }
+	& .mat-warn { color: var(--lh-warning); font-size: 14px; }
 	& .mat-link { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 	& .mat-link:disabled { opacity: .5; cursor: default; }
 	& .mat-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -99,7 +99,7 @@ html.uuais :is(.uuais-materials, .mat-dialog, .mat-view, .mat-card) {
 	& .mat-file .mat-note { font-size: 13px; margin-top: 2px; }
 	& .mat-unread { margin-top: 6px; font-size: 13.5px; }
 	& .mat-unread:is(p), & .mat-unread > p:first-child { display: flex; align-items: flex-start; gap: 6px; color: var(--foreground); font-weight: 550; }
-	& .mat-unread svg { width: 15px; height: 15px; margin-top: 2px; color: var(--warning); }
+	& .mat-unread svg { width: 15px; height: 15px; margin-top: 2px; color: var(--lh-warning); }
 	& .mat-unread[data-waiting] svg { color: var(--muted-foreground); }
 	& .mat-keep { font-size: 13px; margin-top: 14px; }
 	& .mat-head > div { display: flex; gap: 6px; }
@@ -159,7 +159,7 @@ html.uuais .mat-card { display: flex; flex-wrap: wrap; align-items: center; gap:
 html.uuais .mat-card > div { flex: 1 1 260px; }
 html.uuais .mat-card b { font-weight: 600; font-size: 16px; }
 html.uuais .mat-card p { margin-top: 2px; font-size: 14px; color: var(--muted-foreground); }
-html.uuais .mat-card .mat-warn { color: var(--warning); }
+html.uuais .mat-card .mat-warn { color: var(--lh-warning); }
 
 /* Over a page: one page of a file, or the whole shelf in a lesson */
 html.uuais .mat-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: flex-end; background: rgb(0 0 0 / .18); }

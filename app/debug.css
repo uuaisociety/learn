@@ -1,0 +1,129 @@
+/* Debug mode (components/hosted/debug.tsx). Tokens come from uuais.css and the theme. */
+html.uuais .uuais-debug {
+	font: 400 14px/1.5 var(--font-ui);
+	overflow-wrap: anywhere;
+
+	& .dbg-quiet, & small, & time { color: var(--muted-foreground); }
+	& .dbg-quiet, & small { font-size: 13px; }
+	& .dbg-warn { color: var(--lh-warning); font-size: 13px; font-weight: 500; }
+	& .dbg-bad { color: var(--destructive); font-size: 13px; }
+	& .dbg-pad { padding: 12px 16px; }
+	& time, & .dbg-bars b { font: 400 12px/1.5 var(--font-mono); }
+	& :focus-visible { outline: 2px solid var(--foreground); outline-offset: 2px; }
+	& h2 { font: 600 18px/1.3 var(--font-ui); letter-spacing: -.01em; }
+	& h3 { font: 600 14px/1.4 var(--font-ui); }
+	& p button { text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+	& select { height: 32px; max-width: 100%; padding: 0 8px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); cursor: pointer; }
+	& textarea { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--card); font: 400 14px/1.55 var(--font-ui); resize: vertical; }
+	& textarea[spellcheck="false"], & pre { font: 400 12px/1.6 var(--font-mono); }
+	& pre { margin: 0; white-space: pre-wrap; }
+	& .dbg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+	& .dbg-button { flex: none; display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); font-size: 13px; font-weight: 500; }
+	& .dbg-button:hover { background: var(--accent); }
+	& .dbg-session { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+	& a.dbg-session:hover { color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+	& .dbg-switch { flex: none; display: flex; padding: 2px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+	& .dbg-switch button { height: 28px; padding: 0 10px; border-radius: var(--radius-md); font-size: 13px; cursor: pointer; color: var(--muted-foreground); }
+	& .dbg-switch [aria-pressed="true"] { background: var(--accent); color: var(--foreground); font-weight: 600; }
+
+	/* The list and the call beside it. Both keep their own scroll. */
+	& .dbg-split { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr); }
+	& .dbg-split > * { position: relative; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+	& nav { border-right: 1px solid var(--border); }
+	& .dbg-filter { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); font-size: 13px; }
+	& .dbg-filter select { width: 100%; }
+	& .dbg-filter label { display: flex; align-items: center; gap: 8px; width: 100%; cursor: pointer; }
+	& li > button[data-call] { display: grid; width: 100%; gap: 2px; padding: 10px 16px; border-bottom: 1px solid var(--border); text-align: left; cursor: pointer; }
+	& li > button[data-call]:hover { background: var(--accent); }
+	& li > button[aria-current] { background: var(--accent); box-shadow: inset 3px 0 var(--foreground); }
+	& li > button[data-call]:focus-visible { outline-offset: -2px; }
+	& li > button > span:first-child { display: flex; justify-content: space-between; gap: 8px; }
+	& li b { font-weight: 600; }
+
+	& .dbg-head { display: grid; gap: 6px; padding: 16px 24px 12px; }
+	& .dbg-head time { margin-left: 6px; }
+	& .dbg-head label { font-size: 13px; min-width: 0; }
+	& .dbg-tabs { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; padding: 0 24px; border-bottom: 1px solid var(--border); }
+	& .dbg-tabs button { flex: none; padding: 8px 0; border-bottom: 2px solid transparent; cursor: pointer; }
+	& .dbg-tabs [aria-selected="true"] { border-color: var(--foreground); font-weight: 600; }
+	& .dbg-tabs button:focus-visible { outline-offset: -2px; }
+	& .dbg-panel { display: grid; justify-items: start; gap: 16px; padding: 16px 24px 40px; }
+	& .dbg-panel > :not(button) { width: 100%; }
+
+	& .dbg-warnings { display: grid; gap: 6px; padding: 10px 14px; border: 1px solid color-mix(in oklab, var(--lh-warning) 45%, var(--border)); border-radius: var(--radius-lg); background: color-mix(in oklab, var(--lh-warning) 8%, var(--card)); }
+	& .dbg-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 16px; }
+	& .dbg-figures dt { font-size: 13px; color: var(--muted-foreground); }
+	& .dbg-figures dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+	& .dbg-table { max-width: 640px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+	& .dbg-table :is(th, td) { padding: 6px 12px 6px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+	& .dbg-table th small { display: block; font-weight: 400; }
+	& .dbg-table tbody th { font-weight: 400; color: var(--muted-foreground); }
+
+	& .dbg-bars { display: grid; gap: 4px; }
+	& .dbg-bars > div { display: grid; grid-template-columns: 150px minmax(0, 1fr) 64px; align-items: center; gap: 0 12px; font-size: 13px; }
+	& .dbg-bars button { text-align: left; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; cursor: pointer; }
+	& .dbg-bars [data-current] > :first-child { font-weight: 600; }
+	& .dbg-bars > div > i { position: relative; height: 12px; }
+	& .dbg-bars i i { position: absolute; inset-block: 0; min-width: 2px; border-radius: 2px; background: color-mix(in oklab, var(--foreground) 45%, var(--background)); }
+	& .dbg-bars [data-current] i i { background: var(--foreground); }
+	& .dbg-bars i i[data-bad] { background: var(--destructive); }
+	& .dbg-bars b { text-align: right; }
+	& .dbg-bars p { grid-column: 2 / -1; }
+
+	& .dbg-fold { border-bottom: 1px solid var(--border); }
+	& .dbg-panel:has(> .dbg-fold + .dbg-fold) { gap: 0; }
+	& .dbg-fold > summary { display: flex; gap: 12px; padding: 9px 0; cursor: pointer; }
+	& .dbg-fold > summary::before { content: "›"; width: 8px; flex: none; color: var(--muted-foreground); }
+	& .dbg-fold[open] > summary::before { rotate: 90deg; }
+	& .dbg-fold > summary b { flex: none; max-width: 60%; font-weight: 600; }
+	& .dbg-fold > summary span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+	& .dbg-fold > :not(summary) { margin: 0 0 12px 20px; }
+	& .dbg-fold .dbg-fold { border: 0; }
+	& .dbg-text { position: relative; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+	& .dbg-text > button { float: right; margin: 0 0 8px 12px; font-family: var(--font-ui); }
+	& .dbg-text pre { max-height: 60vh; overflow-y: auto; scrollbar-width: thin; }
+	& .dbg-diff { max-height: 60vh; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); padding: 8px 0; }
+	& .dbg-diff span { display: block; padding: 0 14px 0 32px; text-indent: -18px; }
+	& .dbg-diff [data-kind="added"] { background: color-mix(in oklab, var(--lh-success) 14%, transparent); }
+	& .dbg-diff [data-kind="removed"] { background: color-mix(in oklab, var(--destructive) 12%, transparent); }
+	& .dbg-diff .dbg-skip { padding-block: 4px; color: var(--muted-foreground); }
+	& .dbg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+	& .dbg-again { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+	& .dbg-again label { font-size: 13px; }
+
+	/* The transcript */
+	& .dbg-transcript { flex: 1; min-height: 0; position: relative; overflow-y: auto; scrollbar-width: thin; }
+	& .dbg-transcript > * { max-width: 880px; margin-inline: auto; padding-inline: 24px; }
+	& .dbg-savebar { max-width: none; padding-inline: max(24px, calc((100% - 832px) / 2)); position: sticky; top: 0; z-index: 2; display: grid; gap: 6px; padding-block: 12px; border-bottom: 1px solid var(--border); background: var(--background); }
+	& .dbg-messages > li { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 8px 16px; padding: 14px 0 6px; border-bottom: 1px solid var(--border); }
+	& .dbg-messages > li > div:first-child small { display: block; }
+	& .dbg-messages [data-off] > :not(.dbg-cut, .dbg-acts) { opacity: .5; }
+	& .dbg-messages > li > .dbg-acts { align-items: start; flex-wrap: nowrap; }
+	& .dbg-words { max-height: 12em; overflow-y: auto; scrollbar-width: thin; white-space: pre-wrap; }
+	& .dbg-edit { grid-column: 2 / -1; display: grid; gap: 10px; }
+	& .dbg-rewind { grid-column: 2; justify-self: start; padding: 4px 0; font-size: 13px; color: var(--muted-foreground); text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; cursor: pointer; }
+	& .dbg-rewind:hover:not(:disabled) { color: var(--foreground); }
+	& .dbg-rewind:disabled { opacity: .5; cursor: default; }
+	& .dbg-cut { grid-column: 1 / -1; padding: 10px 14px; border-radius: var(--radius-lg); background: var(--accent); }
+	& .dbg-transcript > section { display: grid; gap: 10px; padding-block: 28px 4px; }
+	& .dbg-transcript > section:last-child { padding-bottom: 56px; }
+	& .dbg-versions li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+	& .dbg-versions small { display: block; }
+
+	@media (max-width: 760px) {
+		& .dbg-split { display: block; overflow-y: auto; }
+		& .dbg-split > * { overflow: visible; }
+		& nav { border: 0; }
+		& nav ol { max-height: 42vh; overflow-y: auto; border-bottom: 1px solid var(--border); }
+		& .dbg-head, & .dbg-tabs, & .dbg-panel { padding-inline: 16px; }
+		& .dbg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		& .dbg-pair { grid-template-columns: minmax(0, 1fr); }
+		& .dbg-bars > div { grid-template-columns: 104px minmax(0, 1fr) 60px; }
+		& .dbg-transcript > * { padding-inline: 16px; }
+		& .dbg-messages > li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+		& .dbg-messages > li > * { grid-column: 1; }
+		& .dbg-messages > li > div:first-child { display: flex; gap: 8px; align-items: baseline; }
+		& h1 { display: none; }
+		& select, & .dbg-button, & .dbg-switch button, & button[data-slot="button"] { min-height: 40px; }
+	}
+}

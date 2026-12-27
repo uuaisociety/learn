@@ -66,6 +66,9 @@ export function identity(value: string | null) {
 		return fields.uid;
 }
 
+/** Granted by the gateway per sign-in, never by the app. Checked only for an identity that is already valid. */
+export const debugGranted = (value: string | null) => verify(value, 60)?.debug === true;
+
 export function internalAuthorized(path: string, headers: Headers) {
 	if (path === "/internal/backup") {
 		const token = process.env.UUAIS_BACKUP_TOKEN;

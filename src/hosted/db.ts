@@ -187,8 +187,9 @@ export function transaction<T>(db: DatabaseSync, run: () => T): T {
 }
 
 export type Kind = "chat" | "feedback" | "job" | "upload" | "graph" | "settings" | "theme" | "courses" | "plugin"
-	| "shelf" | "material" | "material-image" | "material-chat";
-type KeyKind = "session" | "graph" | "settings" | "courses" | "misc" | "shelf";
+	| "shelf" | "material" | "material-image" | "material-chat"
+	| "debug-call" | "debug-turn" | "debug-part" | "debug-version" | "debug-prompt";
+type KeyKind = "session" | "graph" | "settings" | "courses" | "misc" | "shelf" | "debug";
 function keyKind(kind: Kind): KeyKind {
 	switch (kind) {
 		case "chat": case "feedback": case "job": case "upload": return "session";
@@ -197,6 +198,8 @@ function keyKind(kind: Kind): KeyKind {
 		// One key per course's materials. The key id is random: a course
 		// reference must never appear outside sealed content.
 		case "material": case "material-image": case "material-chat": return "shelf";
+		// One key per session, so deleting the session deletes these too.
+		case "debug-call": case "debug-turn": case "debug-part": case "debug-version": case "debug-prompt": return "debug";
 		default: return kind;
 	}
 }
@@ -379,5 +382,6 @@ export function ids(kind: Kind, chatId?: string) {
 }
 
 export function shred(db: DatabaseSync, chatId: string) {
+	db.prepare("DELETE FROM deks WHERE kind='debug' AND id=?").run(chatId);
 	return db.prepare("DELETE FROM deks WHERE kind='session' AND id=?").run(chatId).changes === 1;
 }

@@ -21,6 +21,7 @@ Use this checklist when merging upstream LearnHarness. Review the sections match
 - **Study desk data.** [Chat summaries](../../src/core/contracts/chat.ts) carry optional hosted fields. [The chat store](../../src/store/chats.ts) projects compact plan, checks, practice conclusion and prompt data only in hosted mode. Join current course links once per list outside the sealed index. Never cache student marks with public syllabi.
 - **Graph updates.** Keep [extraction](../../src/agent/subagents/extraction.ts) and [graph commits](../../src/hosted/graph-merge.ts) consistent. A failed merge must roll back both the graph and its coverage checkpoint. Check parked work after unlock.
 - **Restart recovery.** Preserve the pending reply marker across [turn submission](../../src/server/chat-handler.ts) and chat storage. [Recovery](../../src/hosted/interrupted.ts) should offer Retry only for an unfinished question from a previous process.
+- **Debug recording.** Keep the call to `recordTurn` before the agent runs in [turn handling](../../src/server/chat-handler.ts), and all model traffic on the [hosted fetch wrapper](../../src/hosted/provider.ts). [Transcript edits](../../src/hosted/debug-transcript.ts) check message shapes and read the plan from `plan_init` results, so review them when either changes.
 
 ## Inference and course data
 

@@ -42,7 +42,7 @@ export function gateway() {
 	return url.origin;
 }
 
-export async function callGateway(path: "/internal/policy" | "/internal/events" | "/internal/lesson-feedback" | "/internal/safety", body?: unknown) {
+export async function callGateway(path: "/internal/policy" | "/internal/events" | "/internal/lesson-feedback" | "/internal/safety" | "/internal/debug/models" | "/internal/debug/exclude", body?: unknown) {
 	const res = await fetch(gateway() + path, {
 		method: body ? "POST" : "GET", signal: AbortSignal.timeout(10_000), redirect: "error", cache: "no-store",
 		headers: { "content-type": "application/json", "x-uuais-internal": signApp({ path }) },
