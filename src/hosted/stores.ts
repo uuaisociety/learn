@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { GraphStore, SourceOrganizationStore } from "../core/ports.ts";
+import type { CoverageLedger, GraphStore, SourceOrganizationStore } from "../core/ports.ts";
 import { emptySourceOrganization, parseSourceOrganization } from "../core/source-organization.ts";
 import { emit } from "../core/events.ts";
 import type { JsonValue } from "../core/plugin-questions.ts";
@@ -39,13 +39,11 @@ function sources() { return read<NotesSource[]>("graph", "sources") ?? []; }
 export const hostedGraph: GraphStore = {
 	readNodes: () => read("graph", "nodes") ?? [],
 	readChains: () => read("graph", "chains") ?? [],
-	readCoverage: () => read("graph", "coverage") ?? [],
 	readCheckpoints: () => read("graph", "checkpoints") ?? [],
 	readPositions: () => read("graph", "positions") ?? {},
 	writePositions: value => write("graph", "positions", value),
 	appendNode: value => append("nodes", value),
 	appendChain: value => append("chains", value),
-	appendCoverage: value => append("coverage", value),
 	appendCheckpoint: value => append("checkpoints", value),
 	rewriteLedgers(next) {
 		access(db => {
@@ -73,6 +71,12 @@ export const hostedGraph: GraphStore = {
 		(source.extractions ??= []).push(usage);
 		write("graph", "sources", all);
 	},
+};
+
+export const hostedCoverage: CoverageLedger = {
+	read: () => read("graph", "coverage") ?? [],
+	append: value => append("coverage", value),
+	rewrite: rows => write("graph", "coverage", rows),
 };
 
 export const hostedOrganization: SourceOrganizationStore = {

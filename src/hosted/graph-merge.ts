@@ -1,5 +1,5 @@
 import { mergeFindings } from "../core/graph.ts";
-import type { GraphStore } from "../core/ports.ts";
+import type { CoverageLedger, GraphStore } from "../core/ports.ts";
 import { hosted } from "./auth.ts";
 import { access } from "./db.ts";
 
@@ -11,22 +11,23 @@ export const commitFindings: typeof mergeFindings = (id, findings, verdicts, dep
 		const store = deps.graphStore;
 		const batch = {
 			nodes: store.readNodes(), chains: store.readChains(),
-			coverage: store.readCoverage(), checkpoints: store.readCheckpoints(),
+			checkpoints: store.readCheckpoints(),
 		};
 		const graphStore: GraphStore = {
 			...store,
 			readNodes: () => batch.nodes,
 			readChains: () => batch.chains,
-			readCoverage: () => batch.coverage,
 			readCheckpoints: () => batch.checkpoints,
 			appendNode: row => batch.nodes.push(row),
 			appendChain: row => batch.chains.push(row),
-			appendCoverage: row => batch.coverage.push(row),
 			appendCheckpoint: row => batch.checkpoints.push(row),
 			rewriteLedgers: next => Object.assign(batch, next),
 		};
-		const result = mergeFindings(id, findings, verdicts, { ...deps, graphStore }, source);
+		const rows = deps.coverage.read();
+		const coverage: CoverageLedger = { ...deps.coverage, read: () => rows, append: row => rows.push(row) };
+		const result = mergeFindings(id, findings, verdicts, { ...deps, graphStore, coverage }, source);
 		store.rewriteLedgers(batch);
+		deps.coverage.rewrite(rows);
 		return result;
 	});
 };

@@ -24,7 +24,9 @@ export interface HostDialogProps {
 	ownerId?: LayerId | null;
 	openingLease?: OpeningLease;
 	initialFocusRef?: RefObject<HTMLElement | null>;
-	/** Context to focus if the original opener is no longer eligible. */
+	/** Prefer a command's input over its toolbar invoker, if still eligible. */
+	returnFocusTarget?: HTMLElement;
+	/** Context to focus if neither the preferred target nor opener is eligible. */
 	returnFocusFallback?: HTMLElement;
 	headingRef?: RefObject<HTMLElement | null>;
 	/** Existing visual root: classes, styles, ref and test IDs are retained. */
@@ -33,6 +35,8 @@ export interface HostDialogProps {
 	plainBackdrop?: boolean;
 	/** Ordinary controls with no keyboard cycle of their own: Tab moves between them. */
 	tabs?: boolean;
+	/** Handle keys even when focus has fallen back to the semantic boundary. */
+	onKeyDown?: HTMLAttributes<HTMLDivElement>["onKeyDown"];
 	backdropProps?: HTMLAttributes<HTMLDivElement> & { "data-testid"?: string };
 	"aria-label"?: string;
 	"aria-labelledby"?: string;
@@ -51,8 +55,8 @@ function assignRef(ref: Ref<HTMLElement> | undefined, node: HTMLElement | null) 
 }
 
 function OpenHostDialog({
-	onClose, layerId, ownerId, openingLease, initialFocusRef, headingRef, returnFocusFallback,
-	frame = <div />, backdropProps = {}, plainBackdrop, tabs, children, ...labels
+	onClose, layerId, ownerId, openingLease, initialFocusRef, headingRef, returnFocusTarget, returnFocusFallback,
+	frame = <div />, onKeyDown, backdropProps = {}, plainBackdrop, tabs, children, ...labels
 }: HostDialogProps) {
 	const controller = useInteractionLayers();
 	const boundaryRef = useRef<HTMLDivElement>(null);
@@ -122,8 +126,11 @@ function OpenHostDialog({
 		const generation = controller.getGeneration();
 		const focusRevision = controller.getFocusRevision();
 		const opener = openerRef.current;
-		setTimeout(() => { controller.restoreFocus(opener, generation, focusRevision, openingLease, returnFocusFallback); }, 0);
-	}, [controller, openingLease, returnFocusFallback]);
+		setTimeout(() => {
+			controller.restoreFocus(returnFocusTarget ?? opener, generation, focusRevision, openingLease,
+				(returnFocusTarget && opener) || returnFocusFallback);
+		}, 0);
+	}, [controller, openingLease, returnFocusTarget, returnFocusFallback]);
 
 	const originalRef = frame.props.ref;
 	const frameRef = useCallback((node: HTMLElement | null) => {
@@ -151,7 +158,7 @@ function OpenHostDialog({
 				<FocusScope asChild loop={!!tabs} trapped={layer.active}
 					onMountAutoFocus={event => { event.preventDefault(); }}
 					onUnmountAutoFocus={event => { event.preventDefault(); }}>
-					<div ref={boundaryRef} role="dialog" tabIndex={-1}
+					<div ref={boundaryRef} role="dialog" tabIndex={-1} onKeyDown={onKeyDown}
 						aria-modal={layer.active || undefined}
 						aria-label={labels["aria-label"] ?? frame.props["aria-label"]}
 						aria-labelledby={labels["aria-labelledby"] ?? frame.props["aria-labelledby"]}
