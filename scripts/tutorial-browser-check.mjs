@@ -81,9 +81,6 @@ try {
 	await phone.goto(hosted.base + "/tutorial", { waitUntil: "domcontentloaded", timeout: 180000 });
 	await phone.waitForFunction(() => document.querySelector("#tour-title")?.textContent === "Predict, and say how sure you are", { timeout: 60000 });
 	await phone.waitForSelector('[data-testid="question-dock"]');
-	// The app has no phone layout yet: in a browser its sidebar stays open until closed.
-	const close = await phone.$('[aria-label="Close sidebar"]');
-	if (close) await close.click();
 	await wait(800);
 	await phone.screenshot({ path: join(out, "04-predict-phone.png") });
 	console.log("saved 04-predict-phone");
@@ -120,7 +117,7 @@ try {
 		console.log("selection toolbar did not appear; asking through Next");
 		await next();
 	}
-	await page.waitForFunction(() => document.body.textContent?.includes("Your main lesson stays exactly where it was.") && document.body.textContent?.includes("Nice. Press Next"), { timeout: 30000 });
+	await page.waitForFunction(() => document.body.textContent?.includes("Your main lesson stays exactly where it was.") && document.body.textContent?.includes("Done."), { timeout: 30000 });
 	await shot("05-side-question");
 
 	await next();
@@ -148,7 +145,7 @@ try {
 	await page.waitForFunction(() => document.body.textContent?.includes("I've read my-notes.md"), { timeout: 30000 });
 
 	await next();
-	await at("Keep a session, or save a copy");
+	await at("Keep the sessions you need");
 	await page.waitForSelector('[data-testid="session-countdown"]');
 	await shot("09-keep-export");
 

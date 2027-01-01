@@ -2084,8 +2084,8 @@ export function Chat({
 				overviewId: kind === "prose" || actionKind === "question" ? overviewId(part) : undefined };
 			return before ? [{ ...before, rail: true, descriptor: describeEntry(part, "thinking", "reading", false, "learner") }, item] : [item];
 		};
-		const questionAnchor = (): TranscriptEntry[] => {
-			const id = part.state === "input-available" ? overviewId(part) : undefined;
+		const questionAnchor = (folded = false): TranscriptEntry[] => {
+			const id = folded || part.state === "input-available" ? overviewId(part) : undefined;
 			// Pending questions live in the dock; their original place in the
 			// transcript is still a destination, without adding spacing or UI.
 			return id ? [{ key: `question-anchor:${key}`, kind: "anchor", node: <span data-session-overview-entry={id} data-transcript-anchor="" /> }] : [];
@@ -2143,7 +2143,7 @@ export function Chat({
 				// a defined empty channel from an absent one.
 				const reading = answer.dismissed ? null : readingThinkingEntry(key, answer.readingThinking || undefined, answer.images?.readingThinking);
 				const debate = debates.get(part);
-				if (debate?.continued) return reading ? [reading] : [];
+				if (debate?.continued) return reading ? [reading, ...questionAnchor(true)] : questionAnchor(true);
 				return entry(<AnsweredCard debate={debate} feedbackId={feedback?.answers.get(answer)} answer={answer} input={part.input} toolCallId={part.toolCallId} toolName={part.type.slice(5)} />, "block", "question", reading);
 			}
 			default: {
