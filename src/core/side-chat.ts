@@ -45,7 +45,7 @@ import { messageMarkdown } from "./session-markdown.ts";
 import { answeredOptionLetters } from "./answer-presentation.ts";
 import { displayedOptionLetter, questionDisplayOptions, type QuestionAnswerData } from "./question-core.ts";
 import { QUESTION_TOOLS, toolQuestionKind } from "./pending.ts";
-import { parseQuestionInput } from "./tool-parts.ts";
+import { parseExplainInput, parseQuestionInput } from "./tool-parts.ts";
 import { readPluginQuestionMessageAnnotation, readPluginQuestionAnswer, readPluginQuestionCancellation } from "./plugin-questions.ts";
 import { pluginProblemForCall, readPluginProblemSubmission } from "./plugin-problems.ts";
 
@@ -366,6 +366,12 @@ function answeredQuestionMarkdown(result: ToolResultMessage, input: Record<strin
 	lines.push(`**Q:** ${answer.questionText}`);
 	const details = typeof input?.details === "string" ? input.details.trim() : "";
 	if (details) lines.push(details);
+	if (answer.askAs) {
+		lines.push("The learner asked for this question in another form.");
+		return lines.join("\n\n");
+	}
+	const steps = answer.kind === "explain" ? parseExplainInput(input)?.steps : undefined;
+	if (steps) lines.push(steps.map((step, i) => `${i + 1}. ${step}`).join("\n"));
 	if (answer.dismissed) {
 		lines.push("The learner skipped this question.");
 		return lines.join("\n\n");
@@ -395,7 +401,8 @@ function answeredQuestionMarkdown(result: ToolResultMessage, input: Record<strin
 	const thinking = answer.thinking ?? answer.note;
 	if (typeof thinking === "string" && thinking.trim()) lines.push(`*The learner's notes:* ${thinking.trim()}`);
 	if (answer.explanation) lines.push(`**Explanation shown to the learner:** ${answer.explanation}`);
-	if (answer.committed) lines.push(`**The teacher's committed answer, shown to the learner:** ${answer.committed}`);
+	// A debate can still be open, and then the learner hasn't seen the answer.
+	if (answer.committed && answer.format !== "debate") lines.push(`**The teacher's committed answer, shown to the learner:** ${answer.committed}`);
 	return lines.join("\n\n");
 }
 
@@ -408,6 +415,8 @@ function openQuestionMarkdown(tool: string, input: unknown, toolCallId: string, 
 	const lines = [blocked ? "### UNAVAILABLE question — native continuation is unavailable (its answer key is hidden from you)" : "### OPEN question — the learner has not answered it yet (its answer key is hidden from you)", `**Q:** ${question}`];
 	const details = typeof args.details === "string" ? args.details.trim() : "";
 	if (details) lines.push(details);
+	const steps = tool === "explain" || tool === "recall" ? parseExplainInput(input)?.steps : undefined;
+	if (steps) lines.push(steps.map((step, i) => `${i + 1}. ${step}`).join("\n"));
 	if (tool !== "explain" && tool !== "recall") {
 		// Saved calls can contain encoded fields (e.g. multiSelect: "true").
 		// Interpret the options and selection mode exactly as the dock does.

@@ -2,6 +2,7 @@ import { questionParts } from "../../lib/hosted-question.ts";
 import { studyChecks } from "../../lib/hosted-study-checks.ts";
 import type { ChatRecord, ChatSummary } from "../core/contracts/chat.ts";
 import { derivePlanStatusesLh } from "../core/contracts/plan.ts";
+import { plainGaps } from "../core/question-formats.ts";
 import { projectSessionEvidence } from "../core/session-evidence.ts";
 import { parseRef } from "../../plugins/course-selector/src/atlas.ts";
 import type { SessionLink } from "../../plugins/course-selector/src/store.ts";
@@ -14,7 +15,7 @@ export function sessionCourse(link?: SessionLink): ChatSummary["course"] {
 /** Count Unicode code points, but compare the cutoff with source offsets.
  * Keep the original text when the boundary lands just after a formula. */
 export function questionSummary(question: string) {
-	const prompt = question.trim();
+	const prompt = plainGaps(question).trim();
 	const prefix = Array.from(prompt).slice(0, 140).join("");
 	if (prefix.length === prompt.length) return prompt;
 	let start = 0;

@@ -27,6 +27,8 @@ import { createShowImageTool } from "./tools/show-image.ts";
 import { healToolRecord } from "./tools/heal.ts";
 import type { GraphStore } from "../core/ports.ts";
 
+import { probeQuestions, teachQuestions } from "../hosted/question-tools.ts";
+
 export { jobTools };
 export type { ProbeDoneContext } from "./tools/probe.ts";
 
@@ -308,8 +310,8 @@ export function createProberTools(
 	// AgentTool record BEFORE the filter (a conditional spread of two
 	// differently-typed literals makes the whole object's type a union —
 	// unusable as Record<string, AgentTool<any>> downstream).
-	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { recall: probeExplainTool } : { probe: probeQuizTool };
+	const quizzing: Record<string, AgentTool<any>> = process.env.UUAIS_HOSTED === "1" ? probeQuestions(probeQuizTool, probeExplainTool)
+		: mechanics === "free" ? { recall: probeExplainTool } : { probe: probeQuizTool };
 	// healToolRecord (owner, 2026-10-09 — the whitehead generalization):
 	// the standard argument heal over the WHOLE registry — every tool,
 	// not just the one the latest wobble incident landed on.
@@ -440,8 +442,9 @@ export function createTeacherTools(
 	const mechanics = quizMechanics(enabled);
 	// Same widening as the prober's (see above) — the conditional spread of
 	// two differently-typed literals collapses into an unusable union type.
-	const quizzing: Record<string, AgentTool<any>> =
-		mechanics === "free" ? { explain: teachExplainToolFor(ctx) } : { quiz: teachQuizToolFor(ctx) };
+	const quizzing: Record<string, AgentTool<any>> = process.env.UUAIS_HOSTED === "1"
+		? teachQuestions(teachQuizToolFor(ctx), teachExplainToolFor(ctx), () => ctx.chatStore.getChat(ctx.chatId)?.messages ?? [])
+		: mechanics === "free" ? { explain: teachExplainToolFor(ctx) } : { quiz: teachQuizToolFor(ctx) };
 	// healToolRecord — same standard as the prober's registry (above).
 	return healToolRecord(
 		filterEnabledTools(

@@ -21,6 +21,7 @@ import { Type, type Static } from "typebox";
 import { stripModelValueDebris } from "./value-debris.ts";
 import { expandCitationsForModel } from "./citations.ts";
 import type { PluginSubmissionImages } from "./plugin-submissions.ts";
+import { gapMatches, MAX_DEBATE_ROUNDS, reasonField, writtenFields, type QuestionGap, type QuestionStyle, type WrittenFields, type WrittenFormat } from "./question-formats.ts";
 
 // ─── shared types ───────────────────────────────────────────────────────────
 
@@ -286,6 +287,7 @@ export const probeQuizInputSchema = quizInputBase;
 export const quizDisplayInputSchema = Type.Object({
 	...quizInputBase.properties,
 	type: Type.Optional(Type.String()),
+	reason: Type.Optional(reasonField),
 });
 
 // ─── the explain tool (free-recall quizzing, owner 2026-09-27) ─────────────
@@ -344,6 +346,7 @@ export const explainInputObject = Type.Object({
 export const explainDisplayInputSchema = Type.Object({
 	...explainInputBase.properties,
 	type: Type.Optional(Type.String()),
+	...writtenFields,
 });
 
 /** The explain authoring contract: the commitment must exist. Empty
@@ -389,9 +392,9 @@ export const askInputSchema = Type.Object({
 // graded, but duplicate values break the dock's value keying) runs at the
 // call boundary in execute (askOptionProblems, above).
 
-export type QuizToolInput = Static<typeof quizInputObject>;
+export type QuizToolInput = Static<typeof quizInputObject> & { reason?: string };
 export type AskToolInput = Static<typeof askInputSchema>;
-export type ExplainToolInput = Static<typeof explainInputObject>;
+export type ExplainToolInput = Static<typeof explainInputObject> & WrittenFields;
 export type ProbeExplainToolInput = Static<typeof explainInputBase>;
 
 
@@ -429,6 +432,11 @@ export interface QuestionData {
 	committedAnswer?: string;
 	// quiz only (the MC "why"). NEVER send to the client before answering:
 	explanation?: string;
+	/** Hosted written questions only. */
+	format?: WrittenFormat;
+	gaps?: QuestionGap[];
+	mistakeStep?: number;
+	debateRound?: number;
 	createdAt: string;
 }
 
@@ -473,6 +481,15 @@ export interface QuestionAnswerData {
 	committed?: string; // explain only (rendering): the model's committed answer
 	explanation?: string; // quiz only (rendering)
 	dismissed?: boolean;
+	/** Hosted written questions. `text` always holds a readable version of the answer too. */
+	format?: WrittenFormat;
+	gaps?: { given: string; correct: boolean }[];
+	/** The chosen line of a worked solution, from 1, or 0 for "No mistake". `correct` says whether it was the right one. */
+	step?: number;
+	debateRound?: number;
+	endedDebate?: boolean;
+	/** The student asked for the same question in another style. Saved as dismissed, so it never counts. */
+	askAs?: QuestionStyle;
 	answeredAt: string;
 }
 
@@ -495,6 +512,9 @@ export interface AnswerRequest {
 	thinking?: string; // the reasoning-on-the-question channel (was `note`)
 	readingThinking?: string; // the thinking-while-reading channel (check answers)
 	confidence?: number; // quiz only: 0-100 raw probability — 50 is a real coin flip, always sent (owner, 2026-10-01)
+	gaps?: string[];
+	step?: number;
+	endedDebate?: boolean;
 }
 
 /** The confidence slider's snap stops (owner, 2026-10-01): raw probability
@@ -526,6 +546,8 @@ export interface QuestionFormDraft {
 	confidenceIndex: number;
 	/** Hosted presentation only, restored after a failed submission. */
 	confidenceSet?: boolean;
+	gaps?: string[];
+	step?: number;
 }
 
 export interface QuestionDraft {
@@ -787,6 +809,22 @@ export function buildAnswer(qd: QuestionData, req: AnswerRequest, tool?: string)
 		// No client grading — the model grades in its reply, against the
 		// commitment. The commitment snapshots for the reveal + rendering.
 		base.committed = qd.committedAnswer;
+		if (qd.format) base.format = qd.format;
+		if (!base.dontKnow && qd.gaps) {
+			base.gaps = qd.gaps.map((gap, i) => {
+				const given = req.gaps?.[i]?.trim() ?? "";
+				return { given, correct: gapMatches(given, gap) };
+			});
+			base.correct = base.gaps.every(gap => gap.correct);
+			base.text = base.gaps.map(({ given }, i) => `${i + 1}: ${given || "(empty)"}`).join("\n");
+		}
+		if (!base.dontKnow && qd.mistakeStep !== undefined && req.step !== undefined) {
+			base.step = req.step;
+			base.correct = req.step === qd.mistakeStep;
+			base.text = `${req.step ? `Line ${req.step}` : "No mistake"}: ${base.text ?? ""}`.replace(/: $/, "");
+		}
+		if (qd.debateRound) base.debateRound = qd.debateRound;
+		if (req.endedDebate) base.endedDebate = true;
 	}
 	return base;
 }
@@ -817,9 +855,15 @@ export function dismissedAnswer(kind: QuestionKind, questionText: string): Quest
 	};
 }
 
+export function askAsAnswer(kind: QuestionKind, questionText: string, askAs: QuestionStyle): QuestionAnswerData {
+	return { ...dismissedAnswer(kind, questionText), askAs };
+}
+
 export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, unknown> {
+	if (ad.askAs) return { kind: ad.kind, askAnotherWay: ad.askAs, note: "Not an answer. Ask the same question again as this type, now." };
 	if (ad.dismissed) return { kind: ad.kind, dismissed: true };
 	const out: Record<string, unknown> = { kind: ad.kind };
+	if (ad.format) out.format = ad.format;
 	if (ad.dontKnow) out.dontKnow = true;
 	// Array.isArray: the seam is called with `unknown` answers (test
 	// fixtures, foreign records) — degrade to omission, never crash.
@@ -829,12 +873,16 @@ export function compactAnswerForModel(ad: QuestionAnswerData): Record<string, un
 			const letter = displayedOptionLetter(ad.optionOrder, a.index);
 			return { index: a.index, label: a.label, ...(letter ? { letter } : {}) };
 		});
-	if (ad.text) out.text = expandCitationsForModel(ad.text);
+	if (ad.gaps) out.gaps = ad.gaps;
+	else if (ad.text) out.text = expandCitationsForModel(ad.text);
+	if (ad.debateRound) out.debate = ad.endedDebate ? { ended: "The student ended the debate. Give your verdict now." }
+		: { round: ad.debateRound, roundsLeft: Math.max(0, MAX_DEBATE_ROUNDS - ad.debateRound) };
 	if (ad.other) out.other = expandCitationsForModel(ad.other);
 	// The verdict + stated confidence are the learner's PERFORMANCE — new
 	// information the model needs for its next move. (dontKnow implies
 	// incorrect and carries no confidence: both stay implicit.)
-	if (ad.correct !== undefined && !ad.dontKnow) out.correct = ad.correct;
+	if (ad.step !== undefined) out.pickedRightLine = ad.correct;
+	else if (ad.correct !== undefined && !ad.dontKnow) out.correct = ad.correct;
 	if (ad.confidence !== undefined) out.confidence = ad.confidence;
 	// Two DISTINCT thinking channels, clearly keyed so the model never
 	// conflates them (owner 2026-10-03): reasoning on the question vs

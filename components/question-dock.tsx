@@ -6,6 +6,9 @@ import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { optionOverflow, QuestionKind } from "./hosted/question-kind";
+import {
+	answerLabel, answerPlaceholder, CodeField, debateClaim, debateProgress, DebateThread, GapInputs, missingLabel, QuestionActions, QuestionReason, SolutionSteps,
+} from "./hosted/question-formats";
 import { AddMaterialsDialog } from "./hosted/materials";
 import { ADD_FILES_NOW } from "@/lib/hosted-materials";
 import { useEnterSubmits } from "@/components/enter-submits";
@@ -20,8 +23,11 @@ import { ToolContentResponse } from "@/components/ai-elements/message";
 import { QuestionPreview } from "@/components/question-preview";
 import { cn } from "@/lib/utils";
 import {
+	askAsAnswer,
 	buildAnswer,
+	plainGaps,
 	toClientQuestion,
+	writtenFormat,
 	normalizeQuizType,
 	CONFIDENCE_STOPS,
 	DEFAULT_CONFIDENCE_INDEX,
@@ -46,6 +52,8 @@ import {
 	type QuizToolInput,
 	type SelectMode,
 	type Phase3,
+	type PosedQuestion,
+	type QuestionStyle,
 } from "@/src/core";
 import type { PrepareBuiltinSubmission } from "./plugin-submission-adapters";
 import { LearnerImageStrip, useLearnerImageClipboard } from "./learner-image-clipboard";
@@ -217,6 +225,8 @@ export interface QuestionDockProps {
 	layoutRequest?: QuestionLayoutRequest | null;
 	/** Reports the solved layout (null when off or unmounted). */
 	onLayout?: (layout: QuestionLayout | null) => void;
+	/** Hosted: the rounds of the open debate, this question last. */
+	debate?: readonly PosedQuestion[];
 }
 
 export function QuestionDock({
@@ -242,6 +252,7 @@ export function QuestionDock({
 	workingRef,
 	layoutRequest,
 	onLayout,
+	debate,
 }: QuestionDockProps) {
 	// The probe-phase names (owner, 2026-10-09) canonicalize onto their
 	// teach twins for every dock concern — parse dispatch, labels, kinds:
@@ -269,7 +280,7 @@ export function QuestionDock({
 			{!expanded && (
 				<QuestionDockBar
 					toolName={canonical}
-					question={parsed.question}
+					question={plainGaps(parsed.question)}
 					onExpand={() => {
 						if (isDictationActive()) void finishDictation().then(onExpand, () => {});
 						else onExpand();
@@ -306,6 +317,7 @@ export function QuestionDock({
 					compactionRunning={compactionRunning}
 					layoutRequest={layoutRequest}
 					onLayout={onLayout}
+					debate={debate}
 				/>
 			</div>
 		</>
@@ -404,8 +416,13 @@ function QuestionDockForm({
 	workingRef,
 	layoutRequest,
 	onLayout,
+	debate,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
 	const kind = toolQuestionKind(toolName);
+	// Hosted written questions. The answer rides in text mode, whatever the card looks like.
+	const written = process.env.LH_HOSTED === "1" && kind === "explain" ? input as ExplainToolInput : undefined;
+	const format = written && writtenFormat(written);
+	const round = format === "debate" ? debate?.length || 1 : undefined;
 	const controller = useOptionalInteractionLayers();
 	const clipboard = useLearnerImageClipboard(Boolean(active && onPrepareSubmission), imageDraft);
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -438,7 +455,7 @@ function QuestionDockForm({
 			kind,
 			// The role (owner 2026-10-03): predict questions gate by it in the
 			// view (never collapsed) and the answered card tucks the explanation.
-			questionType: kind === "quiz" ? normalizeQuizType((input as { type?: unknown }).type) : undefined,
+			questionType: kind === "quiz" || written ? normalizeQuizType((input as { type?: unknown }).type) : undefined,
 			question: input.question,
 			context: input.details,
 			mode,
@@ -459,8 +476,14 @@ function QuestionDockForm({
 			// (owner ruling 2026-09-27).
 			q.committedAnswer = explainInput.correctAnswer;
 		}
+		if (written) {
+			q.format = format;
+			if (format === "fill_blanks") q.gaps = written.blanks;
+			if (format === "find_mistake") q.mistakeStep = written.mistakeStep;
+			if (round) q.debateRound = round;
+		}
 		return q;
-	}, [toolCallId, kind, input]);
+	}, [toolCallId, kind, input, round]);
 
 	// The selection state machine lives in question-core (pure, tested):
 	// single-select displaces, multi-select coexists — picking the ask
@@ -470,18 +493,21 @@ function QuestionDockForm({
 	// The learner's transfer channel — thinking, never "a note".
 	const [thinking, setThinking] = useState(initialDraft?.thinking ?? "");
 	const [other, setOther] = useState(initialDraft?.other ?? "");
-	const [text, setText] = useState(initialDraft?.text ?? "");
+	const starter = format === "code" ? written!.starterCode ?? "" : "";
+	const [text, setText] = useState(initialDraft?.text ?? starter);
+	const [gaps, setGaps] = useState<readonly string[]>(initialDraft?.gaps ?? []);
+	const [step, setStep] = useState(initialDraft?.step);
 	// Mirrors the working out for the side thread (nudges respond to it).
 	useEffect(() => {
-		if (workingRef) workingRef.current = (qd.mode === "text" ? text : thinking).trim();
-	}, [workingRef, qd.mode, text, thinking]);
+		if (workingRef) workingRef.current = (format === "fill_blanks" ? gaps.map((gap, i) => `${i + 1}: ${gap}`).join(", ") : qd.mode === "text" ? text : thinking).trim();
+	}, [workingRef, qd.mode, text, thinking, gaps]);
 	useEffect(() => () => { if (workingRef) workingRef.current = ""; }, [workingRef]);
 	/* Refs MIRROR the two dictation-target fields ("nothing gets lost"
 	 * round, owner 2026-10-01): the run's flush lands via setState, which
 	 * a closure waiting through `await finishDictation()` cannot observe
 	 * in time — submit reads these, kept current at every write site. */
 	const thinkingTextRef = useRef(initialDraft?.thinking ?? "");
-	const answerTextRef = useRef(initialDraft?.text ?? "");
+	const answerTextRef = useRef(initialDraft?.text ?? starter);
 	// Confidence (owner, 2026-10-01): an index into CONFIDENCE_STOPS,
 	// resting at 50 — a real coin flip by definition, untouched or
 	// deliberate (the same number, the same meaning). The dock unmounts
@@ -529,8 +555,10 @@ function QuestionDockForm({
 	};
 
 	const nativeCanSubmit =
-		qd.mode === "text"
-			? text.trim().length > 0 || clipboard.images.length > 0
+		format === "fill_blanks" ? gaps.some(gap => gap?.trim())
+		: format === "code" ? text.trim() !== starter.trim() && !!text.trim()
+		: qd.mode === "text"
+			? (text.trim().length > 0 || clipboard.images.length > 0) && (format !== "find_mistake" || step !== undefined)
 			: sel.dontKnow || (sel.otherSelected && other.trim().length > 0) || sel.selected.size > 0;
 
 	const canSubmit = nativeCanSubmit || hasPendingInput?.(qd) === true;
@@ -538,7 +566,7 @@ function QuestionDockForm({
 	const currentQuestion = useRef(qd); currentQuestion.current = qd;
 	const mounted = useRef(true);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-	const formValues = useRef({ sel, other, confIdx }); formValues.current = { sel, other, confIdx };
+	const formValues = useRef({ sel, other, confIdx, gaps, step }); formValues.current = { sel, other, confIdx, gaps, step };
 	useLayoutEffect(() => {
 		if (!viewReader) return;
 		const read = (): NativeQuestionViewState => {
@@ -576,12 +604,13 @@ function QuestionDockForm({
 	// Once the dialog has closed, so that the question is the active surface again.
 	useEffect(() => { if (!adding && added.current) submit(); }, [adding]);
 	const captureRequest = (): AnswerRequest => {
-		const { sel, other, confIdx } = formValues.current;
+		const { sel, other, confIdx, gaps, step } = formValues.current;
 		const req: AnswerRequest = {
 			dontKnow: sel.dontKnow,
 			values: [...sel.selected].map((i) => qd.options[i]!.value),
 			other: sel.otherSelected ? other : undefined,
-			text: qd.mode === "text" ? answerTextRef.current : undefined,
+			text: format === "fill_blanks" ? gaps.join(" ") : qd.mode === "text" ? answerTextRef.current : undefined,
+			...(format === "fill_blanks" && { gaps: [...gaps] }), ...(format === "find_mistake" && { step }),
 			thinking: qd.mode !== "text" ? thinkingTextRef.current.trim() || undefined : undefined,
 			// Always sent on quiz answers (owner: 50 must mean 50, never
 			// "untouched"); buildAnswer drops it on "I don't know".
@@ -595,7 +624,7 @@ function QuestionDockForm({
 			other,
 			text: answerTextRef.current,
 			confidenceIndex: confIdx,
-			...(hosted ? { confidenceSet } : {}),
+			...(hosted ? { confidenceSet, ...(gaps.length && { gaps: [...gaps] }), ...(step !== undefined && { step }) } : {}),
 		});
 		return req;
 	};
@@ -605,11 +634,19 @@ function QuestionDockForm({
 	useEffect(() => {
 		if (hosted && opened.current) captureRequest();
 		opened.current = true; // an untouched box has nothing to save
-	}, [hosted, sel, other, text, thinking, confIdx, confidenceSet]);
+	}, [hosted, sel, other, text, thinking, confIdx, confidenceSet, gaps, step]);
 	const doSubmit = () => {
 		if (!canSubmit) return;
 		onSubmit(buildAnswer(qd, captureRequest(), toolName));
 	};
+
+	/** "I don't know", ending a debate and asking for another type need nothing written. */
+	const respond = (answer: () => QuestionAnswerData) => {
+		if (compactionRunning || preparing) return;
+		if (!isDictationActive()) return onSubmit(answer());
+		void finishDictation().then(() => onSubmit(answer()), () => {});
+	};
+	const askAs = (style: QuestionStyle) => respond(() => ({ ...askAsAnswer(kind, qd.question, style), tool: toolName }));
 
 	/* ENTER SUBMITS FROM ANYWHERE (owner round 6, 2026-10-05): the same
 	 * law as the practice dock — dictated answers rarely focus the field.
@@ -730,7 +767,11 @@ function QuestionDockForm({
 			if (e.key === "Tab" && !e.shiftKey && !modded) {
 				e.preventDefault();
 				e.stopPropagation();
+				const actions = hosted ? [...rootRef.current?.querySelectorAll<HTMLElement>(".study-actions button") ?? []] : [];
+				const next = actions[t ? actions.indexOf(t) + 1 : 0];
 				if (t?.closest?.("[data-kbdrow]")) thinkingRef.current?.focus();
+				// Then "Ask another way" and its choices, before the rows again.
+				else if (next && (actions.includes(t!) || thinkingRef.current?.contains(t))) next.focus();
 				else {
 					const idx = kbdIdx ?? 0;
 					setKbdIdx(idx);
@@ -738,6 +779,7 @@ function QuestionDockForm({
 				}
 				return;
 			}
+			if (t?.closest?.(".study-actions")) return;
 			// Keys from a typing surface keep their meaning (arrows move
 			// the caret, space types).
 			if (typing || modded || e.isComposing || isFocusedThinSelectKey(e, controller) || isPluginWidgetLocalKey(e)) return;
@@ -911,14 +953,19 @@ function QuestionDockForm({
 	// The question part (label, question, context) and the answer list are
 	// shared by both arrangements; the refs feed the layout probe.
 	const compactThinking = hosted && qd.mode !== "text" && !sel.selected.size && !sel.otherSelected && !sel.dontKnow;
+	const heading = (question: string) => <ToolContentResponse>{question}</ToolContentResponse>;
+	const setGap = (gap: number, value: string) => setGaps(current => Array.from({ length: Math.max(current.length, gap + 1) }, (_, i) => i === gap ? value : current[i] ?? ""));
 	const questionPart = (
 		<div ref={questionPartRef} data-question-part="">
+			{hosted && kind !== "ask" && <QuestionReason reason={(input as QuizToolInput).reason} />}
 			{!hosted && <div className={QC_LABEL}>
 				{questionCardLabel(toolName, kind, qd.questionType)}
 				{qd.mode === "multi-select" && " · select all that apply"}
 			</div>}
 			<div className={QC_QUESTION} role={hosted ? "heading" : undefined} aria-level={hosted ? 2 : undefined}>
-				<ToolContentResponse>{qd.question}</ToolContentResponse>
+				{format === "fill_blanks" ? <GapInputs gaps={qd.gaps ?? []} values={gaps} onChange={setGap} onSubmit={submit}>{heading(qd.question)}</GapInputs>
+					: round ? <><span className="study-claim">Defend or correct this claim:</span>{heading(debate?.length ? debateClaim(debate) : qd.question)}</>
+					: heading(qd.question)}
 			</div>
 			{hosted && <QuestionKind label={qd.questionType === "predict" ? "Prediction" : questionCardLabel(toolName, kind, qd.questionType)} />}
 			{hosted && qd.mode === "multi-select" && <p className="mb-2 text-sm text-muted-foreground">Select all that apply</p>}
@@ -927,6 +974,8 @@ function QuestionDockForm({
 					<ToolContentResponse>{qd.context}</ToolContentResponse>
 				</div>
 			)}
+			{format === "find_mistake" && <SolutionSteps steps={written!.steps ?? []} picked={step} onPick={setStep} />}
+			{round && debate && debate.length > 1 && <DebateThread rounds={debate} />}
 		</div>
 	);
 	const optionList = qd.mode === "text" ? null : (
@@ -1043,7 +1092,7 @@ function QuestionDockForm({
 	);
 
 	return (
-		<div ref={rootRef} data-testid="question-dock" data-question-layout={columns ? "columns" : "stacked"} className={hosted ? "relative study-question" : "relative"}>
+		<div ref={rootRef} data-testid="question-dock" data-native-tab={format && ""} data-question-layout={columns ? "columns" : "stacked"} className={hosted ? "relative study-question" : "relative"}>
 			{/* ONE subtree for both arrangements (identity is what keeps focus,
 			    the Other caret, scroll positions and an active drag across a
 			    layout switch): only classes and attributes change.
@@ -1094,16 +1143,21 @@ function QuestionDockForm({
 					submit();
 				}}
 			>
-				<div
+				{format !== "fill_blanks" && <div
 					data-testid={qd.mode === "text" ? "answer-field" : "thinking-field"}
 					data-compact-thinking={compactThinking || undefined}
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : hosted ? "Your thinking (recommended)" : "YOUR THINKING"}
+						{format ? answerLabel(format, step) : qd.mode === "text" ? "Your answer" : hosted ? "Your thinking (recommended)" : "YOUR THINKING"}
 					</div>
 					<LearnerImageStrip clipboard={clipboard} />
-					{qd.mode === "text" ? (
+					{format === "code" ? (
+						<CodeField value={text} language={written!.language} onSubmit={submit} onChange={value => {
+							answerTextRef.current = value;
+							setText(value);
+						}} />
+					) : qd.mode === "text" ? (
 						<PathInput
 							onPasteImages={clipboard.onPasteImages}
 							value={text}
@@ -1130,7 +1184,7 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Type your answer…"
+							placeholder={answerPlaceholder(format)}
 							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 						/>
 					) : (
@@ -1171,7 +1225,7 @@ function QuestionDockForm({
 							)}
 						/>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
+					{!format && <div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
 								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
 						</span>
@@ -1182,8 +1236,23 @@ function QuestionDockForm({
 						>
 							{hosted && submitDisabled ? "Pick an answer" : "Submit answer"}
 						</Button>
-					</div>
-				</div>
+					</div>}
+				</div>}
+				{hosted && kind !== "ask" && <QuestionActions key={toolCallId} style={format ?? "multiple_choice"} probe={toolName === "probe" || toolName === "recall"}
+					disabled={compactionRunning || preparing} onAskAs={askAs}>
+					{format && <>
+						{round && <span className="study-round">{debateProgress(round)}</span>}
+						<span className="study-actions-end">
+							{round && <Button type="button" variant="outline" disabled={compactionRunning || preparing} onClick={() => respond(() =>
+								buildAnswer(qd, { endedDebate: true, text: `I've changed my mind. ${answerTextRef.current}`.trim() }, toolName))}>I&apos;ve changed my mind</Button>}
+							{format === "find_mistake" && <Button type="button" variant="outline" disabled={compactionRunning || preparing} onClick={() => respond(() =>
+								buildAnswer(qd, { step: 0, text: answerTextRef.current }, toolName))}>No mistake</Button>}
+							{round ? <Button type="button" variant="outline" disabled={compactionRunning || preparing} onClick={() => respond(() => buildAnswer(qd, { endedDebate: true }, toolName))}>End the debate</Button>
+								: <Button type="button" variant="outline" disabled={compactionRunning || preparing} onClick={() => respond(() => buildAnswer(qd, { dontKnow: true }, toolName))}>I don&apos;t know</Button>}
+							<Button type="submit" disabled={submitDisabled}>{compactionRunning ? "Compacting…" : !canSubmit ? missingLabel(format, step) : round ? "Reply" : "Submit answer"}</Button>
+						</span>
+					</>}
+				</QuestionActions>}
 			</form>
 			{adding && chatId && <AddMaterialsDialog chatId={chatId} onClose={() => setAdding(false)} onDone={() => { added.current = true; setAdding(false); }} />}
 		</div>

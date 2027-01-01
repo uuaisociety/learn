@@ -25,7 +25,7 @@ const MAX_RETURNS = 2;
 const store = (form: QuestionFormDraft): StoredForm => ({ ...form, selection: { ...form.selection, selected: [...form.selection.selected] } });
 export const sameForm = (a: QuestionFormDraft | undefined, b: QuestionFormDraft) => !!a && JSON.stringify(store(a)) === JSON.stringify(store(b));
 const written = (form: QuestionFormDraft | undefined, reading: string) => !!reading.trim() || !!form &&
-	(form.selection.selected.size > 0 || form.selection.dontKnow || form.selection.otherSelected || !!(form.thinking + form.other + form.text).trim());
+	(form.selection.selected.size > 0 || form.selection.dontKnow || form.selection.otherSelected || form.step !== undefined || !!(form.thinking + form.other + form.text + (form.gaps ?? []).join("")).trim());
 const withImages = (input: UnsentInput["input"]) => input.type === "answer" ? Object.values(input.answer.images ?? {}).some(images => images?.length) : !!input.images?.length;
 
 export function useKeptAnswer({ messages, ready, readUnsent, questionDraft, saveQuestionDraft, reading, practice, onReading, onPractice, send }: {

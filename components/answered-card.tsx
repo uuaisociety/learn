@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ItemFeedback } from "./hosted/feedback-ui";
 import { QuestionKind } from "./hosted/question-kind";
+import { AnsweredGaps, AnsweredWritten, debateClaim, QuestionReason, withoutLine, type Debate } from "./hosted/question-formats";
 import { ConfidenceReadout } from "@/components/confidence-rail";
 import { AnsweredOptionRow, ANSWERED_OPTION_LIST } from "@/components/question-option-presentation";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -13,7 +14,7 @@ import { QUESTION_NEUTRAL_STATUS_COLOR, QUESTION_TRANSCRIPT_CARD, QuestionDisclo
 import { PathText } from "@/components/file-path-chip";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import type { QuestionAnswerData } from "@/src/core";
-import { answeredOptionLetters, answerForPresentation, parseAskInput, parseQuizInput } from "@/src/core";
+import { answeredOptionLetters, answerForPresentation, parseAskInput, parseExplainInput, parseQuizInput, QUESTION_STYLES, writtenFormat } from "@/src/core";
 import { useAppearance } from "@/components/settings/appearance";
 import { questionCardLabel, questionCardStandIn } from "@/components/question-dock";
 import {
@@ -33,9 +34,11 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 	return null;
 }
 
-type AnsweredCardProps = { answer: QuestionAnswerData; input?: unknown; toolCallId?: string; toolName?: string; feedbackId?: string };
+type AnsweredCardProps = { answer: QuestionAnswerData; input?: unknown; toolCallId?: string; toolName?: string; feedbackId?: string; debate?: Debate };
 
 export function AnsweredCard(props: AnsweredCardProps) {
+	// The same question follows in the new type, so its answer stays out of sight.
+	if (props.answer.askAs) return <p className="study-asked-as">You asked for this question another way: {QUESTION_STYLES[props.answer.askAs]}</p>;
 	return props.answer.dismissed ? <DismissedNativeQuestionCard {...props} /> : <AnsweredQuestion {...props} />;
 }
 
@@ -49,7 +52,7 @@ export function AnsweredCard(props: AnsweredCardProps) {
  * client — the card keeps the learner's answer visible and tucks the
  * committed answer (including its reasoning) behind Answer, with no verdict.
  */
-function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, feedbackId }: AnsweredCardProps) {
+function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, feedbackId, debate }: AnsweredCardProps) {
 	const answer = answerForPresentation(savedAnswer, input);
 	const optionLetters = answeredOptionLetters(savedAnswer, input);
 
@@ -134,7 +137,17 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, fe
 	const isQuiz = answer.kind === "quiz";
 	const isExplain = answer.kind === "explain";
 	const why = isQuiz && answer.explanation && <QuestionDisclosure label="Why" text={answer.explanation} />;
-	const rateQuiz = isQuiz && (toolName === "quiz" || toolName === "probe") && (answer.dontKnow || typeof answer.correct === "boolean");
+	const written = process.env.LH_HOSTED === "1" && isExplain ? parseExplainInput(input) : undefined;
+	const format = written && (answer.format ?? writtenFormat(written));
+	// While a debate is open its card shows no answer and asks for no rating.
+	const openDebate = format === "debate" && !debate?.closed;
+	// The first round holds the claim, its answer and the reason for asking.
+	const opening = format === "debate" && debate?.rounds[0] ? parseExplainInput(debate.rounds[0].input) : undefined;
+	const committed = opening ? opening.correctAnswer : answer.committed;
+	const rateQuiz = (isQuiz && (toolName === "quiz" || toolName === "probe") && (answer.dontKnow || typeof answer.correct === "boolean"))
+		|| (!!answer.format && !openDebate);
+	const answerWhy = isExplain && !openDebate && typeof committed === "string" && !!committed.trim() && <QuestionDisclosure label="Answer" text={committed} />;
+	const reason = process.env.LH_HOSTED === "1" ? (opening ?? written ?? (isQuiz ? parseQuizInput(input) : undefined))?.reason : undefined;
 	const selectedIdx = new Set(answer.answers.map((a) => a.index));
 	const correctIdx = new Set(answer.correctIndices ?? []);
 	// The question's own context rides the ORIGINAL CALL, not the answer
@@ -146,6 +159,8 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, fe
 	const askInput = answer.kind === "ask" ? parseAskInput(input) : undefined;
 	const parsedDetails = askInput?.details ?? (answer.kind === "quiz" ? parseQuizInput(input)?.details : undefined);
 	const descByIndex = new Map((askInput?.options ?? []).map((o, i) => [i + 1, o.description]));
+	const verdict = answer.gaps ? `${answer.gaps.filter(gap => gap.correct).length} of ${answer.gaps.length} right`
+		: answer.step !== undefined ? `${answer.step ? `Line ${answer.step}` : "No mistake"}: ${answer.correct ? "right" : "not right"}` : answer.dontKnow ? "Didn't know" : undefined;
 	const freeForm = !isQuiz && !askInput?.options?.length && !answer.options?.length && !answer.other;
 
 	return (
@@ -177,11 +192,16 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, fe
 						<StatusBadge text="incorrect" color="var(--lh-error)" />
 					))}
 			</div>}
-			<QuestionTranscriptPrompt question={answer.questionText} details={parsedDetails} questionRef={questionTextRef} detailsRef={detailsRef}
+			<QuestionReason reason={reason} />
+			{format === "debate" && <span className="study-claim">The claim:</span>}
+			<GapFrame blanks={format === "fill_blanks"} gaps={answer.gaps}><QuestionTranscriptPrompt question={format === "debate" && debate ? debateClaim(debate.rounds) : answer.questionText}
+				details={parsedDetails ?? written?.details} questionRef={questionTextRef} detailsRef={detailsRef}
 				afterQuestion={process.env.LH_HOSTED === "1" && <div className="flex flex-wrap gap-2 empty:hidden">
 					<QuestionKind label={answer.questionType === "predict" ? "Prediction" : label} />
 					{isQuiz && <span className="study-kind">{answer.dontKnow ? "Didn't know" : answer.correct ? "Correct" : "Not quite"}</span>}
-				</div>} />
+					{format && verdict && <span className="study-kind">{verdict}</span>}
+				</div>} /></GapFrame>
+			{format && <AnsweredWritten answer={answer} input={written!} debate={debate} />}
 			</div>
 			<div className={columns ? "flex min-w-0 flex-col justify-center" : "contents"}>
 
@@ -219,7 +239,8 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, fe
 				</div>
 			)}
 
-			{freeForm ? <LearnerAnswer text={answer.text} images={answer.images?.answer} /> : <>
+			{format === "fill_blanks" || format === "code" || format === "debate" ? <SubmittedImages images={answer.images?.answer} />
+				: freeForm ? <LearnerAnswer text={answer.step === undefined ? answer.text : withoutLine(answer.text)} images={answer.images?.answer} /> : <>
 				{answer.text && <div className="lh-prose mt-2 whitespace-pre-wrap">“<PathText text={answer.text} />”</div>}
 				<SubmittedImages images={answer.images?.answer} />
 			</>}
@@ -254,9 +275,11 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId, toolName, fe
 				/>
 			)}
 
-			{rateQuiz && feedbackId ? <ItemFeedback target="quiz" item={feedbackId}>{why}</ItemFeedback> : why}
-			{isExplain && typeof answer.committed === "string" && answer.committed.trim()
-				&& <QuestionDisclosure label="Answer" text={answer.committed} />}
+			{rateQuiz && feedbackId ? <ItemFeedback target="quiz" item={feedbackId}>{why || answerWhy}</ItemFeedback> : why || answerWhy}
 		</div>
 	);
+}
+
+function GapFrame({ blanks, gaps, children }: { blanks: boolean; gaps?: QuestionAnswerData["gaps"]; children: ReactNode }) {
+	return blanks ? <AnsweredGaps gaps={gaps}>{children}</AnsweredGaps> : children;
 }
