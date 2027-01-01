@@ -2059,8 +2059,10 @@ export function Chat({
 		const transcript = context?.scrollRef.current;
 		if (!context || !transcript) return;
 		const target = resolveOverviewTarget(transcript, destination);
+		// On a phone the panel covers the lesson (app/uuais.css).
+		if (target && HOSTED && window.matchMedia("(max-width: 47.99rem)").matches) findSurfaceBoundary(surfaceTarget)?.rightPanel?.hide();
 		if (target) jumpToSessionTarget(target, transcript, context);
-	}, []);
+	}, [surfaceTarget]);
 	const transcriptPluginActions = useMemo((): TranscriptPluginActionScope | undefined => {
 		if (!pluginManager || !surfaceTarget) return;
 		const actions = pluginSnapshot.plugins.flatMap(plugin => plugin.phase === "active" && plugin.info.enabled
