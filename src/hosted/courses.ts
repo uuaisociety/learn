@@ -501,7 +501,7 @@ function budgetContext(progress: CoursesRecord, chatId: string, askForMaterials:
 }
 
 const hour = Type.Number({ exclusiveMinimum: 0, maximum: 500 });
-function budgetTool(context: PluginToolContext): AgentTool<any> {
+function budgetTool(context: HostedContext): AgentTool<any> {
 	return {
 		name: "course_budget",
 		label: courseToolLabels.course_budget,
@@ -530,7 +530,7 @@ function budgetTool(context: PluginToolContext): AgentTool<any> {
 	};
 }
 
-function tools(context: PluginToolContext): AgentTool<any>[] {
+function tools(context: HostedContext): AgentTool<any>[] {
 	const lang = "en";
 	const sessionCourse = (r: Ref) => {
 		const linked = readCourses().sessions[context.chatId];
@@ -659,6 +659,7 @@ function tools(context: PluginToolContext): AgentTool<any>[] {
 /** Tool names the hosted allowlist admits (src/hosted/provider.ts). */
 export const COURSE_TOOLS = ["atlas_find_courses", "atlas_read_course", "atlas_read_school_syllabus", "atlas_record_outcome", "course_budget"] as const;
 
+type HostedContext = Pick<PluginToolContext, "chatId" | "agent">;
 const ROLE_TEXT = { prober: PROBER, teacher: TEACHER, practice: PRACTICE } as const;
 
 /**
@@ -666,9 +667,9 @@ const ROLE_TEXT = { prober: PROBER, teacher: TEACHER, practice: PRACTICE } as co
  * The role text is identical for every student; the student's courses follow it at the
  * end of the system prompt, so the shared prompt prefix stays byte-identical (plan §4.6).
  */
-export function hostedCourseContributions(context: PluginToolContext, reservedToolNames: readonly string[]) {
+export function hostedCourseContributions(context: HostedContext, reservedToolNames: readonly string[]) {
+	if (context.agent === "free") return { instructions: [], tools: [] };
 	const role = ROLE_TEXT[context.agent];
-	if (!role) return { instructions: [], tools: [] };
 	const own = tools(context).filter(tool => !reservedToolNames.includes(tool.name));
 	const progress = readCourses();
 	const budget = context.agent === "practice" ? ""

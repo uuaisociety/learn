@@ -36,7 +36,7 @@ const { expire } = await import("../src/hosted/maintenance.ts");
 const { identity } = await import("../src/hosted/auth.ts");
 const { seal, open } = await import("../src/hosted/crypto.ts");
 const { stores, handleChatRequest, isTurnRunning, eventsResponse } = await import("../src/server/index.ts");
-const { chatStore, graphStore, jobStore, settingsStore } = stores;
+const { chatStore, graphStore, coverage, jobStore, settingsStore } = stores;
 const { querySavedSessions } = await import("../src/server/session-query/evidence.ts");
 const { piEngineForSpec, piModels } = await import("../src/agent/models.ts");
 const { registerTurn, runningTurn, unregisterTurn } = await import("../src/server/turn-runs.ts");
@@ -656,7 +656,7 @@ test("role selection, identical-id live registries and last-good policy are isol
 	assert.equal(policy(), previous);
 	for (const role of ["side", "background", "vision"] as const) {
 		await as("bob", async () => {
-			const engine = piEngineForSpec({ provider: "custom", id: "ignored" }, false, undefined, undefined, role);
+			const engine = piEngineForSpec({ provider: "custom", id: "ignored" }, false, undefined, undefined, undefined, undefined, undefined, role);
 			assert.equal(engine.model.id, doc.models[role].id);
 			const stream = await engine.streamFn(engine.model, normalizeContext({ messages: [newUserMessage("topic")] }), { sessionId: "session" });
 			const result = await stream.result();
@@ -694,13 +694,13 @@ test("extraction merges nodes and coverage in one rollback boundary", async () =
 			graphStore.rewriteLedgers({ nodes: next.nodes });
 			throw new Error("interrupted");
 		} };
-		assert.throws(() => commitFindings("example", findings, { links: [] }, { chatStore, graphStore: interrupted }, source), /interrupted/);
+		assert.throws(() => commitFindings("example", findings, { links: [] }, { chatStore, graphStore: interrupted, coverage }, source), /interrupted/);
 		assert.deepEqual(graphStore.readNodes(), initial);
 		commitFindings("example", findings, { links: [] }, stores, source);
 		assert.equal(graphStore.readNodes().length, initial.length + 1);
-		assert.deepEqual(graphStore.readCoverage().at(-1), source.coverage[0]);
+		assert.deepEqual(coverage.read().at(-1), source.coverage[0]);
 	});
-	await as("bob", () => assert.deepEqual(graphStore.readCoverage(), []));
+	await as("bob", () => assert.deepEqual(coverage.read(), []));
 });
 
 test("two workers per student and no head-of-line blocking", async () => {

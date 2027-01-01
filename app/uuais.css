@@ -284,6 +284,13 @@ html.uuais :is([data-lh-menu-options], [role="menu"], [role="listbox"], [data-ra
 	}
 }
 
+/* The side panel covers the lesson there, and the lesson keeps its width behind it. */
+@media (max-width: 47.99rem) {
+	html.uuais .lh-right-panel:not([hidden]) { position: fixed; inset: 0; z-index: 40; width: 100%; }
+	html.uuais .lh-right-panel > [data-right-panel-inner] { width: 100% !important; }
+	html.uuais [data-testid="session-structure-chip"] { width: 44px; justify-content: center; overflow: hidden; gap: 0; font-size: 0 !important; }
+}
+
 /* ── Sidebar: session expiry, Keep, the footer tools ─────────────────── */
 
 /* From the policy's warning day a row is set off in orange: a tinted, outlined
@@ -439,10 +446,11 @@ html.uuais .lh-chat-session-layout:has(.study-return) {
 html.uuais {
 	& [data-session-surface] header .study-code { flex: none; }
 	& [data-session-surface] header [data-plugin-chrome-title] { font-size: 22px; }
-	& [data-session-surface] header [data-testid="plan-chip"] {
-		flex: 0 1 auto; min-width: 0; max-width: 52%; padding: 8px; border: 0;
-		font: 500 13px/1.35 var(--font-ui); text-transform: none; letter-spacing: normal; border-radius: var(--radius-md);
+	& [data-session-surface] header :is([data-testid="plan-chip"], [data-testid="session-structure-chip"]) {
+		padding: 8px; border: 0; border-radius: var(--radius-md);
+		font: 500 13px/1.35 var(--font-ui); text-transform: none; letter-spacing: normal;
 	}
+	& [data-session-surface] header [data-testid="plan-chip"] { flex: 0 1 auto; min-width: 0; max-width: 52%; }
 	& .study-steps, & .study-steps > span:first-child { display: flex; align-items: center; gap: 5px; }
 	& .study-steps { min-width: 0; gap: 12px; }
 	& .study-steps > span:first-child { flex: 1 0 92px; max-width: 144px; gap: 0; }

@@ -132,6 +132,17 @@ export function readSettings(): UserSettings | null {
 	return readSettingsSnapshot().settings;
 }
 
+type SettingsCommitObserver = (settings: UserSettings) => void;
+const observerHost = globalThis as typeof globalThis & { __lhSettingsCommitObservers?: Set<SettingsCommitObserver> };
+const commitObservers = observerHost.__lhSettingsCommitObservers ??= new Set<SettingsCommitObserver>();
+
+/** Internal, live-only observers. Notify after the durable write but before
+ * returning to the route; callbacks may latch a revocation, not run plugin code. */
+export function observeSettingsCommits(observer: SettingsCommitObserver): () => void {
+	commitObservers.add(observer);
+	return () => { commitObservers.delete(observer); };
+}
+
 /** Persist the record (sanitized). Returns what was written. */
 export function writeSettings(raw: unknown): UserSettings {
 	const settings = sanitizeUserSettings(raw);
@@ -145,6 +156,9 @@ export function writeSettings(raw: unknown): UserSettings {
 	}
 	fs.mkdirSync(path.dirname(SETTINGS_FILE), { recursive: true });
 	writeFileAtomicSync(SETTINGS_FILE, JSON.stringify(settings, null, "\t"), { allowInPlaceFallback: true });
+	for (const observer of commitObservers) {
+		try { observer(settings); } catch { /* Do not misreport an already-committed write. */ }
+	}
 	return settings;
 }
 

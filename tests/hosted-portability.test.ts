@@ -51,10 +51,11 @@ test("the exported desktop data opens with unmodified desktop chat and graph rea
 	const desktop = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
 		import { chatStore } from "./src/store/chats.ts";
 		import { graphStore as graph } from "./src/store/graph.ts";
+		import { graphCoverage } from "./src/store/coverage.ts";
 		import { sourceOrganizationStore } from "./src/store/source-organization.ts";
 		console.log(JSON.stringify({
 			chat: chatStore.getChat(process.argv[1]), nodes: graph.readNodes(), chains: graph.readChains(),
-			coverage: graph.readCoverage(), checkpoints: graph.readCheckpoints(), positions: graph.readPositions(),
+			coverage: graphCoverage.read(), checkpoints: graph.readCheckpoints(), positions: graph.readPositions(),
 			sources: graph.readSources(), organization: sourceOrganizationStore.read(),
 		}));
 	`, expected.chat.id], { encoding: "utf8", env: { ...process.env, UUAIS_HOSTED: "", LH_DATA_DIR: join(root, "desktop/data") } });

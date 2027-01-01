@@ -10,7 +10,7 @@ import { metric } from "../hosted/policy.ts";
  * ChatStore — the fs JSON adapter (one file per chat in data/chats/).
  *
  * Implements core/ports.ts ChatStore; the record shapes live in
- * core/contracts.ts (ChatRecord/ChatSummary). Idioms: sync fs, tiny
+ * core/contracts.ts (SavedChatRecord/ChatSummary). Idioms: sync fs, tiny
  * records, id-guarded filenames, JSON with tab indentation. Wired in the
  * composition root (src/server/stores.ts); nothing else constructs it.
  */
@@ -21,8 +21,9 @@ import { createHash } from "node:crypto";
 import { PATHS } from "../../config.ts";
 import { emit } from "../core/events.ts";
 import type { ChatStore, ChatWriteOptions } from "../core/ports.ts";
-import type { ChatRecord, ChatSettings, ChatSummary, ExtractionRunUsage, ImageSnapshot, PlanTree, SideChatThread, TurnUsage } from "../core/contracts.ts";
-import { CURRENT_CHAT_VERSION } from "../core/contracts.ts";
+import type { ChatRecord, ChatSessionKindBinding, ChatSettings, ChatSummary, ExtractionRunUsage, ImageSnapshot, PlanTree, PluginSessionKindId, SavedChatRecord, SideChatThread, TurnUsage } from "../core/contracts.ts";
+import { BOUND_PLUGIN_CHAT_VERSION, CURRENT_CHAT_VERSION, MAX_READABLE_CHAT_VERSION } from "../core/contracts.ts";
+import { hasNoBoundRecord, savedSessionKindBinding } from "../core/session-kinds.ts";
 import { sameAntigravityResume, validAntigravityResume, type AntigravityResumeReference, type StoredChatRecord, type StoredSideChatThread } from "../core/antigravity-resume.ts";
 import type { LhMessage } from "../core/native-messages.ts";
 import { activeProblemOf, danglingQuestionOf } from "../core/native-messages.ts";
@@ -34,6 +35,39 @@ function chatFile(id: string): string {
 	return path.join(/* turbopackIgnore: true */ PATHS.chats, `${id}.json`);
 }
 
+interface ChatWriteObserver {
+	committed(record: SavedChatRecord, transcriptChanged: boolean): void;
+	invalidate(): void;
+}
+interface ChatWriteObservers {
+	readonly adapters: WeakSet<ChatStore>;
+	readonly byFile: Map<string, Set<ChatWriteObserver>>;
+}
+const observerHost = globalThis as typeof globalThis & { __lhChatWriteObservers?: ChatWriteObservers };
+const writeObservers = observerHost.__lhChatWriteObservers ??= { adapters: new WeakSet(), byFile: new Map() };
+
+/** Internal, live-only observation of this adapter's committed JSON. Route
+ * module instances share the same files and therefore the same observers. */
+export function observeChatWrites(store: ChatStore, id: string, observer: ChatWriteObserver): () => void {
+	if (!writeObservers.adapters.has(store)) throw new Error("Record extraction requires an observable chat store");
+	const file = chatFile(id);
+	const observers = writeObservers.byFile.get(file) ?? new Set();
+	observers.add(observer);
+	writeObservers.byFile.set(file, observers);
+	return () => {
+		observers.delete(observer);
+		if (observers.size === 0 && writeObservers.byFile.get(file) === observers) writeObservers.byFile.delete(file);
+	};
+}
+
+function invalidateChatObservers(observers?: Set<ChatWriteObserver>): void {
+	for (const observer of observers ?? []) {
+		// An observer cannot turn either a successful write into a reported
+		// failure or a failed write into a different exception.
+		try { observer.invalidate(); } catch { /* The lease owns this latch. */ }
+	}
+}
+
 /** THE SILENCE LAW (push S6, 2026-10-02): chats-changed announces ONLY
  *  list-SHAPE mutations — createChat, renameChat, deleteChat (below,
  *  each emits post-write). The content writers (saveMessages,
@@ -43,9 +77,10 @@ function chatFile(id: string): string {
  *  phase, busy, pendingQuestion) is already announced by turn-started /
  *  turn-settled, which the sidebar refetches on. Silence here is law,
  *  not oversight. */
-function createChat(title: string, kind?: "practice"): ChatRecord {
+function createChat(title: string, kind?: "practice" | PluginSessionKindId, binding?: ChatSessionKindBinding): SavedChatRecord {
+	const plugin = kind !== undefined && kind !== "practice";
 	const now = new Date().toISOString();
-	const record: ChatRecord = {
+	const record: SavedChatRecord = {
 		id: `chat_${Date.now().toString(36)}_${hosted() ? crypto.randomUUID() : crypto.randomUUID().slice(0, 8)}`,
 		title: title.trim() || "Untitled session",
 		createdAt: now,
@@ -53,31 +88,65 @@ function createChat(title: string, kind?: "practice"): ChatRecord {
 		messages: [],
 		// Practice sessions carry the marker; teach stays ABSENT (absence
 		// reads as teach — pre-practice records never migrate).
-		...(kind === "practice" ? { kind: "practice" as const } : {}),
+		...(kind !== undefined ? { kind } : {}),
+		...(plugin && binding ? {
+			sessionKindBinding: {
+				shape: binding.shape,
+				...(binding.recordKindId !== undefined ? { recordKindId: binding.recordKindId } : {}),
+				...(binding.lifecycle !== undefined ? { lifecycle: binding.lifecycle } : {}),
+			},
+			version: BOUND_PLUGIN_CHAT_VERSION,
+		} : {}),
 	};
+	if (plugin && !savedSessionKindBinding(record)) throw new Error("Plugin chat creation requires a valid session binding");
 	if (!hosted()) fs.mkdirSync(PATHS.chats, { recursive: true });
-	writeChat(record, false, true);
+	const saved = writeChat(record, "transcript", false, true);
 	if (hosted()) metric("session_started", currentUid(), record.id);
 	emit("chats-changed", {});
-	return { ...record, version: CURRENT_CHAT_VERSION }; // the in-memory twin of what landed on disk
+	return saved;
 }
 
-/** THE WRITE CHOKE POINT (schema-versioning wave, owner 2026-10-10): every
- *  record persist goes through here and carries the CURRENT version stamp —
- *  lazy migration means existing files only get stamped on their next write.
- *  A future-version guard lives on the read side (getChat). */
 interface StoredChatWithSideResume extends StoredChatRecord { pendingReplyOwner?: string; sideChats?: StoredSideChatThread[] }
 const publicSide = ({ antigravityResume: _native, ...thread }: StoredSideChatThread): SideChatThread => thread;
 function publicChat({ pendingReplyOwner, ...record }: StoredChatWithSideResume): StoredChatRecord {
 	if (hosted()) recoverInterrupted(record.messages, pendingReplyOwner);
 	return { ...record, ...(record.sideChats ? { sideChats: record.sideChats.map(publicSide) } : {}) };
 }
-// Ordinary saves keep the Windows in-place fallback even if they carry a
-// resume reference forward. Native input, settlement and reference barriers do not.
-function writeChat(record: StoredChatWithSideResume, requireAtomic = false, create = false, activity?: number): void {
-	if (hosted()) return write("chat", record.id, { ...record, version: CURRENT_CHAT_VERSION },
-		{ create, activity: activity ?? Date.parse(record.updatedAt) });
-	writeFileAtomicSync(chatFile(record.id), JSON.stringify({ ...record, version: CURRENT_CHAT_VERSION }, null, "\t"), { allowInPlaceFallback: !requireAtomic });
+
+/** The one chat write point. Carry existing plugin wire data forward exactly
+ * (including an absent or older stamp); only creation can bind or stamp v3.
+ * Native records retain the existing lazy stamp at v2. Ordinary saves keep
+ * the Windows in-place fallback, even when carrying a reference forward.
+ * Native input, settlement and reference barriers do not. */
+function writeChat(record: StoredChatWithSideResume, mutation: "transcript" | "metadata" = "transcript", requireAtomic = false, create = false, activity?: number): StoredChatWithSideResume {
+	const saved = record.kind === undefined || record.kind === "teach" || record.kind === "practice"
+		? { ...record, version: CURRENT_CHAT_VERSION }
+		: record;
+	if (hosted()) {
+		write("chat", saved.id, saved, { create, activity: activity ?? Date.parse(saved.updatedAt) });
+		return saved;
+	}
+	const file = chatFile(saved.id);
+	const observers = writeObservers.byFile.get(file);
+	let wire: string;
+	try {
+		wire = JSON.stringify(saved, null, "\t");
+		writeFileAtomicSync(file, wire, { allowInPlaceFallback: !requireAtomic });
+	} catch (error) {
+		// The Windows fallback can fail after truncating the destination.
+		invalidateChatObservers(observers);
+		throw error;
+	}
+	if (observers?.size) {
+		try {
+			// Compare exact normalized wire semantics only for a watched
+			// transcript write. Metadata writers preserve the parsed messages.
+			const edited = mutation === "transcript";
+			const current: SavedChatRecord = edited ? JSON.parse(wire) : saved;
+			for (const observer of observers) observer.committed(current, edited);
+		} catch { invalidateChatObservers(observers); }
+	}
+	return saved;
 }
 
 function isJsonObject(value: unknown): value is object {
@@ -106,8 +175,8 @@ function parseStoredChat(id: string, parsed: unknown): StoredChatWithSideResume 
 	// this build (the downgrade scenario) reads as absent, never misparsed —
 	// the next read-modify-write must not rewrite what it doesn't understand.
 	const v = "version" in parsed ? parsed.version : undefined;
-	if (typeof v === "number" && v > CURRENT_CHAT_VERSION) {
-		console.error(`[chat ${id}] record stamped with schema version ${v} > ${CURRENT_CHAT_VERSION} — this app build is older; refusing to read it`);
+	if (typeof v === "number" && v > MAX_READABLE_CHAT_VERSION) {
+		console.error(`[chat ${id}] record stamped with schema version ${v} > ${MAX_READABLE_CHAT_VERSION} — this app build is older; refusing to read it`);
 		return null;
 	}
 	const record = parsed as StoredChatWithSideResume;
@@ -214,7 +283,7 @@ function summarize(id: string, record: StoredChatRecord, projectMessages?: Proje
 		console.error(`[chat ${id}] expected updatedAt to be a string — skipping summary`);
 		return null;
 	}
-	const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, antigravityResume: _antigravityResume, ...summary } = record;
+	const { messages, tree, turns, extractions, imageSnapshots: _imageSnapshots, sideChats: _sideChats, sessionKindBinding: _sessionKindBinding, antigravityResume: _antigravityResume, hasRecord: _hasRecord, ...summary } = record as StoredChatRecord & { hasRecord?: unknown };
 	const projected = projectMessages?.(record) ?? messages;
 	const question = danglingQuestionOf(projected);
 	return {
@@ -224,6 +293,7 @@ function summarize(id: string, record: StoredChatRecord, projectMessages?: Proje
 		...summary,
 		// Normalized kind: absent record field reads as teach.
 		kind: summary.kind ?? "teach",
+		...(hasNoBoundRecord(record) ? { hasRecord: false as const } : {}),
 		messageCount: messages.length,
 		// Record-derived status for the session picker: phase from the
 		// transcript's explicit events (probe_done concluded / verdict
@@ -332,7 +402,7 @@ function saveMessages(id: string, messages: LhMessage[], options?: ChatWriteOpti
 	}
 	record.messages = messages;
 	record.updatedAt = new Date().toISOString();
-	writeChat(record, options?.nativeSettlement === true);
+	writeChat(record, "transcript", options?.nativeSettlement === true);
 }
 
 /** Persist only a verified native reference, never a transcript or prompt.
@@ -350,7 +420,7 @@ function saveAntigravityResume(id: string, reference?: AntigravityResumeReferenc
 	}
 	// In particular, a Windows sharing violation must refuse native
 	// mutation rather than proceed after a non-atomic in-place cache clear.
-	writeChat(record, true);
+	writeChat(record, "metadata", true);
 }
 
 /** A synchronous read/merge/write keeps concurrent worker and turn writes from losing snapshots. */
@@ -364,7 +434,7 @@ function saveImageSnapshot(id: string, snapshotId: string, image: ImageSnapshot)
 	record.imageSnapshots = { ...record.imageSnapshots, [snapshotId]: {
 		mimeType: image.mimeType, data: image.data, width: image.width, height: image.height,
 	} };
-	writeChat(record);
+	writeChat(record, "metadata");
 }
 
 /** Append one usage entry to the record's turn log — idempotent per
@@ -377,7 +447,7 @@ function appendTurnUsage(id: string, entry: TurnUsage, options?: ChatWriteOption
 	record.turns = record.turns?.some((t) => t.id === entry.id)
 		? record.turns
 		: [...(record.turns ?? []), entry];
-	writeChat(record, options?.nativeSettlement === true);
+	writeChat(record, "metadata", options?.nativeSettlement === true);
 }
 
 /** Append one extraction-run usage entry to the record's extractions
@@ -389,7 +459,7 @@ function appendExtractionUsage(id: string, entry: ExtractionRunUsage): void {
 	record.extractions = record.extractions?.some((r) => r.startedAt === entry.startedAt)
 		? record.extractions
 		: [...(record.extractions ?? []), entry];
-	writeChat(record);
+	writeChat(record, "metadata");
 }
 
 /** Persist the per-chat model/thinking settings — replace-whole (the
@@ -403,7 +473,7 @@ function saveSettings(id: string, settings: ChatSettings): void {
 	// The next native use must still prove the reference against its selection.
 	if (hosted()) return; // Always resolve the current policy.
 	record.settings = settings;
-	writeChat(record);
+	writeChat(record, "metadata");
 }
 
 /** Rename a session (the header's click-to-edit title, 2026-09-17). Like
@@ -411,11 +481,11 @@ function saveSettings(id: string, settings: ChatSettings): void {
  * so sidebar order never churns. Same fallback as createChat — the empty
  * string becomes "Untitled session" (the API gate rejects it first; this
  * is the honest floor for any other caller). */
-function renameChat(id: string, title: string): ChatRecord {
+function renameChat(id: string, title: string): StoredChatRecord {
 	const record = getStoredChat(id);
 	if (!record) throw new Error(`Chat not found: ${id}`);
 	record.title = title.trim() || "Untitled session";
-	writeChat(record);
+	writeChat(record, "metadata");
 	emit("chats-changed", {});
 	return publicChat(record);
 }
@@ -435,8 +505,10 @@ function deleteChat(id: string): boolean {
 		return removeSession(id, completed);
 	}
 	try {
-		fs.unlinkSync(chatFile(id));
-		removeLeftoverTemps(chatFile(id));
+		const file = chatFile(id);
+		fs.unlinkSync(file);
+		invalidateChatObservers(writeObservers.byFile.get(file));
+		removeLeftoverTemps(file);
 		emit("chats-changed", {}); // only a real removal — the present-entry law
 		return true;
 	} catch {
@@ -451,7 +523,7 @@ function saveTree(id: string, tree: PlanTree): void {
 	record.tree = tree;
 	// Deliberately does NOT bump updatedAt: tree mutations piggyback on the
 	// turn's saveMessages, and sidebar ordering shouldn't churn on tree edits.
-	writeChat(record);
+	writeChat(record, "metadata");
 }
 
 /** Side-question threads (2026-11-02): one synchronous read-modify-write,
@@ -473,7 +545,7 @@ function updateSideChats(id: string, update: (threads: SideChatThread[]) => Side
 	if (stored.length > 0) record.sideChats = stored;
 	else delete record.sideChats;
 	// A side exchange extends hosted retention without reordering the sidebar.
-	writeChat(record, options?.nativeSettlement === true, false, hosted() ? Date.now() : undefined);
+	writeChat(record, "metadata", options?.nativeSettlement === true, false, hosted() ? Date.now() : undefined);
 	return next;
 }
 
@@ -492,7 +564,7 @@ function saveSideAntigravityResume(id: string, thread: SideChatThread, expected:
 		if (!validAntigravityResume(reference, stored.messages.length)) throw new Error("Invalid Antigravity resume reference");
 		stored.antigravityResume = { sessionId: reference.sessionId, messageCount: reference.messageCount, fingerprint: reference.fingerprint };
 	} else delete stored.antigravityResume;
-	writeChat(record, true);
+	writeChat(record, "metadata", true);
 }
 
 export const chatStore: ChatStore = {
@@ -512,3 +584,4 @@ export const chatStore: ChatStore = {
 	getSideAntigravityResume,
 	saveSideAntigravityResume,
 };
+writeObservers.adapters.add(chatStore);

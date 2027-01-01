@@ -58,7 +58,7 @@ test("opt-in OTLP and error hook export only route groups, timing, statuses and 
 	const tenant = lease("private-uid", randomBytes(32), 30_000);
 	try {
 		await tenant.run(async () => {
-			const engine = piEngineForSpec({ provider: "uuais", id: "private-model" }, false, undefined, undefined, "tutor");
+			const engine = piEngineForSpec({ provider: "uuais", id: "private-model" }, false, undefined, undefined, undefined, undefined, undefined, "tutor");
 			const stream = await engine.streamFn(engine.model, normalizeContext({ messages: [newUserMessage("private-question")] }), { sessionId: "private-chat" });
 			assert.equal((await stream.result()).stopReason, "stop");
 		});

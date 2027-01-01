@@ -2,8 +2,8 @@ import { hostedErrorForWire } from "@/lib/hosted-errors";
 import { notFound } from "next/navigation";
 import { ChatFromSeed } from "@/components/chat";
 import { serializeSessionSeed } from "@/components/session-seed";
-import { slotsConfigured } from "@/src/core";
-import { compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectNativePoseMessages, readDispatchJobStatuses, readSettingsRecord, turnFailure } from "@/src/server";
+import { hasNoBoundRecord, isPluginRecordBoundPractice, slotsConfigured } from "@/src/core";
+import { classifyChatSessionKind, compactionInFlight, firstComposerModel, getChat, isTurnRunning, projectChatClientMessages, readDispatchJobStatuses, readSettingsRecord, sessionKindHost, sessionKindUnavailableReason, sessionShape, turnFailure } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -15,17 +15,23 @@ export default async function ChatPage({
 	searchParams: Promise<{ prompt?: string }>;
 }) {
 	const [{ id }, { prompt }] = await Promise.all([params, searchParams]);
-	const chat = getChat(id);
+	const initial = getChat(id);
+	if (!initial) notFound();
+	const needsHost = initial.kind !== undefined && initial.kind !== "teach" && initial.kind !== "practice";
+	const host = needsHost ? await sessionKindHost() : null;
+	const chat = needsHost ? getChat(id) : initial;
 	if (!chat) notFound();
 	// The persistent setup CTA's seed (BYOK, owner 2026-09-22): slotsConfigured
 	// over the settings record, server-read — the same gate home/new read. The
 	// server's 503 stays the truth; this only decides whether the pill rides.
 	const record = readSettingsRecord();
+	// Plugin session kinds (stage B, P5): unavailable → the view opens read-only.
+	const sessionKind = classifyChatSessionKind(chat, host);
 	const inFlight = isTurnRunning(chat.id);
 	const failure = turnFailure(chat.id);
 	const seedJson = serializeSessionSeed({
 		// Same projection and JSON representation as GET /api/chats/[id].
-		messages: projectNativePoseMessages(chat, inFlight),
+		messages: projectChatClientMessages(chat, inFlight).messages,
 		jobs: readDispatchJobStatuses(chat.id),
 		modelDisplay: firstComposerModel(record?.models, chat.settings),
 	});
@@ -35,6 +41,11 @@ export default async function ChatPage({
 			chatId={chat.id}
 			title={chat.title}
 			kind={chat.kind ?? "teach"}
+			{...(sessionKind.status === "unavailable" ? { initialKindUnavailable: sessionKindUnavailableReason(sessionKind) } : {})}
+			initialShape={sessionShape(sessionKind)}
+			initialKindAppearance={sessionKind.status === "plugin" ? { label: sessionKind.definition.label, icon: sessionKind.definition.icon } : undefined}
+			pluginRecordBoundPractice={isPluginRecordBoundPractice(chat)}
+			hasRecord={chat.kind !== "practice" && !hasNoBoundRecord(chat)}
 			seedJson={seedJson}
 			initialError={failure && process.env.UUAIS_HOSTED === "1" ? hostedErrorForWire(failure) : failure}
 			initialConfigured={slotsConfigured(record?.models)}
