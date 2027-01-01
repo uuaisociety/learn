@@ -9,7 +9,7 @@ const {
 	askAsAnswer, buildAnswer, compactAnswerForModel, debateProblem, debateRounds, gapMatches, newAnswerResult, parseExplainInput, plainGaps, writtenFormat, writtenProblems,
 } = await import("../src/core/index.ts");
 const { nativeInputCause, posedQuestionsOf } = await import("../src/core/native-messages.ts");
-const { answeredQuestions, quizMetric } = await import("../lib/hosted-feedback.ts");
+const { answeredQuestions, questionFormat, quizMetric } = await import("../lib/hosted-feedback.ts");
 const { lessonExcerpt } = await import("../src/hosted/feedback.ts");
 const { questionSummary } = await import("../src/hosted/desk-summary.ts");
 const { probeQuestions, teachQuestions } = await import("../src/hosted/question-tools.ts");
@@ -103,6 +103,11 @@ test("only what the app marks is counted as right or wrong, and a debate is one 
 	assert.equal(quizMetric("recall", gaps)!.kind, "probe");
 	const code = build({ format: "code" }, { text: "x" }), first = build({ format: "debate", debateRound: 1 }, { text: "x" }), second = build({ format: "debate", debateRound: 2 }, { text: "y" });
 	for (const answer of [code, first, second]) assert.equal(quizMetric("explain", answer), undefined);
+	assert.deepEqual([gaps, code, first, second].map(answer => questionFormat("explain", answer)), ["fill_blanks", "code", "debate", undefined]);
+	assert.equal(questionFormat("recall", build({}, { dontKnow: true })), "free_text");
+	assert.equal(questionFormat("probe", gaps), "choice");
+	assert.equal(questionFormat("ask_user_question", gaps), undefined);
+	assert.equal(questionFormat("explain", askAsAnswer("explain", "Q", "code")), undefined);
 	const record = [gaps, code, first, second].map((answer, i) => newAnswerResult(String(i), "explain", answer));
 	assert.deepEqual(answeredQuestions(record), [0, 1, 3]);
 	assert.deepEqual(lessonExcerpt(record, 0), { question: "Q", answer: "1: a (correct)", reply: "" });

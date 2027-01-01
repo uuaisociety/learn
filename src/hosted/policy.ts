@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ItemRating, QuizMetric } from "../../lib/hosted-feedback.ts";
+import type { ItemRating, questionFormat, QuizMetric } from "../../lib/hosted-feedback.ts";
 import type { UserSettings } from "../core/settings.ts";
 import { signApp, type FeedbackItemHash } from "./auth.ts";
 
@@ -81,6 +81,7 @@ type MetricArgs =
 	| [type: "session_ended", uid: string, chatId: string, meta?: { nodes_completed: number }]
 	| [type: "side_question" | "session_resumed", uid: string, chatId: string, meta: Record<string, never>]
 	| [type: "quiz_answered", uid: string, chatId: string, meta: QuizMetric]
+	| [type: "question_answered", uid: string, chatId: string, meta: { format: NonNullable<ReturnType<typeof questionFormat>> }]
 	| [type: "rating", uid: string, chatId: string, meta: ItemRating & { item: FeedbackItemHash }];
 
 export function metric(...[type, uid, chatId, meta]: MetricArgs) {

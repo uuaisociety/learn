@@ -1,5 +1,6 @@
 import type { LhMessage } from "../src/core/native-messages.ts";
 import type { QuestionAnswerData } from "../src/core/question-core.ts";
+import type { WrittenFormat } from "../src/core/question-formats.ts";
 
 export const feedbackReasons = ["unknown_terms", "too_fast", "too_slow", "answer_key", "off_topic", "other"] as const;
 export type FeedbackReason = typeof feedbackReasons[number];
@@ -43,6 +44,13 @@ export function quizMetric(tool: string, answer: QuestionAnswerData): QuizMetric
 		kind: tool === "probe" || tool === "recall" ? "probe" : answer.questionType === "predict" ? "predict" : "check",
 		note_is_question: typeof note === "string" && note.includes("?"),
 	};
+}
+
+/** The type of an answered question, for counting how often each is used. Later rounds of a debate are the same question. */
+export function questionFormat(tool: string, answer: QuestionAnswerData): "choice" | WrittenFormat | undefined {
+	if (answer.dismissed || (answer.debateRound ?? 1) > 1) return;
+	if (tool === "quiz" || tool === "probe") return "choice";
+	if (tool === "explain" || tool === "recall") return answer.format ?? "free_text";
 }
 
 /** A question the student answered, also when only the tutor judges it. */
