@@ -1,6 +1,6 @@
 import { hostedGuidance } from "../hosted/guidance.ts";
 import { tutorPaused } from "../../lib/hosted-errors.ts";
-import { quizMetric } from "../../lib/hosted-feedback.ts";
+import { questionFormat, quizMetric } from "../../lib/hosted-feedback.ts";
 import { currentUid } from "../hosted/tenant.ts";
 import { metric, policy } from "../hosted/policy.ts";
 import { hostedStorageResponse } from "../hosted/errors.ts";
@@ -756,6 +756,8 @@ export async function handleChatInput(
 		if (process.env.UUAIS_HOSTED !== "1" || input.type !== "answer" || result?.role !== "toolResult") return;
 		const meta = quizMetric(result.toolName, input.answer);
 		if (meta) metric("quiz_answered", currentUid(), chatId, meta);
+		const format = questionFormat(result.toolName, input.answer);
+		if (format) metric("question_answered", currentUid(), chatId, { format });
 	};
 
 	// THE PARALLEL-QUESTION GATE (owner, 2026-10-03 — the deepseek parallel

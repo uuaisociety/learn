@@ -982,10 +982,13 @@ test("accepted sibling and final answers, deduplicated side questions and sessio
 		assert.ok(prompt, role);
 		assert.equal(JSON.stringify(prompt.content).split(guidance).length - 1, 1, role);
 	}
-	assert.deepEqual(await metricsFor(chatId, 5), [
+	assert.deepEqual(await metricsFor(chatId, 8), [
 		{ type: "quiz_answered", meta: { result: "dont_know", kind: "probe", note_is_question: true } },
+		{ type: "question_answered", meta: { format: "choice" } },
 		{ type: "quiz_answered", meta: { result: "correct", kind: "predict", note_is_question: true } },
+		{ type: "question_answered", meta: { format: "choice" } },
 		{ type: "quiz_answered", meta: { result: "incorrect", kind: "check", note_is_question: false } },
+		{ type: "question_answered", meta: { format: "choice" } },
 		{ type: "side_question", meta: {} },
 		{ type: "session_ended", meta: { nodes_completed: 1 } },
 	]);
