@@ -146,7 +146,7 @@ try {
 
 	await next();
 	await at("Keep the sessions you need");
-	await page.waitForSelector('[data-testid="session-countdown"]');
+	await page.waitForFunction(() => document.body.textContent?.includes("Deletes in 5 days"), { timeout: 30000 });
 	await shot("09-keep-export");
 
 	await next();
