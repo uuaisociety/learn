@@ -48,7 +48,7 @@ try {
 	await page.goto(hosted.base + "/?setup=tutorial", { waitUntil: "domcontentloaded", timeout: 180000 });
 	assert.match(page.url(), /\/tutorial$/);
 	await page.waitForSelector('[data-testid="tour-coach"]', { timeout: 180000 });
-	await at("Welcome! Here's a three-minute tour");
+	await at("A three-minute tour");
 	await page.waitForSelector('[data-testid="question-dock"]');
 	await shot("01-welcome");
 

@@ -405,7 +405,13 @@ describe("the practice surface follows the session's shape", () => {
 		assert.match(native, /Pick nodes from your knowledge graph/);
 	});
 
-	it("a plugin practice draft carries its picks into the create", async () => {
+	it("a plugin practice draft carries its picks into the create", async (t) => {
+		const stored = new Map<string, string>();
+		const original = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+		Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
+			getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => { stored.set(key, value); }, removeItem: (key: string) => { stored.delete(key); },
+		} });
+		t.after(() => { if (original) Object.defineProperty(globalThis, "sessionStorage", original); else Reflect.deleteProperty(globalThis, "sessionStorage"); });
 		const bodies: unknown[] = [];
 		const fetchLike = (async (_url: string, init?: RequestInit) => { bodies.push(JSON.parse(String(init?.body))); return Response.json({ id: "chat_1", title: "t" }); }) as typeof fetch;
 		const picks = [{ id: "n_1", name: "Parity", statement: "Odd + odd = even." }];
